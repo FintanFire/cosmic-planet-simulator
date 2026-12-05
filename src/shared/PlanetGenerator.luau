@@ -313,6 +313,19 @@ function PlanetGenerator.TryCloneCustomModel(
 	end
 
 	clonedModel.Name = "Custom_" .. modelName
+	local fallbackMat: Enum.Material? = nil
+	if modelName == "Shape_Meteorite" or modelName == "Asteroid_Standard" then
+		fallbackMat = Enum.Material.Rock
+	elseif modelName == "Shape_CrystalComet" or modelName == "Asteroid_Crystal" then
+		fallbackMat = Enum.Material.Glacier
+	elseif modelName == "Shape_NebulaGeode" then
+		fallbackMat = Enum.Material.Cobblestone
+	elseif modelName == "Shape_RogueCore" then
+		fallbackMat = Enum.Material.CrackedLava
+	elseif string.find(modelName, "Drone", 1, true) or modelName == "RapidPulse" or modelName == "HeavyCannon" or modelName == "LongRangeScout" or modelName == "SpreadShot" or modelName == "StickyBomber" then
+		fallbackMat = Enum.Material.DiamondPlate
+	end
+
 	for _, desc in ipairs(clonedModel:GetDescendants()) do
 		if desc:IsA("BasePart") then
 			desc.Anchored = true
@@ -331,6 +344,9 @@ function PlanetGenerator.TryCloneCustomModel(
 					desc.Color = Color3.fromRGB(255, 255, 255)
 				end
 			else
+				if fallbackMat and desc.Material ~= Enum.Material.Neon then
+					desc.Material = fallbackMat
+				end
 				if isGolden then
 					desc.Color = Color3.fromRGB(255, 208, 48)
 				elseif tintColor then

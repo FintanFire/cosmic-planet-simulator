@@ -131,7 +131,7 @@ end
 -- ============================================================================
 -- 2. LOCAL STATE MIRROR
 -- ============================================================================
-local HUB_SPAWN_POS = Vector3.new(25000, 5006, 25052)
+local HUB_SPAWN_POS = Vector3.new(4000, 1506, 4052)
 
 local currentState: any = {
 	HasCompletedSetup = true,
@@ -5620,6 +5620,7 @@ RunService.RenderStepped:Connect(function(dt: number)
 	if not currentState.InSpaceArena then
 		camera.CameraType = Enum.CameraType.Custom
 		camera.FieldOfView = userSettings.BaseFOV
+		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 		sfxThrusterLoop.Volume = 0
 		targetLockCard.Visible = false
 		nearestSpaceStationId = nil
@@ -6040,30 +6041,34 @@ end)
 
 	local adminToggleBtn = Instance.new("TextButton")
 	adminToggleBtn.Name = "DevAdminToggleBtn"
-	adminToggleBtn.Size = UDim2.new(0, 150, 0, 38)
+	adminToggleBtn.Size = UDim2.new(0, 148, 0, 38)
 	adminToggleBtn.AnchorPoint = Vector2.new(1, 1)
 	adminToggleBtn.Position = UDim2.new(1, -14, 1, -64)
-	adminToggleBtn.Text = "ADMIN [F2]"
-	adminToggleBtn.Font = Enum.Font.GothamBlack
-	adminToggleBtn.TextSize = 12
+	adminToggleBtn.Text = ""
 	adminToggleBtn.ZIndex = 12
 	adminToggleBtn.Parent = inGameHUD
 	UITheme.StyleBevelButton(adminToggleBtn, "Gold", 10)
 
 	local keyIcon = Instance.new("ImageLabel")
-	keyIcon.Size = UDim2.new(0, 20, 0, 20)
-	keyIcon.Position = UDim2.new(0, 8, 0.5, -11)
+	keyIcon.Size = UDim2.new(0, 22, 0, 22)
+	keyIcon.Position = UDim2.new(0, 10, 0.5, -11)
 	keyIcon.BackgroundTransparency = 1
 	keyIcon.Image = CUSTOM_UI_ICONS.Key
 	keyIcon.ScaleType = Enum.ScaleType.Fit
 	keyIcon.ZIndex = 14
 	keyIcon.Parent = adminToggleBtn
 
-	adminToggleBtn.TextXAlignment = Enum.TextXAlignment.Center
-	local adminPad = Instance.new("UIPadding")
-	adminPad.PaddingLeft = UDim.new(0, 28)
-	adminPad.PaddingRight = UDim.new(0, 10)
-	adminPad.Parent = adminToggleBtn
+	local adminBtnLbl = Instance.new("TextLabel")
+	adminBtnLbl.Size = UDim2.new(1, -44, 1, -4)
+	adminBtnLbl.Position = UDim2.new(0, 36, 0, 0)
+	adminBtnLbl.BackgroundTransparency = 1
+	adminBtnLbl.Text = "ADMIN [F2]"
+	adminBtnLbl.TextColor3 = UITheme.Palettes.Gold.Ink
+	adminBtnLbl.Font = Enum.Font.GothamBlack
+	adminBtnLbl.TextSize = 13
+	adminBtnLbl.TextXAlignment = Enum.TextXAlignment.Left
+	adminBtnLbl.ZIndex = 14
+	adminBtnLbl.Parent = adminToggleBtn
 
 	local adminFrame = Instance.new("TextButton")
 	adminFrame.Name = "DevAdminConsoleFrame"

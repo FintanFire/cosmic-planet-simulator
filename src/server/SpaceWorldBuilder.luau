@@ -10,9 +10,9 @@ local PlanetGenerator = require(Shared:WaitForChild("PlanetGenerator"))
 
 local SpaceWorldBuilder = {}
 
-SpaceWorldBuilder.HUB_ORIGIN = Vector3.new(25000, 5000, 25000)
-SpaceWorldBuilder.HUB_LOBBY_SPAWN = Vector3.new(25000, 5006, 25052)
-SpaceWorldBuilder.ARENA_LAUNCH_PAD_POS = Vector3.new(25000, 5002.4, 24928)
+SpaceWorldBuilder.HUB_ORIGIN = Vector3.new(4000, 1500, 4000)
+SpaceWorldBuilder.HUB_LOBBY_SPAWN = Vector3.new(4000, 1506, 4052)
+SpaceWorldBuilder.ARENA_LAUNCH_PAD_POS = Vector3.new(4000, 1502.4, 3928)
 SpaceWorldBuilder.CENTER_NEST_POS = Vector3.new(0, 48, 0)
 
 -- Optional Studio-imported 3D FBX world landmark helper (`ReplicatedStorage.CustomModels`)
@@ -384,8 +384,27 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		end
 	end
 
+	-- 3D Deep-Space Nebula Backdrop Clouds (gives rich cosmic nebula depth even if Skybox assets are offline)
+	for nIdx, neb in ipairs({
+		{ Pos = Vector3.new(3600, 700, -3600), Size = 2400, Col = Color3.fromRGB(58, 32, 118) },
+		{ Pos = Vector3.new(-3800, 420, 3400), Size = 2600, Col = Color3.fromRGB(22, 72, 138) },
+		{ Pos = Vector3.new(-3400, -680, -3300), Size = 2200, Col = Color3.fromRGB(108, 32, 92) },
+		{ Pos = Vector3.new(3400, -520, 3600), Size = 2500, Col = Color3.fromRGB(28, 86, 112) },
+	}) do
+		makePart({
+			Name = "NebulaBackdrop_" .. nIdx,
+			Shape = Enum.PartType.Ball,
+			Size = Vector3.new(neb.Size, neb.Size * 0.72, neb.Size),
+			CFrame = CFrame.new(neb.Pos),
+			Color = neb.Col,
+			Material = Enum.Material.Neon,
+			Transparency = 0.88,
+			Parent = starsModel,
+		})
+	end
+
 	-- ========================================================================
-	-- 3A. WALKABLE SIMULATOR HUB PLAZA (Y = 5000, Normal Roblox Avatar Safe Zone!)
+	-- 3A. WALKABLE SIMULATOR HUB PLAZA (Y = 1500, Separate Safe Avatar Zone!)
 	-- ========================================================================
 	local BASALT_DARK = Color3.fromRGB(42, 46, 56)
 	local SLATE_MID = Color3.fromRGB(64, 72, 88)
@@ -503,13 +522,13 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 	lobbySpawn.Neutral = true
 	lobbySpawn.Duration = 0
 	lobbySpawn.Enabled = true
-	lobbySpawn.CanCollide = false
+	lobbySpawn.CanCollide = true
 	lobbySpawn.Transparency = 1
-	lobbySpawn.Size = Vector3.new(16, 1, 16)
-	lobbySpawn.CFrame = CFrame.new(hubCenter + Vector3.new(0, 2.4, 52))
+	lobbySpawn.Size = Vector3.new(18, 1, 18)
+	lobbySpawn.CFrame = CFrame.new(hubCenter + Vector3.new(0, 2.2, 52))
 	lobbySpawn.Color = Color3.fromRGB(48, 130, 225)
 	lobbySpawn.Material = Enum.Material.SmoothPlastic
-	lobbySpawn.Parent = hubLobby
+	lobbySpawn.Parent = Workspace
 
 	makePart({
 		Name = "SpawnPlatformRing",
@@ -1377,7 +1396,7 @@ local function isTooCloseToHubOrStation(pos: Vector3): boolean
 	if flatDist < 72 and math.abs(pos.Y - 48) < 75 then
 		return true
 	end
-	if math.abs(pos.Y - SpaceWorldBuilder.HUB_ORIGIN.Y) < 400 then
+	if (pos - SpaceWorldBuilder.HUB_ORIGIN).Magnitude < 500 then
 		return true
 	end
 	for _, st in ipairs(PlanetConfig.SpaceStations) do

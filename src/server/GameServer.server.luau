@@ -719,7 +719,17 @@ local function setCharacterVisibility(player: Player, visible: boolean, targetPo
 		hrp.AssemblyLinearVelocity = Vector3.zero
 		hrp.AssemblyAngularVelocity = Vector3.zero
 		if visible then
+			pcall(function()
+				player:RequestStreamAroundAsync(targetPos)
+			end)
+			hrp.Anchored = true
 			char:PivotTo(CFrame.new(targetPos))
+			task.delay(0.15, function()
+				local st = playerStates[player]
+				if hrp and hrp.Parent and (not st or not st.InSpaceArena) then
+					hrp.Anchored = false
+				end
+			end)
 		else
 			hrp.CFrame = CFrame.new(targetPos)
 		end
@@ -844,6 +854,11 @@ end
 
 -- 4. Player Join / Leave Lifecycle (Initialize State FIRST so Avatar Spawns Walkable in Hub!)
 local function onPlayerAdded(player: Player)
+	local hubSpawn = Workspace:FindFirstChild("HubSpawnLocation")
+	if hubSpawn and hubSpawn:IsA("SpawnLocation") then
+		player.RespawnLocation = hubSpawn
+	end
+
 	local ls = Instance.new("Folder")
 	ls.Name = "leaderstats"
 	ls.Parent = player
@@ -3368,10 +3383,29 @@ task.spawn(function()
 		for player, state in pairs(playerStates) do
 			if not state.InSpaceArena then
 				local char = player.Character
+				local hum = char and char:FindFirstChildOfClass("Humanoid")
 				local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
-				if hrp and hrp.Position.Y < 4965 then
+				if (not char) or (not hrp) or (hum and hum.Health <= 0) then
+					local hubSpawn = Workspace:FindFirstChild("HubSpawnLocation")
+					if hubSpawn and hubSpawn:IsA("SpawnLocation") then
+						player.RespawnLocation = hubSpawn
+					end
+					if not state._LastReloadAt or (now - state._LastReloadAt) > 2.5 then
+						state._LastReloadAt = now
+						task.spawn(function()
+							pcall(function()
+								player:LoadCharacter()
+							end)
+						end)
+					end
+				elseif (hrp.Position - HUB_LOBBY_SPAWN).Magnitude > 145 or hrp.Position.Y < (SpaceWorldBuilder.HUB_ORIGIN.Y - 30) then
+					pcall(function()
+						player:RequestStreamAroundAsync(HUB_LOBBY_SPAWN)
+					end)
+					hrp.Anchored = false
 					hrp.AssemblyLinearVelocity = Vector3.zero
-					hrp.CFrame = CFrame.new(HUB_LOBBY_SPAWN)
+					hrp.AssemblyAngularVelocity = Vector3.zero
+					char:PivotTo(CFrame.new(HUB_LOBBY_SPAWN))
 				end
 			else
 				-- Health Regen (Out-of-combat surge after 2s + 15% constant trickle)
