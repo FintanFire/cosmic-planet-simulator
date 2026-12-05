@@ -10,9 +10,9 @@ local PlanetGenerator = require(Shared:WaitForChild("PlanetGenerator"))
 
 local SpaceWorldBuilder = {}
 
-SpaceWorldBuilder.HUB_ORIGIN = Vector3.new(0, 5000, 0)
-SpaceWorldBuilder.HUB_LOBBY_SPAWN = Vector3.new(0, 5006, 52)
-SpaceWorldBuilder.ARENA_LAUNCH_PAD_POS = Vector3.new(0, 5002.4, -72)
+SpaceWorldBuilder.HUB_ORIGIN = Vector3.new(25000, 5000, 25000)
+SpaceWorldBuilder.HUB_LOBBY_SPAWN = Vector3.new(25000, 5006, 25052)
+SpaceWorldBuilder.ARENA_LAUNCH_PAD_POS = Vector3.new(25000, 5002.4, 24928)
 SpaceWorldBuilder.CENTER_NEST_POS = Vector3.new(0, 48, 0)
 
 -- Optional Studio-imported 3D FBX world landmark helper (`ReplicatedStorage.CustomModels`)
@@ -247,18 +247,25 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 	end
 
 	Lighting.ClockTime = 0.0
-	Lighting.Ambient = Color3.fromRGB(128, 134, 148)
-	Lighting.OutdoorAmbient = Color3.fromRGB(138, 144, 158)
-	Lighting.Brightness = 1.15
+	Lighting.Ambient = Color3.fromRGB(115, 124, 148)
+	Lighting.OutdoorAmbient = Color3.fromRGB(132, 142, 166)
+	Lighting.Brightness = 1.25
 	Lighting.GlobalShadows = false
 	Lighting.EnvironmentSpecularScale = 0.0
-	Lighting.EnvironmentDiffuseScale = 0.25
+	Lighting.EnvironmentDiffuseScale = 0.35
 	Lighting.FogEnd = 100000
 	Lighting.FogStart = 100000
 
 	local sky = Instance.new("Sky")
+	sky.Name = "DeepSpaceSkybox"
+	sky.SkyboxBk = "rbxassetid://159454299"
+	sky.SkyboxDn = "rbxassetid://159454296"
+	sky.SkyboxFt = "rbxassetid://159454293"
+	sky.SkyboxLf = "rbxassetid://159454286"
+	sky.SkyboxRt = "rbxassetid://159454300"
+	sky.SkyboxUp = "rbxassetid://159454288"
 	sky.CelestialBodiesShown = false
-	sky.StarCount = 5000
+	sky.StarCount = 3500
 	sky.Parent = Lighting
 
 	-- High-threshold subtle bloom so ONLY true Neon (Stars & Radioactive Cores) glows softly
@@ -496,6 +503,8 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 	lobbySpawn.Neutral = true
 	lobbySpawn.Duration = 0
 	lobbySpawn.Enabled = true
+	lobbySpawn.CanCollide = false
+	lobbySpawn.Transparency = 1
 	lobbySpawn.Size = Vector3.new(16, 1, 16)
 	lobbySpawn.CFrame = CFrame.new(hubCenter + Vector3.new(0, 2.4, 52))
 	lobbySpawn.Color = Color3.fromRGB(48, 130, 225)
@@ -512,6 +521,43 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		Material = Enum.Material.Neon,
 		Parent = hubLobby,
 	})
+
+	-- Promenade Holographic Showcase Pedestals (Decorated with Imported Planet & Sleek Drone Models!)
+	for pIdx, showSpec in ipairs({
+		{ Offset = Vector3.new(-22, 2.1, 22), Biome = "Terrestrial", DroneId = "TripletDrone", Glow = Color3.fromRGB(68, 225, 165) },
+		{ Offset = Vector3.new(22, 2.1, 22), Biome = "Oceanic", DroneId = "RangerDrone", Glow = Color3.fromRGB(56, 205, 255) },
+		{ Offset = Vector3.new(-22, 2.1, -24), Biome = "Volcanic", DroneId = "AnnihilatorDrone", Glow = Color3.fromRGB(255, 118, 65) },
+		{ Offset = Vector3.new(22, 2.1, -24), Biome = "Crystalline", DroneId = "OctoDrone", Glow = Color3.fromRGB(195, 115, 255) },
+	}) do
+		local pedBase = hubCenter + showSpec.Offset
+		makePart({
+			Name = "HubShowcaseBase_" .. pIdx,
+			Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(1.8, 10, 10),
+			CFrame = CFrame.new(pedBase + Vector3.new(0, 0.9, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+			CanCollide = true,
+			Color = BASALT_DARK,
+			Material = Enum.Material.Basalt,
+			Parent = hubLobby,
+		})
+		makePart({
+			Name = "HubShowcaseRing_" .. pIdx,
+			Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(0.5, 10.6, 10.6),
+			CFrame = CFrame.new(pedBase + Vector3.new(0, 1.9, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+			CanCollide = false,
+			Color = showSpec.Glow,
+			Material = Enum.Material.Neon,
+			Parent = hubLobby,
+		})
+		local holoPlanet = PlanetGenerator.BuildPlanetModel(showSpec.Biome, { Biome = showSpec.Biome, RingStyle = "None", MoonStyle = "None" }, nil, nil, 0.44, true)
+		holoPlanet:PivotTo(CFrame.new(pedBase + Vector3.new(0, 7.6, 0)))
+		holoPlanet.Parent = hubLobby
+
+		local holoDrone = PlanetGenerator.BuildCompanionDroneModel(showSpec.DroneId, false, 4)
+		holoDrone:PivotTo(CFrame.new(pedBase + Vector3.new(0, 13.5, 0)) * CFrame.Angles(0, math.rad(pIdx * 45), 0))
+		holoDrone.Parent = hubLobby
+	end
 
 	-- Corner & Mid-Plaza Lighting Pylons
 	for _, offset in ipairs({
@@ -723,7 +769,7 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		PromptActionText = "OPEN DRONE SHOP",
 		ActionKey = "RollDrones",
 		Position = rollPadPos + Vector3.new(-3, 0.5, 0),
-		FacingPos = hubCenter + Vector3.new(0, 5003, 0),
+		FacingPos = hubCenter + Vector3.new(0, 3, 0),
 		ArmorColor = Color3.fromRGB(235, 165, 38),
 		VisorColor = Color3.fromRGB(255, 215, 72),
 	})
@@ -775,7 +821,7 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		PromptActionText = "SPIN THE WHEEL",
 		ActionKey = "SpinWheel",
 		Position = spinPadPos + Vector3.new(3, 0.5, 0),
-		FacingPos = hubCenter + Vector3.new(0, 5003, 0),
+		FacingPos = hubCenter + Vector3.new(0, 3, 0),
 		ArmorColor = Color3.fromRGB(195, 58, 175),
 		VisorColor = Color3.fromRGB(255, 130, 228),
 		HasCrown = true,
@@ -813,7 +859,7 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		PromptActionText = "REDEEM CODES",
 		ActionKey = "Codes",
 		Position = codesPadPos + Vector3.new(3, 0.5, 0),
-		FacingPos = hubCenter + Vector3.new(0, 5003, 52),
+		FacingPos = hubCenter + Vector3.new(0, 3, 52),
 		ArmorColor = Color3.fromRGB(36, 132, 215),
 		VisorColor = Color3.fromRGB(85, 228, 255),
 	})
@@ -850,7 +896,7 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		PromptActionText = "CLAIM GROUP CHEST & GIFTS",
 		ActionKey = "GroupRewards",
 		Position = groupPadPos + Vector3.new(-3, 0.5, 0),
-		FacingPos = hubCenter + Vector3.new(0, 5003, 52),
+		FacingPos = hubCenter + Vector3.new(0, 3, 52),
 		ArmorColor = Color3.fromRGB(32, 168, 108),
 		VisorColor = Color3.fromRGB(88, 248, 165),
 		HasCrown = true,
@@ -873,7 +919,7 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		PromptActionText = "CHOOSE PLANET SKIN",
 		ActionKey = "PlanetSkins",
 		Position = skinPadPos + Vector3.new(2, 0.5, 2),
-		FacingPos = hubCenter + Vector3.new(0, 5003, 0),
+		FacingPos = hubCenter + Vector3.new(0, 3, 0),
 		ArmorColor = Color3.fromRGB(68, 118, 215),
 		VisorColor = Color3.fromRGB(115, 215, 255),
 	})
@@ -895,7 +941,7 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		PromptActionText = "OPEN DRONE CLASS TREE",
 		ActionKey = "DronePath",
 		Position = classPadPos + Vector3.new(-2, 0.5, 2),
-		FacingPos = hubCenter + Vector3.new(0, 5003, 0),
+		FacingPos = hubCenter + Vector3.new(0, 3, 0),
 		ArmorColor = Color3.fromRGB(195, 58, 58),
 		VisorColor = Color3.fromRGB(255, 118, 92),
 	})
@@ -908,7 +954,7 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 	local lbBoard = makePart({
 		Name = "HubLeaderboardBoard",
 		Size = Vector3.new(16, 12, 1.5),
-		CFrame = CFrame.lookAt(lbPos + Vector3.new(0, 7.2, 0), hubCenter + Vector3.new(0, 5008, 42)),
+		CFrame = CFrame.lookAt(lbPos + Vector3.new(0, 7.2, 0), hubCenter + Vector3.new(0, 8, 42)),
 		CanCollide = true,
 		Color = BASALT_DARK,
 		Material = Enum.Material.Basalt,
@@ -1446,11 +1492,11 @@ function SpaceWorldBuilder.EnsureCenterNest()
 	local rng = Random.new(os.clock() * 1000)
 	local zNest = PlanetConfig.DeepSpaceZones[4] or PlanetConfig.DeepSpaceZones[2] or PlanetConfig.DeepSpaceZones[1]
 
-	-- 6 Giant Rogue Cores orbiting close around the Center Black Hole Nest
-	for i = 1, 6 do
-		local ang = (i / 6) * math.pi * 2
-		local rDist = 126
-		local pos = Vector3.new(math.cos(ang) * rDist, 48 + ((i % 2 == 0) and 14 or -14), math.sin(ang) * rDist)
+	-- 4 Giant Rogue Cores widely spread around the Center Black Hole Nest
+	for i = 1, 4 do
+		local ang = (i / 4) * math.pi * 2 + 0.35
+		local rDist = 175
+		local pos = Vector3.new(math.cos(ang) * rDist, 48 + ((i % 2 == 0) and 18 or -18), math.sin(ang) * rDist)
 		local matDef = PlanetConfig.MaterialNodes.RogueCore
 		local baseCol = COLLECTIBLE_COLORS.RogueCore
 		local colModel = PlanetGenerator.BuildSpaceCollectibleModel("RogueCore", pos, matDef.BaseTitle, baseCol, zNest.Tier)
@@ -1458,11 +1504,11 @@ function SpaceWorldBuilder.EnsureCenterNest()
 		colModel.Parent = nestModel
 	end
 
-	-- 10 Nebula Geodes guarding the Center Nest Perimeter
-	for i = 1, 10 do
-		local ang = (i / 10) * math.pi * 2 + 0.28
-		local rDist = 188 + (i % 3) * 26
-		local pos = Vector3.new(math.cos(ang) * rDist, 48 + rng:NextNumber(-18, 18), math.sin(ang) * rDist)
+	-- 8 Nebula Geodes guarding the Center Nest Perimeter (spread cleanly)
+	for i = 1, 8 do
+		local ang = (i / 8) * math.pi * 2 + 0.18
+		local rDist = 265 + (i % 3) * 32
+		local pos = Vector3.new(math.cos(ang) * rDist, 48 + rng:NextNumber(-24, 24), math.sin(ang) * rDist)
 		local matDef = PlanetConfig.MaterialNodes.NebulaGeode
 		local baseCol = COLLECTIBLE_COLORS.NebulaGeode
 		local colModel = PlanetGenerator.BuildSpaceCollectibleModel("NebulaGeode", pos, matDef.BaseTitle, baseCol, 2)
@@ -1491,13 +1537,13 @@ local function spawnProceduralChunk(cx: number, cy: number, cz: number)
 	if cx == 0 and cy == 0 and cz == 0 then
 		local z1 = PlanetConfig.DeepSpaceZones[1]
 		local starterTypes = {
-			"Meteorite", "CrystalComet", "Meteorite", "Meteorite", "CrystalComet", "Meteorite", "NebulaGeode",
-			"Meteorite", "CrystalComet", "Meteorite", "Meteorite", "CrystalComet", "Meteorite", "CrystalComet",
+			"Meteorite", "CrystalComet", "Meteorite", "CrystalComet", "Meteorite",
+			"NebulaGeode", "Meteorite", "CrystalComet", "Meteorite", "CrystalComet",
 		}
 		for idx, sType in ipairs(starterTypes) do
 			local angle = (idx / #starterTypes) * math.pi * 2 + 0.25
-			local rDist = 375 + (idx % 3) * 58
-			local sPos = Vector3.new(math.cos(angle) * rDist, 42 + ((idx % 2 == 0) and 16 or -14), math.sin(angle) * rDist)
+			local rDist = 420 + (idx % 3) * 75
+			local sPos = Vector3.new(math.cos(angle) * rDist, 42 + ((idx % 2 == 0) and 22 or -22), math.sin(angle) * rDist)
 			if not isTooCloseToHubOrStation(sPos) then
 				local baseCol = COLLECTIBLE_COLORS[sType] or z1.ThemeColor
 				local matDef = PlanetConfig.MaterialNodes[sType] or PlanetConfig.MaterialNodes.Meteorite
@@ -1509,12 +1555,12 @@ local function spawnProceduralChunk(cx: number, cy: number, cz: number)
 		end
 	end
 
-	-- Spawn 7 to 9 Diep.io space shapes per chunk scaled to distance
-	local itemCount = rng:NextInteger(7, 9)
+	-- Spawn 4 to 5 well-spaced Diep.io space shapes per chunk (low part count & clean visibility)
+	local itemCount = rng:NextInteger(4, 5)
 	for _ = 1, itemCount do
 		local pos = chunkOrigin + Vector3.new(
 			rng:NextNumber(-CHUNK_SIZE * 0.45, CHUNK_SIZE * 0.45),
-			rng:NextNumber(-105, 105),
+			rng:NextNumber(-90, 90),
 			rng:NextNumber(-CHUNK_SIZE * 0.45, CHUNK_SIZE * 0.45)
 		)
 
@@ -1541,8 +1587,8 @@ local function spawnProceduralChunk(cx: number, cy: number, cz: number)
 		end
 	end
 
-	-- Optimized: 4 distant stars per chunk
-	for s = 1, 4 do
+	-- Optimized: 2 distant accent stars per chunk (Space Skybox already supplies 3500+ sky stars!)
+	for s = 1, 2 do
 		local sPos = chunkOrigin + Vector3.new(
 			rng:NextNumber(-CHUNK_SIZE * 0.48, CHUNK_SIZE * 0.48),
 			rng:NextNumber(-200, 200),
@@ -1578,14 +1624,11 @@ function SpaceWorldBuilder.UpdateProceduralChunks(playerPositions: { Vector3 })
 	SpaceWorldBuilder.EnsureCenterNest()
 	for _, pos in ipairs(playerPositions) do
 		local cx = math.floor((pos.X + CHUNK_SIZE * 0.5) / CHUNK_SIZE)
-		local cy = math.floor((pos.Y + 160) / 320)
 		local cz = math.floor((pos.Z + CHUNK_SIZE * 0.5) / CHUNK_SIZE)
 
 		for dx = -1, 1 do
-			for dy = -1, 1 do
-				for dz = -1, 1 do
-					spawnProceduralChunk(cx + dx, cy + dy, cz + dz)
-				end
+			for dz = -1, 1 do
+				spawnProceduralChunk(cx + dx, 0, cz + dz)
 			end
 		end
 	end

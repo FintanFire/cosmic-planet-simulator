@@ -61,7 +61,7 @@ local diepHUD: { [string]: any } = {
 local userSettings = {
 	SfxVolume = 0.75, -- 0.0, 0.4, 0.75, 1.0
 	ThrusterHum = 0.5, -- 0.0 (Off), 0.5 (Subtle), 1.0 (Standard)
-	StarDensity = 220, -- 120, 220, 320
+	StarDensity = 90, -- 90, 140, 200 (Space Skybox provides sky stars cleanly)
 	ShowCollectibleIcons = true,
 	BaseFOV = 70,
 }
@@ -131,7 +131,7 @@ end
 -- ============================================================================
 -- 2. LOCAL STATE MIRROR
 -- ============================================================================
-local HUB_SPAWN_POS = Vector3.new(0, 5006, 52)
+local HUB_SPAWN_POS = Vector3.new(25000, 5006, 25052)
 
 local currentState: any = {
 	HasCompletedSetup = true,
@@ -1577,12 +1577,14 @@ do
 
 			local okBuild, previewModel = pcall(function()
 				return PlanetGenerator.BuildPlanetModel(skinDef.Name, {
+					Biome = skinId,
 					PlanetType = skinId,
 					CoreShape = "RoundSphere",
 					SurfaceFeature = "Forests",
-					OrbitFeature = "None",
+					RingStyle = "None",
+					MoonStyle = "None",
 					Colors = skinDef.DefaultColors,
-				}, nil, nil, 0.42, false)
+				}, nil, nil, 0.46, true)
 			end)
 			if okBuild and previewModel then
 				previewModel:PivotTo(CFrame.Angles(0, math.rad(25), math.rad(8)))
@@ -3192,12 +3194,12 @@ do
 	-- 1B) Auto-Fire [E] Toggle Pill beside HP Bar
 	local autoFireBtn = Instance.new("TextButton")
 	autoFireBtn.Name = "AutoFireToggleBtn"
-	autoFireBtn.Size = UDim2.new(0, 128, 0, 28)
+	autoFireBtn.Size = UDim2.new(0, 142, 0, 28)
 	autoFireBtn.AnchorPoint = Vector2.new(1, 1)
 	autoFireBtn.Position = UDim2.new(0.5, -172, 1, -104)
 	autoFireBtn.Text = "🎯 AUTO: OFF [E]"
 	autoFireBtn.Font = Enum.Font.GothamBlack
-	autoFireBtn.TextSize = 11
+	autoFireBtn.TextSize = 10
 	autoFireBtn.Visible = false
 	autoFireBtn.Parent = inGameHUD
 	UITheme.StyleBevelButton(autoFireBtn, "Teal", 9)
@@ -3744,36 +3746,36 @@ do
 		return lb
 	end
 
-	-- 4 Reference Glossy Palettes + @classicdivines Dark-Ink Vector Icons!
-	makeSimulatorActionBtn("Gold", CUSTOM_UI_ICONS.BoxDark, "DRONES", function()
+	-- 4 Reference Glossy Palettes + Full-Color Glossy Vector Icons (Zero Black Silhouettes!)
+	makeSimulatorActionBtn("Gold", CUSTOM_UI_ICONS.Box, "DRONES", function()
 		toggleTab("Drones", "DRONE SHOP")
 	end)
 
-	makeSimulatorActionBtn("Teal", CUSTOM_UI_ICONS.BasketDark, "ATTRIBUTES", function()
+	makeSimulatorActionBtn("Teal", CUSTOM_UI_ICONS.Basket, "STATS", function()
 		toggleTab("PlanetValue", "8-STAT ATTRIBUTES")
 	end)
 
-	makeSimulatorActionBtn("Ice", CUSTOM_UI_ICONS.RebirthDark, "CLASS PATH", function()
+	makeSimulatorActionBtn("Ice", CUSTOM_UI_ICONS.Rebirth, "CLASS PATH", function()
 		toggleTab("DronePath", "DIEP.IO DRONE PATH")
 	end)
 
-	makeSimulatorActionBtn("Pink", CUSTOM_UI_ICONS.GearDark, "SKINS", function()
+	makeSimulatorActionBtn("Pink", CUSTOM_UI_ICONS.Gear, "SKINS", function()
 		toggleTab("PlanetSkins", "PLANET SKINS")
 	end)
 
-	makeSimulatorActionBtn("Gold", CUSTOM_UI_ICONS.DiceDark, "SPIN", function()
+	makeSimulatorActionBtn("Gold", CUSTOM_UI_ICONS.Dice, "SPIN", function()
 		toggleTab("SpinWheel", "LUCKY SPIN WHEEL")
 	end)
 
-	makeSimulatorActionBtn("Teal", CUSTOM_UI_ICONS.GemDark, "CODES & GIFTS", function()
+	makeSimulatorActionBtn("Teal", CUSTOM_UI_ICONS.Gem, "CODES & GIFTS", function()
 		toggleTab("BoostsRewards", "CODES & REWARDS")
 	end)
 
-	makeSimulatorActionBtn("Ice", CUSTOM_UI_ICONS.HoverboardDark, "STATIONS", function()
+	makeSimulatorActionBtn("Ice", CUSTOM_UI_ICONS.Hoverboard, "STATIONS", function()
 		toggleTab("WarpAscend", "STATIONS & WARP")
 	end)
 
-	diepHUD.HubModeBtnLbl = makeSimulatorActionBtn("Pink", CUSTOM_UI_ICONS.KeyDark, "LAUNCH SPACE", function()
+	diepHUD.HubModeBtnLbl = makeSimulatorActionBtn("Pink", CUSTOM_UI_ICONS.Key, "LAUNCH SPACE", function()
 		if currentState.InSpaceArena then
 			playSFX(sfxLaunch, 0.35)
 			localVelocity = Vector3.zero
@@ -5738,11 +5740,35 @@ RunService.RenderStepped:Connect(function(dt: number)
 		end
 	end
 
-	-- Apply visual cloak state on rival PlayerPlanets too
+	-- Smooth 60 FPS interpolation for AI Bots & visual cloak state on rival PlayerPlanets
 	local pFolder = Workspace:FindFirstChild("PlayerPlanets")
 	if pFolder then
 		for _, pm in ipairs(pFolder:GetChildren()) do
 			if pm:IsA("Model") and pm:GetAttribute("OwnerUserId") ~= localPlayer.UserId then
+				if pm:GetAttribute("IsAIBot") == true then
+					local tgtPos = pm:GetAttribute("BotTargetPos")
+					local tgtSpin = pm:GetAttribute("BotSpinAngle")
+					local tgtAim = pm:GetAttribute("BotAimPos")
+					local bScale = (pm:GetAttribute("BotScale") :: number?) or 1.0
+					if typeof(tgtPos) == "Vector3" then
+						local curPos = pm:GetPivot().Position
+						local smPos = ((tgtPos - curPos).Magnitude > 140) and tgtPos or curPos:Lerp(tgtPos, math.clamp(dt * 9, 0, 1))
+						local spin = (type(tgtSpin) == "number") and tgtSpin or (os.clock() * 0.75)
+						pm:PivotTo(CFrame.new(smPos) * CFrame.Angles(0, spin, math.rad(6)))
+
+						for _, ch in ipairs(pm:GetChildren()) do
+							if ch:IsA("Model") and string.sub(ch.Name, 1, 9) == "BotDrone_" then
+								local dAngle = spin * 1.8
+								local dOff = Vector3.new(math.cos(dAngle), 0.22, math.sin(dAngle)).Unit * (19 * bScale)
+								local dPos = smPos + dOff
+								local lookP = (typeof(tgtAim) == "Vector3") and tgtAim or (dPos + Vector3.new(math.cos(spin), 0, math.sin(spin)) * 40)
+								ch:PivotTo(CFrame.lookAt(dPos, lookP))
+								break
+							end
+						end
+					end
+				end
+
 				local rCloak = (pm:GetAttribute("IsCloaked") == true)
 				if pm:GetAttribute("_ClientCloak") ~= rCloak then
 					pm:SetAttribute("_ClientCloak", rCloak)
@@ -6028,7 +6054,7 @@ end)
 	keyIcon.Size = UDim2.new(0, 20, 0, 20)
 	keyIcon.Position = UDim2.new(0, 8, 0.5, -11)
 	keyIcon.BackgroundTransparency = 1
-	keyIcon.Image = CUSTOM_UI_ICONS.KeyDark
+	keyIcon.Image = CUSTOM_UI_ICONS.Key
 	keyIcon.ScaleType = Enum.ScaleType.Fit
 	keyIcon.ZIndex = 14
 	keyIcon.Parent = adminToggleBtn

@@ -319,10 +319,24 @@ function PlanetGenerator.TryCloneCustomModel(
 			desc.CanCollide = false
 			desc.Massless = true
 			desc.CastShadow = false
-			if isGolden then
-				desc.Color = desc.Color:Lerp(Color3.fromRGB(255, 208, 48), 0.55)
-			elseif tintColor and (tintAlpha or 0) > 0.001 then
-				desc.Color = desc.Color:Lerp(tintColor, tintAlpha :: number)
+			local hasTex = (desc:IsA("MeshPart") and desc.TextureID ~= "")
+				or (desc:FindFirstChildOfClass("SurfaceAppearance") ~= nil)
+				or (desc:FindFirstChildOfClass("Texture") ~= nil)
+			if hasTex then
+				if isGolden then
+					desc.Color = Color3.fromRGB(255, 224, 110)
+				elseif tintColor and (tintAlpha or 0) > 0.001 then
+					desc.Color = Color3.fromRGB(255, 255, 255):Lerp(tintColor, tintAlpha :: number)
+				else
+					desc.Color = Color3.fromRGB(255, 255, 255)
+				end
+			else
+				if isGolden then
+					desc.Color = Color3.fromRGB(255, 208, 48)
+				elseif tintColor then
+					local blend = (tintAlpha and tintAlpha > 0) and (tintAlpha :: number) or 0.78
+					desc.Color = desc.Color:Lerp(tintColor, blend)
+				end
 			end
 		end
 	end
@@ -756,8 +770,8 @@ function PlanetGenerator.BuildSpaceCollectibleModel(
 	local customSpec = customShapeMap[collectibleType]
 	local shapeModelName = customSpec and customSpec.ModelName or "Shape_Meteorite"
 	local customShapeSize = customSpec and customSpec.Size or (16.5 * s)
-	local tintCol = isRadiantGreen and Color3.fromRGB(58, 255, 118) or nil
-	local tintAmt = isRadiantGreen and 0.78 or 0
+	local tintCol = isRadiantGreen and Color3.fromRGB(58, 255, 118) or nodeColor
+	local tintAmt = isRadiantGreen and 0.78 or 0.72
 	local customAsteroid = tryCloneCustomModel(shapeModelName, customShapeSize, tintCol, tintAmt, false)
 	if not customAsteroid and customSpec and customSpec.FallbackName then
 		customAsteroid = tryCloneCustomModel(customSpec.FallbackName, customShapeSize, tintCol, tintAmt, false)
@@ -921,7 +935,7 @@ function PlanetGenerator.BuildSpaceCollectibleModel(
 	bb.Name = "CollectibleIconGui"
 	bb.Size = UDim2.new(0, 156, 0, 38)
 	bb.StudsOffset = Vector3.new(0, 15.5 * s, 0)
-	bb.MaxDistance = (matNode.BaseXP and matNode.BaseXP >= 150) and 340 or 230
+	bb.MaxDistance = (matNode.BaseXP and matNode.BaseXP >= 150) and 210 or 155
 	bb.AlwaysOnTop = false
 	bb.LightInfluence = 0
 	bb.Adornee = core
@@ -1198,252 +1212,249 @@ function PlanetGenerator.BuildCompanionDroneModel(companionId: string, isGolden:
 	end
 
 	local m = Instance.new("Model")
-	m.Name = "VoxelDrone_" .. resolvedId
-	local u = 0.52 * totalScale
+	m.Name = "CraftDrone_" .. resolvedId
+	local u = 0.54 * totalScale
 
 	local priCol = isGolden and Color3.fromRGB(255, 210, 55) or (cDef.Color or Color3.fromRGB(85, 195, 255))
 	local glowCol = isGolden and Color3.fromRGB(255, 240, 120) or (cDef.BeamColor or priCol)
-	local darkCol = isGolden and Color3.fromRGB(72, 58, 32) or Color3.fromRGB(34, 40, 54)
-	local midCol = darkCol:Lerp(priCol, 0.25)
-	local lightCol = priCol:Lerp(Color3.fromRGB(245, 248, 255), 0.38)
-	local armorMat = isGolden and Enum.Material.Sandstone or Enum.Material.SmoothPlastic
-	local frameMat = Enum.Material.Slate
+	local darkCol = isGolden and Color3.fromRGB(68, 55, 32) or Color3.fromRGB(32, 38, 52)
+	local hullCol = darkCol:Lerp(Color3.fromRGB(220, 232, 248), 0.16)
+	local accentCol = priCol:Lerp(Color3.fromRGB(245, 250, 255), 0.25)
 
-	-- Central Voxel Cube Core (PrimaryPart)
-	local body = addVoxel(m, Vector3.new(0, 0, 0), Vector3.new(5, 4, 5), u, darkCol, frameMat, "DroneCore")
+	local function addPart(size: Vector3, cf: CFrame, col: Color3, mat: Enum.Material, shape: Enum.PartType?, name: string, trans: number?): Part
+		return createPart({
+			Name = name,
+			Shape = shape or Enum.PartType.Block,
+			Size = size * u,
+			CFrame = cf,
+			Color = col,
+			Material = mat,
+			Transparency = trans or 0,
+			Parent = m,
+		})
+	end
+
+	local function addWingPair(rootX: number, yPos: number, zCenter: number, thick: number, span: number, chord: number, col: Color3, mat: Enum.Material, prefix: string)
+		-- Right Wing (+X): flat base faces -X (hull)
+		createWedge({
+			Name = prefix .. "_R",
+			Size = Vector3.new(thick, span, chord) * u,
+			CFrame = CFrame.new((rootX + span * 0.5) * u, yPos * u, zCenter * u) * CFrame.Angles(0, 0, -math.rad(90)),
+			Color = col,
+			Material = mat,
+			Parent = m,
+		})
+		-- Left Wing (-X): flat base faces +X (hull)
+		createWedge({
+			Name = prefix .. "_L",
+			Size = Vector3.new(thick, span, chord) * u,
+			CFrame = CFrame.new(-(rootX + span * 0.5) * u, yPos * u, zCenter * u) * CFrame.Angles(0, 0, math.rad(90)),
+			Color = col,
+			Material = mat,
+			Parent = m,
+		})
+	end
+
+	local function addCylBarrel(x: number, y: number, z: number, len: number, diam: number, col: Color3, tipCol: Color3, name: string)
+		addPart(Vector3.new(len, diam, diam), CFrame.new(x * u, y * u, z * u) * CFrame.Angles(0, math.rad(90), 0), col, Enum.Material.Concrete, Enum.PartType.Cylinder, name)
+		addPart(Vector3.new(0.48, diam * 1.12, diam * 1.12), CFrame.new(x * u, y * u, (z - len * 0.5 - 0.12) * u) * CFrame.Angles(0, math.rad(90), 0), tipCol, Enum.Material.Neon, Enum.PartType.Cylinder, name .. "_Muzzle")
+	end
+
+	-- 1. Sleek Main Fuselage Core (PrimaryPart) + Tapered Wedge Nose + Canopy + Twin Engines
+	local hullW = (resolvedId == "HeavyCannon" or resolvedId == "DestroyerDrone" or resolvedId == "AnnihilatorDrone" or resolvedId == "HybridDrone" or resolvedId == "StickyBomber" or resolvedId == "TrapperDrone" or resolvedId == "MegaC4Drone" or resolvedId == "ClusterSapperDrone") and 3.4 or 2.5
+	local body = addPart(Vector3.new(hullW, 1.5, 4.6), CFrame.new(Vector3.zero), hullCol, Enum.Material.SmoothPlastic, Enum.PartType.Block, "DroneCore")
 	m.PrimaryPart = body
 
-	-- Stepped Top & Bottom Armor Caps (crisp voxel bevel silhouette)
-	addVoxel(m, Vector3.new(0, 2.5, 0), Vector3.new(4, 1, 4), u, priCol, armorMat, "TopCap")
-	addVoxel(m, Vector3.new(0, -2.4, 0), Vector3.new(3.5, 1, 3.5), u, midCol, armorMat, "BotCap")
-	-- Glowing Front Optics Strip
-	addVoxel(m, Vector3.new(0, 0.6, -2.7), Vector3.new(3.2, 1.0, 0.8), u, glowCol, Enum.Material.Neon, "OpticVisor")
-	-- Rear Voxel Engine Thrust Block
-	addVoxel(m, Vector3.new(0, 0, 2.8), Vector3.new(3.0, 2.2, 1.0), u, darkCol, frameMat, "RearThrusterHousing")
-	addVoxel(m, Vector3.new(0, 0, 3.3), Vector3.new(2.0, 1.2, 0.6), u, glowCol, Enum.Material.Neon, "RearThrusterGlow")
+	-- Sleek Forward Nose Wedge & Lower Chin Fairing
+	createWedge({
+		Name = "NoseSlope",
+		Size = Vector3.new(hullW * 0.86, 1.35, 2.8) * u,
+		CFrame = CFrame.new(0, 0.08 * u, -3.65 * u),
+		Color = priCol,
+		Material = Enum.Material.SmoothPlastic,
+		Parent = m,
+	})
+	-- Dorsal Glass Cockpit Canopy
+	addPart(Vector3.new(hullW * 0.62, 0.95, 2.3), CFrame.new(0, 0.85 * u, -0.45 * u), glowCol:Lerp(Color3.fromRGB(22, 32, 48), 0.35), Enum.Material.Glass, Enum.PartType.Ball, "CanopyGlass", 0.15)
+	-- Spine Accent Stripe & Twin Rear Jet Thrusters
+	addPart(Vector3.new(hullW * 0.42, 0.36, 2.6), CFrame.new(0, 0.88 * u, 1.45 * u), accentCol, Enum.Material.SmoothPlastic, Enum.PartType.Block, "DorsalSpine")
+	for _, sx in ipairs({ -hullW * 0.32, hullW * 0.32 }) do
+		addPart(Vector3.new(1.15, 1.05, 1.05), CFrame.new(sx * u, -0.05 * u, 2.55 * u) * CFrame.Angles(0, math.rad(90), 0), darkCol, Enum.Material.Concrete, Enum.PartType.Cylinder, "EngineBell")
+		addPart(Vector3.new(0.45, 0.82, 0.82), CFrame.new(sx * u, -0.05 * u, 3.05 * u) * CFrame.Angles(0, math.rad(90), 0), glowCol, Enum.Material.Neon, Enum.PartType.Cylinder, "EngineGlow")
+	end
 
-	local muzzleZ = -4.2 * u
+	local muzzleZ = -5.2 * u
 
 	if resolvedId == "RapidPulse" or resolvedId == "TwinDrone" or resolvedId == "TripletDrone" or resolvedId == "StreamlinerDrone" or resolvedId == "MinigunVortex" or resolvedId == "TwinLaser" then
-		-- FAST-FIRE GATLING / TWIN / TRIPLET / STREAMLINER VOXEL DRONE
 		local isStream = (resolvedId == "StreamlinerDrone" or resolvedId == "MinigunVortex")
 		local isTriplet = (resolvedId == "TripletDrone")
 		local isTwin = (resolvedId == "TwinDrone" or resolvedId == "TwinLaser")
-		addVoxelSym(m, Vector3.new(3.2, 0.4, 0.4), Vector3.new(1.8, 2.2, 3.6), u, priCol, armorMat, "AmmoDrum")
-		addVoxelSym(m, Vector3.new(3.2, 1.7, 0.4), Vector3.new(1.2, 0.7, 2.2), u, lightCol, armorMat, "DrumTop")
-		addVoxelSym(m, Vector3.new(4.4, -0.3, 1.2), Vector3.new(1.0, 1.4, 2.6), u, glowCol, Enum.Material.Neon, "CoolingVent")
+		addWingPair(hullW * 0.48, -0.1, 0.6, 0.34, 3.2, 3.6, priCol, Enum.Material.SmoothPlastic, "SweptWing")
+		addWingPair(hullW * 0.48, 0.18, 1.4, 0.28, 1.4, 1.6, glowCol, Enum.Material.Neon, "WingAccent")
 
 		if isStream then
-			-- 5 stacked telescoping streamliner cannon collars
 			for sIdx = 1, 5 do
-				local zOff = -2.2 - sIdx * 1.15
-				local wOff = 2.0 - sIdx * 0.24
-				addVoxel(m, Vector3.new(0, -0.2, zOff), Vector3.new(wOff, wOff, 1.2), u, (sIdx % 2 == 1) and darkCol or priCol, frameMat, "StreamRing_" .. sIdx)
+				local z = -2.8 - sIdx * 1.1
+				local d = 1.35 - sIdx * 0.15
+				addPart(Vector3.new(1.0, d, d), CFrame.new(0, -0.12 * u, z * u) * CFrame.Angles(0, math.rad(90), 0), (sIdx % 2 == 0) and priCol or darkCol, Enum.Material.Concrete, Enum.PartType.Cylinder, "StreamRing_" .. sIdx)
 			end
-			addVoxel(m, Vector3.new(0, -0.2, -8.5), Vector3.new(0.95, 0.95, 0.7), u, glowCol, Enum.Material.Neon, "StreamTip")
-			muzzleZ = -8.7 * u
+			addPart(Vector3.new(0.6, 0.72, 0.72), CFrame.new(0, -0.12 * u, -8.8 * u) * CFrame.Angles(0, math.rad(90), 0), glowCol, Enum.Material.Neon, Enum.PartType.Cylinder, "StreamTip")
+			muzzleZ = -9.0 * u
 		elseif isTriplet then
-			-- 3 front barrels: center raised slightly ahead of twin side barrels
-			addVoxel(m, Vector3.new(0, 0.2, -5.0), Vector3.new(1.05, 1.05, 5.2), u, darkCol, frameMat, "TripletCenter")
-			addVoxel(m, Vector3.new(0, 0.2, -7.7), Vector3.new(1.15, 1.15, 0.75), u, glowCol, Enum.Material.Neon, "TripletCenterTip")
-			addVoxelSym(m, Vector3.new(1.75, -0.45, -4.3), Vector3.new(0.95, 0.95, 4.2), u, darkCol, frameMat, "TripletSide")
-			addVoxelSym(m, Vector3.new(1.75, -0.45, -6.5), Vector3.new(1.05, 1.05, 0.7), u, glowCol, Enum.Material.Neon, "TripletSideTip")
-			muzzleZ = -7.8 * u
+			addCylBarrel(0, 0.12, -5.0, 3.8, 0.75, darkCol, glowCol, "TripletCenter")
+			addCylBarrel(1.45, -0.22, -4.3, 3.2, 0.65, darkCol, glowCol, "TripletR")
+			addCylBarrel(-1.45, -0.22, -4.3, 3.2, 0.65, darkCol, glowCol, "TripletL")
+			muzzleZ = -7.0 * u
 		elseif isTwin then
-			-- 2 wide rapid-laser cannon pods
-			addVoxelSym(m, Vector3.new(1.6, -0.2, -4.5), Vector3.new(1.2, 1.2, 4.8), u, darkCol, frameMat, "TwinBarrel")
-			addVoxelSym(m, Vector3.new(1.6, -0.2, -7.0), Vector3.new(1.3, 1.3, 0.8), u, glowCol, Enum.Material.Neon, "TwinTip")
-			muzzleZ = -7.2 * u
-		else
-			-- RapidPulse: sleek twin stacked rapid voxel barrels
-			addVoxelSym(m, Vector3.new(1.1, -0.2, -4.0), Vector3.new(0.9, 1.0, 4.2), u, darkCol, frameMat, "GatBarrel")
-			addVoxelSym(m, Vector3.new(1.1, -0.2, -6.2), Vector3.new(0.95, 1.05, 0.7), u, glowCol, Enum.Material.Neon, "GatTip")
+			addCylBarrel(1.25, -0.15, -4.5, 3.5, 0.76, darkCol, glowCol, "TwinR")
+			addCylBarrel(-1.25, -0.15, -4.5, 3.5, 0.76, darkCol, glowCol, "TwinL")
 			muzzleZ = -6.4 * u
+		else
+			addCylBarrel(0.9, -0.18, -4.1, 2.9, 0.58, darkCol, glowCol, "RapidR")
+			addCylBarrel(-0.9, -0.18, -4.1, 2.9, 0.58, darkCol, glowCol, "RapidL")
+			muzzleZ = -5.7 * u
 		end
 
 	elseif resolvedId == "HeavyCannon" or resolvedId == "DestroyerDrone" or resolvedId == "AnnihilatorDrone" or resolvedId == "HybridDrone" or resolvedId == "AnnihilatorCore" or resolvedId == "RailJuggernaut" then
-		-- SLOW / HUGE-DAMAGE DESTROYER / ANNIHILATOR / HYBRID SIEGE VOXEL DRONE
 		local isAnnihilator = (resolvedId == "AnnihilatorDrone" or resolvedId == "AnnihilatorCore")
 		local isHybrid = (resolvedId == "HybridDrone")
-		local isRail = (resolvedId == "RailJuggernaut")
-		-- Heavy armored pauldrons
-		addVoxelSym(m, Vector3.new(3.8, 0.6, 0.3), Vector3.new(2.4, 3.8, 4.6), u, priCol, armorMat, "HeavyPauldron")
-		addVoxelSym(m, Vector3.new(3.8, 2.8, 0.3), Vector3.new(1.8, 1.0, 3.6), u, darkCol, frameMat, "PauldronTrim")
-		addVoxelSym(m, Vector3.new(5.2, 0.2, 1.4), Vector3.new(0.8, 2.2, 2.4), u, glowCol, Enum.Material.Neon, "ReactorCell")
+		addWingPair(hullW * 0.48, -0.1, 0.7, 0.55, 3.0, 4.0, priCol, Enum.Material.SmoothPlastic, "ArmoredWing")
+		addWingPair(hullW * 0.48 + 2.8, 0.1, 1.5, 0.45, 0.9, 2.4, glowCol, Enum.Material.Neon, "ShieldCell")
 
-		if isRail then
-			addVoxelSym(m, Vector3.new(1.3, -0.1, -5.6), Vector3.new(0.9, 1.4, 7.6), u, darkCol, frameMat, "RailProng")
-			for seg = 1, 3 do
-				addVoxel(m, Vector3.new(0, -0.1, -3.2 - seg * 1.8), Vector3.new(2.2, 0.9, 0.65), u, glowCol, Enum.Material.Neon, "RailCoil_" .. seg)
-			end
-			muzzleZ = -9.5 * u
-		else
-			local boreW = isAnnihilator and 3.8 or 2.8
-			local barrelL = isAnnihilator and 6.4 or 5.3
-			addVoxel(m, Vector3.new(0, -0.2, -4.4), Vector3.new(boreW, boreW, barrelL), u, darkCol, frameMat, "SiegeBarrel")
-			addVoxel(m, Vector3.new(0, -0.2, -4.4 - barrelL * 0.5 + 0.4), Vector3.new(boreW + 0.7, boreW + 0.7, 1.3), u, priCol, armorMat, "MuzzleCollar")
-			addVoxel(m, Vector3.new(0, -0.2, -4.4 - barrelL * 0.5 - 0.1), Vector3.new(boreW * 0.65, boreW * 0.65, 0.55), u, glowCol, Enum.Material.Neon, "SiegeCore")
-			if isHybrid then
-				-- Hybrid rear auto-drone spawner chute + mini dorsal swarm cube
-				addVoxel(m, Vector3.new(0, 0.2, 4.6), Vector3.new(2.6, 2.2, 2.4), u, priCol, armorMat, "HybridSpawnerBay")
-				addVoxel(m, Vector3.new(0, 3.8, 0.5), Vector3.new(2.0, 1.6, 2.0), u, glowCol, Enum.Material.Neon, "HybridAutoCube")
-			end
-			muzzleZ = (-4.5 - barrelL * 0.5) * u
+		local bore = isAnnihilator and 2.55 or (isHybrid and 2.15 or 1.85)
+		local len = isAnnihilator and 4.8 or 3.9
+		addCylBarrel(0, -0.18, -2.8 - len * 0.5, len, bore, darkCol, glowCol, "SiegeCannon")
+		addPart(Vector3.new(0.85, bore * 1.18, bore * 1.18), CFrame.new(0, -0.18 * u, (-2.8 - len * 0.45) * u) * CFrame.Angles(0, math.rad(90), 0), priCol, Enum.Material.SmoothPlastic, Enum.PartType.Cylinder, "CannonCollar")
+		if isHybrid then
+			addPart(Vector3.new(2.2, 0.9, 1.8), CFrame.new(0, 1.2 * u, 1.4 * u), priCol, Enum.Material.SmoothPlastic, Enum.PartType.Block, "HybridDroneBay")
+			addPart(Vector3.new(1.1, 0.65, 1.1), CFrame.new(0, 1.7 * u, 1.4 * u), glowCol, Enum.Material.Neon, Enum.PartType.Ball, "HybridSeekerCore")
 		end
+		muzzleZ = (-3.0 - len) * u
 
 	elseif resolvedId == "LongRangeScout" or resolvedId == "SniperDrone" or resolvedId == "RangerDrone" or resolvedId == "StalkerDrone" or resolvedId == "OrbitalSniper" or resolvedId == "HunterDrone" then
-		-- LONG-RANGE SNIPER / RANGER / STALKER VOXEL DRONE
 		local isRanger = (resolvedId == "RangerDrone" or resolvedId == "OrbitalSniper")
 		local isStalker = (resolvedId == "StalkerDrone")
-		local isHunter = (resolvedId == "HunterDrone")
-		-- Stepped swept delta wings (Stalker gets sleek stealth swept wings)
-		addVoxelSym(m, Vector3.new(3.8, 0, 1.2), Vector3.new(2.6, 0.8, 3.0), u, isStalker and darkCol or priCol, armorMat, "DeltaWingInner")
-		addVoxelSym(m, Vector3.new(5.8, -0.2, 2.2), Vector3.new(2.2, 0.7, 2.2), u, isStalker and priCol or lightCol, armorMat, "DeltaWingTip")
-		addVoxelSym(m, Vector3.new(5.8, 0.4, 2.2), Vector3.new(0.8, 0.6, 1.6), u, glowCol, Enum.Material.Neon, "WingBeacon")
-		addVoxel(m, Vector3.new(0, 3.6, 0.4), Vector3.new(2.0, 1.4, 2.0), u, darkCol, frameMat, "Rangefinder")
-		addVoxel(m, Vector3.new(0, 3.8, -0.7), Vector3.new(1.2, 0.8, 0.6), u, glowCol, Enum.Material.Neon, "ScopeLens")
+		addWingPair(hullW * 0.46, 0, 0.9, 0.28, 4.4, 3.8, isStalker and darkCol or priCol, Enum.Material.SmoothPlastic, "ReconWing")
+		addWingPair(hullW * 0.46 + 3.0, 0.12, 2.0, 0.22, 1.0, 1.8, glowCol, Enum.Material.Neon, "ReconTip")
+		addPart(Vector3.new(1.1, 0.7, 1.6), CFrame.new(0, 1.35 * u, -0.2 * u), darkCol, Enum.Material.Concrete, Enum.PartType.Block, "OpticPod")
+		addPart(Vector3.new(0.65, 0.45, 0.35), CFrame.new(0, 1.35 * u, -1.05 * u), glowCol, Enum.Material.Neon, Enum.PartType.Block, "OpticLens")
 
-		if isHunter then
-			addVoxelSym(m, Vector3.new(1.1, -0.2, -5.6), Vector3.new(0.8, 0.8, 7.0), u, darkCol, frameMat, "HunterBarrel")
-			addVoxelSym(m, Vector3.new(1.1, -0.2, -9.2), Vector3.new(0.95, 0.95, 0.7), u, glowCol, Enum.Material.Neon, "HunterTip")
-			muzzleZ = -9.4 * u
-		else
-			local len = isRanger and 10.6 or (isStalker and 8.8 or 7.6)
-			local bore = isStalker and 1.35 or 1.1
-			addVoxel(m, Vector3.new(0, -0.2, -2.5 - len * 0.5), Vector3.new(bore, bore, len), u, darkCol, frameMat, "SniperBarrel")
-			addVoxel(m, Vector3.new(0, -0.2, -2.5 - len * 0.45), Vector3.new(bore + 0.6, bore + 0.6, 1.0), u, priCol, armorMat, "FocusRingA")
-			addVoxel(m, Vector3.new(0, -0.2, -2.5 - len * 0.78), Vector3.new(bore + 0.4, bore + 0.4, 0.8), u, glowCol, Enum.Material.Neon, "FocusRingB")
-			addVoxel(m, Vector3.new(0, -0.2, -2.5 - len - 0.3), Vector3.new(bore + 0.1, bore + 0.1, 0.7), u, glowCol, Enum.Material.Neon, "SniperTip")
-			muzzleZ = (-2.6 - len) * u
-		end
+		local len = isRanger and 7.8 or (isStalker and 6.2 or 5.2)
+		local bore = isStalker and 0.92 or 0.72
+		addCylBarrel(0, -0.15, -2.5 - len * 0.5, len, bore, darkCol, glowCol, "RailLance")
+		addPart(Vector3.new(0.6, bore * 1.45, bore * 1.45), CFrame.new(0, -0.15 * u, (-2.5 - len * 0.48) * u) * CFrame.Angles(0, math.rad(90), 0), priCol, Enum.Material.SmoothPlastic, Enum.PartType.Cylinder, "FocusRingA")
+		muzzleZ = (-2.7 - len) * u
 
 	elseif resolvedId == "SpreadShot" or resolvedId == "FlankDrone" or resolvedId == "PentaShotDrone" or resolvedId == "OctoDrone" or resolvedId == "PentaBlaster" or resolvedId == "OctoBarrage" then
-		-- MULTI-BULLET SPREAD / FLANK / PENTA / 360 OCTO VOXEL DRONE
 		local isOcto = (resolvedId == "OctoDrone" or resolvedId == "OctoBarrage")
 		local isFlank = (resolvedId == "FlankDrone")
 		if isOcto then
-			-- 8 radial 360-degree barrels around the octagonal drone body
-			addVoxel(m, Vector3.new(0, 3.2, 0), Vector3.new(4.2, 0.9, 4.2), u, priCol, armorMat, "OctoTopPlate")
+			addPart(Vector3.new(1.1, 5.2, 5.2), CFrame.new(0, -0.1 * u, 0) * CFrame.Angles(0, 0, math.rad(90)), priCol, Enum.Material.SmoothPlastic, Enum.PartType.Cylinder, "OctoDisc")
 			for octIdx = 1, 8 do
 				local a = (octIdx - 1) * (math.pi / 4)
 				local piv = CFrame.Angles(0, a, 0)
 				createPart({
 					Name = "OctoBarrel_" .. octIdx,
-					Shape = Enum.PartType.Block,
-					Size = Vector3.new(0.95, 0.95, 3.2) * u,
-					CFrame = piv * CFrame.new(0, -0.2 * u, -4.0 * u),
+					Shape = Enum.PartType.Cylinder,
+					Size = Vector3.new(2.4, 0.68, 0.68) * u,
+					CFrame = piv * CFrame.new(0, -0.1 * u, -3.2 * u) * CFrame.Angles(0, math.rad(90), 0),
 					Color = darkCol,
-					Material = frameMat,
+					Material = Enum.Material.Concrete,
 					Parent = m,
 				})
 				createPart({
 					Name = "OctoTip_" .. octIdx,
-					Shape = Enum.PartType.Block,
-					Size = Vector3.new(1.05, 1.05, 0.65) * u,
-					CFrame = piv * CFrame.new(0, -0.2 * u, -5.8 * u),
+					Shape = Enum.PartType.Cylinder,
+					Size = Vector3.new(0.42, 0.80, 0.80) * u,
+					CFrame = piv * CFrame.new(0, -0.1 * u, -4.5 * u) * CFrame.Angles(0, math.rad(90), 0),
 					Color = glowCol,
 					Material = Enum.Material.Neon,
 					Parent = m,
 				})
 			end
-			muzzleZ = -5.9 * u
+			muzzleZ = -4.6 * u
 		elseif isFlank then
-			-- Front cannon + opposite rear flank cannon + twin stabilizer fins
-			addVoxelSym(m, Vector3.new(3.6, 0.2, 0), Vector3.new(1.8, 1.6, 3.4), u, priCol, armorMat, "FlankFin")
-			addVoxel(m, Vector3.new(0, -0.2, -4.4), Vector3.new(1.5, 1.5, 4.2), u, darkCol, frameMat, "FlankFront")
-			addVoxel(m, Vector3.new(0, -0.2, -6.6), Vector3.new(1.6, 1.6, 0.7), u, glowCol, Enum.Material.Neon, "FlankFrontTip")
-			addVoxel(m, Vector3.new(0, -0.2, 4.4), Vector3.new(1.5, 1.5, 4.2), u, darkCol, frameMat, "FlankRear")
-			addVoxel(m, Vector3.new(0, -0.2, 6.6), Vector3.new(1.6, 1.6, 0.7), u, glowCol, Enum.Material.Neon, "FlankRearTip")
-			muzzleZ = -6.7 * u
+			addWingPair(hullW * 0.46, 0, 0, 0.34, 3.0, 2.8, priCol, Enum.Material.SmoothPlastic, "SymWing")
+			addCylBarrel(0, -0.15, -4.2, 3.2, 0.92, darkCol, glowCol, "FlankFront")
+			createPart({
+				Name = "FlankRear",
+				Shape = Enum.PartType.Cylinder,
+				Size = Vector3.new(3.2, 0.92, 0.92) * u,
+				CFrame = CFrame.new(0, -0.15 * u, 4.2 * u) * CFrame.Angles(0, math.rad(90), 0),
+				Color = darkCol,
+				Material = Enum.Material.Concrete,
+				Parent = m,
+			})
+			createPart({
+				Name = "FlankRearTip",
+				Shape = Enum.PartType.Cylinder,
+				Size = Vector3.new(0.48, 1.05, 1.05) * u,
+				CFrame = CFrame.new(0, -0.15 * u, 5.9 * u) * CFrame.Angles(0, math.rad(90), 0),
+				Color = glowCol,
+				Material = Enum.Material.Neon,
+				Parent = m,
+			})
+			muzzleZ = -5.9 * u
 		else
-			local nozzleCount = 5
-			addVoxel(m, Vector3.new(0, -0.2, -2.6), Vector3.new(6.8, 2.2, 1.4), u, priCol, armorMat, "SpreadBow")
-			addVoxelSym(m, Vector3.new(3.8, 0.4, 0.6), Vector3.new(1.8, 2.0, 2.8), u, lightCol, armorMat, "FlakPod")
-
+			local nozzleCount = (resolvedId == "PentaShotDrone" or resolvedId == "PentaBlaster") and 5 or 3
+			addWingPair(hullW * 0.48, -0.05, 0.4, 0.36, 3.4, 3.4, priCol, Enum.Material.SmoothPlastic, "BroadWing")
 			local half = (nozzleCount - 1) * 0.5
 			for nIdx = 1, nozzleCount do
 				local rel = nIdx - 1 - half
-				local angY = math.rad(-rel * 11)
-				local xPos = rel * 1.15
-				local nozzlePivot = CFrame.new(Vector3.new(xPos, -0.2, -3.2) * u) * CFrame.Angles(0, angY, 0)
+				local angY = math.rad(-rel * 13)
+				local piv = CFrame.new(Vector3.new(rel * 1.0, -0.18, -2.5) * u) * CFrame.Angles(0, angY, 0)
 				createPart({
 					Name = "SpreadBarrel_" .. nIdx,
-					Shape = Enum.PartType.Block,
-					Size = Vector3.new(0.85, 0.85, 2.6) * u,
-					CFrame = nozzlePivot * CFrame.new(0, 0, -1.2 * u),
+					Shape = Enum.PartType.Cylinder,
+					Size = Vector3.new(2.4, 0.66, 0.66) * u,
+					CFrame = piv * CFrame.new(0, 0, -1.2 * u) * CFrame.Angles(0, math.rad(90), 0),
 					Color = darkCol,
-					Material = frameMat,
+					Material = Enum.Material.Concrete,
 					Parent = m,
 				})
 				createPart({
 					Name = "SpreadTip_" .. nIdx,
-					Shape = Enum.PartType.Block,
-					Size = Vector3.new(0.95, 0.95, 0.55) * u,
-					CFrame = nozzlePivot * CFrame.new(0, 0, -2.5 * u),
+					Shape = Enum.PartType.Cylinder,
+					Size = Vector3.new(0.4, 0.76, 0.76) * u,
+					CFrame = piv * CFrame.new(0, 0, -2.5 * u) * CFrame.Angles(0, math.rad(90), 0),
 					Color = glowCol,
 					Material = Enum.Material.Neon,
 					Parent = m,
 				})
 			end
-			muzzleZ = -5.6 * u
+			muzzleZ = -5.1 * u
 		end
 
 	elseif resolvedId == "StickyBomber" or resolvedId == "TrapperDrone" or resolvedId == "MegaC4Drone" or resolvedId == "ClusterSapperDrone" or resolvedId == "ClusterSapper" or resolvedId == "NovaDemolisher" then
-		-- STICKY BOMB / TRAPPER / MEGA C4 / CLUSTER SAPPER VOXEL DRONE
 		local isCluster = (resolvedId == "ClusterSapperDrone" or resolvedId == "ClusterSapper")
 		local isMegaC4 = (resolvedId == "MegaC4Drone" or resolvedId == "NovaDemolisher")
-		local isTrapper = (resolvedId == "TrapperDrone")
-		local hazardDark = Color3.fromRGB(28, 30, 38)
 		local hazardYellow = Color3.fromRGB(255, 195, 38)
 		local armedRed = Color3.fromRGB(255, 65, 55)
-
-		addVoxel(m, Vector3.new(0, 3.2, 0.2), Vector3.new(2.2, 1.2, 2.6), u, hazardYellow, armorMat, "HazardDeck")
-		addVoxel(m, Vector3.new(0, 4.1, 0.2), Vector3.new(1.1, 0.9, 1.1), u, armedRed, Enum.Material.Neon, "DetonatorBeacon")
-
-		addVoxelSym(m, Vector3.new(3.5, -0.4, 0.3), Vector3.new(1.6, 2.4, 3.6), u, hazardDark, frameMat, "BombRack")
-		addVoxelSym(m, Vector3.new(4.2, -0.2, -0.6), Vector3.new(1.1, 1.1, 1.1), u, armedRed, Enum.Material.Neon, "RackMineFront")
-		addVoxelSym(m, Vector3.new(4.2, -0.2, 1.1), Vector3.new(1.1, 1.1, 1.1), u, hazardYellow, Enum.Material.Neon, "RackMineRear")
-
+		addWingPair(hullW * 0.48, -0.08, 0.5, 0.45, 2.9, 3.6, hazardYellow, Enum.Material.SmoothPlastic, "HazardWing")
+		for _, sx in ipairs({ -2.4, 2.4 }) do
+			addPart(Vector3.new(0.95, 0.95, 0.95), CFrame.new(sx * u, -0.45 * u, 0.5 * u), armedRed, Enum.Material.Neon, Enum.PartType.Ball, "WingMinePod")
+		end
 		if isCluster then
-			addVoxelSym(m, Vector3.new(1.4, -0.2, -3.9), Vector3.new(1.6, 1.8, 3.2), u, hazardDark, frameMat, "ClusterChute")
-			addVoxelSym(m, Vector3.new(1.4, -0.2, -5.6), Vector3.new(1.75, 1.95, 0.65), u, hazardYellow, armorMat, "ClusterLip")
-			muzzleZ = -5.8 * u
-		elseif isMegaC4 then
-			addVoxel(m, Vector3.new(0, 2.8, 0.2), Vector3.new(3.4, 2.0, 3.6), u, armedRed, Enum.Material.Neon, "NovaVolatileTank")
-			addVoxel(m, Vector3.new(0, -0.3, -4.1), Vector3.new(3.4, 3.0, 3.8), u, hazardDark, frameMat, "NovaMortar")
-			addVoxel(m, Vector3.new(0, -0.3, -6.1), Vector3.new(3.8, 3.3, 0.85), u, hazardYellow, armorMat, "NovaMortarRim")
-			muzzleZ = -6.3 * u
-		elseif isTrapper then
-			addVoxel(m, Vector3.new(0, -0.2, -3.8), Vector3.new(2.2, 2.0, 2.6), u, hazardDark, frameMat, "TrapperNeck")
-			addVoxel(m, Vector3.new(0, -0.2, -5.4), Vector3.new(3.4, 3.0, 1.1), u, priCol, armorMat, "TrapperFlareLip")
-			muzzleZ = -6.0 * u
-		else
-			addVoxel(m, Vector3.new(0, -0.2, -3.8), Vector3.new(2.4, 2.2, 2.8), u, hazardDark, frameMat, "MortarChute")
-			addVoxel(m, Vector3.new(0, -0.2, -5.3), Vector3.new(2.7, 2.5, 0.7), u, hazardYellow, armorMat, "MortarRim")
+			addCylBarrel(1.2, -0.15, -4.1, 2.5, 1.15, darkCol, hazardYellow, "ClusterChuteR")
+			addCylBarrel(-1.2, -0.15, -4.1, 2.5, 1.15, darkCol, hazardYellow, "ClusterChuteL")
 			muzzleZ = -5.5 * u
+		else
+			local bore = isMegaC4 and 2.35 or 1.65
+			addCylBarrel(0, -0.18, -4.0, 2.6, bore, darkCol, isMegaC4 and armedRed or hazardYellow, "MortarLauncher")
+			muzzleZ = -5.4 * u
 		end
 
-	elseif resolvedId == "OmniverseEye" or resolvedId == "SingularityArchon" then
-		-- MYTHIC ENDGAME VOXEL MONOLITH DRONES
-		addVoxelSym(m, Vector3.new(4.2, 0.6, 0.4), Vector3.new(1.4, 5.2, 2.4), u, priCol, Enum.Material.Neon, "MythicWingA")
-		addVoxelSym(m, Vector3.new(5.8, -0.4, 1.2), Vector3.new(1.2, 3.8, 1.8), u, darkCol, frameMat, "MythicWingB")
-		addVoxel(m, Vector3.new(0, 3.8, 0), Vector3.new(2.4, 2.4, 2.4), u, glowCol, Enum.Material.Neon, "CrownCube")
-		addVoxel(m, Vector3.new(0, -0.2, -4.6), Vector3.new(2.2, 2.2, 4.4), u, darkCol, frameMat, "ApexBarrel")
-		addVoxel(m, Vector3.new(0, -0.2, -7.0), Vector3.new(2.5, 2.5, 0.9), u, glowCol, Enum.Material.Neon, "ApexTip")
-		muzzleZ = -7.2 * u
-
 	else
-		-- BasicDrone (Starter Tier 0 Voxel Scout)
-		addVoxelSym(m, Vector3.new(3.2, 0, 0.8), Vector3.new(1.6, 1.2, 2.6), u, lightCol, armorMat, "StarterWinglet")
-		addVoxel(m, Vector3.new(0, -0.2, -3.7), Vector3.new(1.3, 1.3, 2.8), u, darkCol, frameMat, "BasicBarrel")
-		addVoxel(m, Vector3.new(0, -0.2, -5.2), Vector3.new(1.4, 1.4, 0.6), u, glowCol, Enum.Material.Neon, "BasicTip")
-		muzzleZ = -5.3 * u
+		-- BasicDrone: Sleek Compact Delta Interceptor Fighter
+		addWingPair(hullW * 0.48, -0.08, 0.5, 0.30, 2.8, 3.2, priCol, Enum.Material.SmoothPlastic, "InterceptorWing")
+		addCylBarrel(0, -0.16, -3.9, 2.4, 0.72, darkCol, glowCol, "BasicLaserCannon")
+		muzzleZ = -5.2 * u
 	end
 
 	-- Muzzle attachment cleanly placed at the front tip (-Z)
 	local muzzle = Instance.new("Attachment")
 	muzzle.Name = "BeamMuzzle"
-	muzzle.Position = Vector3.new(0, -0.2 * u, muzzleZ)
+	muzzle.Position = Vector3.new(0, -0.16 * u, muzzleZ)
 	muzzle.Parent = body
 
 	return m

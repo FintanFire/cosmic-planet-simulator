@@ -1757,6 +1757,10 @@ local function applyBotDamage(attacker: Player?, attackerState: PlayerState?, bo
 	local dmg = math.max(1, math.floor(rawDmg + 0.5))
 	bot.HP = math.max(0, bot.HP - dmg)
 	bot.LastDamageTime = now
+	if attacker then
+		bot.AggroPlayer = attacker
+		bot.AggroUntil = now + 18
+	end
 	syncBotWorldHUD(bot)
 
 	local destroyed = (bot.HP <= 0)
@@ -3428,34 +3432,112 @@ task.spawn(function()
 	end
 end)
 
--- 6B-BOTS. AI RIVAL PLANET BOTS (8 Autonomous Space Arena Challengers — Never Empty Servers!)
+-- 6B-BOTS. AI RIVAL PLANET BOTS (6 Widely-Spread Organic Lv.1 Miners That Evolve Over Time)
 do
 	local BOT_ROSTER = {
-		{ Id = -101, Name = "NovaRammer", Biome = "Volcanic", DroneId = "FlankDrone", Behavior = "Rammer", BaseLevel = 8, OrbitRadius = 310 },
-		{ Id = -102, Name = "StarSniper", Biome = "CryoGlacial", DroneId = "RangerDrone", Behavior = "Sniper", BaseLevel = 16, OrbitRadius = 460 },
-		{ Id = -103, Name = "VoidOcto", Biome = "VoidSingularity", DroneId = "OctoDrone", Behavior = "CenterFarm", BaseLevel = 22, OrbitRadius = 155 },
-		{ Id = -104, Name = "SolarCrusher", Biome = "GasGiant", DroneId = "AnnihilatorDrone", Behavior = "Heavy", BaseLevel = 18, OrbitRadius = 390 },
-		{ Id = -105, Name = "NebulaTwin", Biome = "Bioluminescent", DroneId = "TripletDrone", Behavior = "Rapid", BaseLevel = 11, OrbitRadius = 290 },
-		{ Id = -106, Name = "CyberHunter", Biome = "CyberForge", DroneId = "HybridDrone", Behavior = "Hunter", BaseLevel = 14, OrbitRadius = 420 },
-		{ Id = -107, Name = "CrystalScout", Biome = "Crystalline", DroneId = "SpreadShot", Behavior = "Skirmisher", BaseLevel = 5, OrbitRadius = 260 },
-		{ Id = -108, Name = "OceanicAce", Biome = "Oceanic", DroneId = "PentaShotDrone", Behavior = "Spread", BaseLevel = 26, OrbitRadius = 520 },
+		{ Id = -101, Name = "NovaMiner", PreferredBiome = "Oceanic", OrbitRadius = 640, StartAngle = 0 },
+		{ Id = -102, Name = "StarDrifter", PreferredBiome = "Crystalline", OrbitRadius = 820, StartAngle = 60 },
+		{ Id = -103, Name = "VoidSeeker", PreferredBiome = "Volcanic", OrbitRadius = 980, StartAngle = 120 },
+		{ Id = -104, Name = "SolarForge", PreferredBiome = "Bioluminescent", OrbitRadius = 1140, StartAngle = 180 },
+		{ Id = -105, Name = "NebulaPilot", PreferredBiome = "CyberForge", OrbitRadius = 740, StartAngle = 240 },
+		{ Id = -106, Name = "OceanicVoyager", PreferredBiome = "CryoGlacial", OrbitRadius = 1320, StartAngle = 300 },
 	}
 
+	local STAT_KEYS = { "HealthRegen", "MaxHealth", "BodyDamage", "BulletSpeed", "BulletPenetration", "BulletDamage", "Reload", "MovementSpeed" }
+
+	local function pickImportedBotBiome(preferred: string): string
+		local customFolder = ReplicatedStorage:FindFirstChild("CustomModels")
+		if customFolder then
+			if customFolder:FindFirstChild("Planet_" .. preferred) then
+				return preferred
+			end
+			local imported = {}
+			for _, candidate in ipairs({ "Oceanic", "Terrestrial", "Crystalline", "Volcanic", "Bioluminescent", "CyberForge", "GasGiant", "CryoGlacial" }) do
+				if customFolder:FindFirstChild("Planet_" .. candidate) then
+					table.insert(imported, candidate)
+				end
+			end
+			if #imported > 0 then
+				return imported[math.random(1, #imported)]
+			end
+		end
+		return preferred
+	end
+
 	local function getBotScale(bot: any): number
-		return math.clamp(0.95 + ((bot.Level or 1) - 1) * 0.025, 0.95, 2.2)
+		return math.clamp(0.95 + ((bot.Level or 1) - 1) * 0.024, 0.95, 2.05)
+	end
+
+	local function rebuildBotDroneModel(bot: any)
+		if not bot.PlanetModel or not bot.PlanetModel.Parent then
+			return
+		end
+		if bot.DroneModel and bot.DroneModel.Parent then
+			bot.DroneModel:Destroy()
+		end
+		local dm = PlanetGenerator.BuildCompanionDroneModel(bot.DroneId or "BasicDrone", false, bot.Level or 1)
+		dm.Name = "BotDrone_" .. bot.Name
+		dm:PivotTo(CFrame.new(bot.Position + Vector3.new(20, 4, 0)))
+		dm.Parent = bot.PlanetModel
+		bot.DroneModel = dm
+	end
+
+	local function evolveBotAtLevel(bot: any)
+		local node = (PlanetConfig.DroneEvolutionTree :: any)[bot.DroneId or "BasicDrone"]
+		if not node or not node.NextChoices or #node.NextChoices == 0 then
+			return
+		end
+		local nextId = node.NextChoices[math.random(1, #node.NextChoices)]
+		local nextNode = (PlanetConfig.DroneEvolutionTree :: any)[nextId]
+		if nextNode and (bot.Level or 1) >= (nextNode.UnlockLevel or 99) then
+			bot.DroneId = nextId
+			rebuildBotDroneModel(bot)
+		end
+	end
+
+	local function applyBotStats(bot: any)
+		local st = bot.Stats
+		local oldMax = bot.MaxHP or 150
+		bot.MaxHP = 150 + (bot.Level - 1) * 6 + (st.MaxHealth or 0) * 55
+		if bot.MaxHP > oldMax then
+			bot.HP = math.min(bot.MaxHP, (bot.HP or 150) + (bot.MaxHP - oldMax))
+		end
+		bot.HealthRegenRate = 4 + (st.HealthRegen or 0) * 6
+		bot.BodyDamage = 14 + (st.BodyDamage or 0) * 18
+		bot.MoveSpeed = 52 + (st.MovementSpeed or 0) * 7
+		bot.ReloadFactor = 1 + (st.Reload or 0) * 0.12
 	end
 
 	local function grantBotXP(bot: any, xpAmount: number)
 		local gain = math.max(1, math.floor(xpAmount + 0.5))
 		bot.XP = (bot.XP or 0) + gain
 		bot.TotalScore = (bot.TotalScore or 0) + gain
-		local maxBotLv = 38
+		local maxBotLv = 45
+		local evolved = false
 		while bot.Level < maxBotLv and bot.XP >= PlanetConfig.GetXPForLevel(bot.Level) do
 			bot.XP -= PlanetConfig.GetXPForLevel(bot.Level)
 			bot.Level += 1
-			bot.MaxHP = 150 + bot.Level * 28
-			bot.HP = math.min(bot.MaxHP, bot.HP + 40)
-			bot.BodyDamage = (bot.Behavior == "Rammer") and (34 + bot.Level * 3) or (18 + bot.Level * 2)
+			local pts = PlanetConfig.GetStatPointsForLevelUp(bot.Level)
+			for _ = 1, pts do
+				local candidates = {}
+				for _, sk in ipairs(STAT_KEYS) do
+					if (bot.Stats[sk] or 0) < 7 then
+						table.insert(candidates, sk)
+					end
+				end
+				if #candidates > 0 then
+					local pick = candidates[math.random(1, #candidates)]
+					bot.Stats[pick] = (bot.Stats[pick] or 0) + 1
+				end
+			end
+			applyBotStats(bot)
+			if bot.Level == 5 or bot.Level == 15 or bot.Level == 30 then
+				evolveBotAtLevel(bot)
+				evolved = true
+			end
+		end
+		if not evolved and bot.PlanetModel then
+			bot.PlanetModel:SetAttribute("BotScale", getBotScale(bot))
 		end
 		syncBotWorldHUD(bot)
 	end
@@ -3491,71 +3573,79 @@ do
 		end
 	end
 
-	local function spawnBot(def: any, initialSpawn: boolean?)
-		local ang = math.random() * math.pi * 2
-		local r = def.OrbitRadius + math.random(-55, 55)
-		local spawnPos = Vector3.new(math.cos(ang) * r, 48 + math.random(-22, 22), math.sin(ang) * r)
-		local startLvl = initialSpawn and def.BaseLevel or math.max(3, math.floor(def.BaseLevel * 0.7))
-		local maxHP = 150 + startLvl * 28
-
-		local pt = PlanetConfig.PlanetTypes[def.Biome] or PlanetConfig.PlanetTypes.Terrestrial
+	local function spawnBot(def: any)
+		local ang = math.rad(def.StartAngle + math.random(-15, 15))
+		local r = def.OrbitRadius + math.random(-80, 80)
+		local spawnPos = Vector3.new(math.cos(ang) * r, 48 + math.random(-35, 35), math.sin(ang) * r)
+		local chosenBiome = pickImportedBotBiome(def.PreferredBiome)
+		local pt = PlanetConfig.PlanetTypes[chosenBiome] or PlanetConfig.PlanetTypes.Terrestrial
 		local colors = pt and pt.DefaultColors or {}
 		local look = {
-			Biome = def.Biome,
-			PlanetType = def.Biome,
+			Biome = chosenBiome,
+			PlanetType = chosenBiome,
 			CoreShape = "RoundSphere",
-			PrimaryColor = colors.LandColor or { 120, 180, 255 },
-			SecondaryColor = colors.WaterColor or { 35, 95, 200 },
-			AccentColor = colors.AtmosphereColor or { 145, 215, 255 },
+			RingStyle = "None",
+			MoonStyle = "None",
+			WaterColor = colors.WaterColor or { 35, 95, 200 },
+			LandColor = colors.LandColor or { 68, 178, 88 },
+			AtmosphereColor = colors.AtmosphereColor or { 115, 195, 255 },
 		}
 
 		local bot = aiBots[def.Id] or {}
 		bot.BotId = def.Id
 		bot.Name = def.Name
-		bot.Biome = def.Biome
-		bot.DroneId = def.DroneId
-		bot.Behavior = def.Behavior
-		bot.BaseLevel = def.BaseLevel
+		bot.Biome = chosenBiome
+		bot.DroneId = "BasicDrone"
 		bot.OrbitRadius = def.OrbitRadius
-		bot.Level = startLvl
+		bot.Level = 1
 		bot.XP = 0
-		bot.TotalScore = PlanetConfig.GetTotalXPForLevel(startLvl)
-		bot.Kills = bot.Kills or 0
-		bot.MaxHP = maxHP
-		bot.HP = maxHP
-		bot.BodyDamage = (def.Behavior == "Rammer") and (34 + startLvl * 3) or (18 + startLvl * 2)
-		bot.MoveSpeed = (def.Behavior == "Rammer") and 92 or 62
+		bot.TotalScore = 0
+		bot.Kills = 0
+		bot.Stats = {
+			HealthRegen = 0,
+			MaxHealth = 0,
+			BodyDamage = 0,
+			BulletSpeed = 0,
+			BulletPenetration = 0,
+			BulletDamage = 0,
+			Reload = 0,
+			MovementSpeed = 0,
+		}
+		bot.MaxHP = 150
+		bot.HP = 150
+		applyBotStats(bot)
+
 		bot.Position = spawnPos
 		bot.HeadingAngle = ang + math.pi * 0.5
 		bot.SpinAngle = math.random() * math.pi * 2
 		bot.Alive = true
+		bot.AggroPlayer = nil
+		bot.AggroUntil = 0
 		bot.LastDamageTime = os.clock()
 		bot.LastShotTime = os.clock() + math.random() * 0.8
 
 		local pm = PlanetGenerator.BuildPlanetModel(def.Name, look, nil, nil, getBotScale(bot), false)
 		pm:SetAttribute("OwnerUserId", def.Id)
 		pm:SetAttribute("IsAIBot", true)
+		pm:SetAttribute("BotTargetPos", spawnPos)
+		pm:SetAttribute("BotSpinAngle", bot.SpinAngle)
+		pm:SetAttribute("BotScale", getBotScale(bot))
 		pm:PivotTo(CFrame.new(spawnPos))
 		pm.Parent = planetsFolder
 		bot.PlanetModel = pm
 
-		local dm = PlanetGenerator.BuildCompanionDroneModel(def.DroneId, false, startLvl)
-		dm.Name = "BotDrone_" .. def.Name
-		dm:PivotTo(CFrame.new(spawnPos + Vector3.new(20, 4, 0)))
-		dm.Parent = pm
-		bot.DroneModel = dm
-
+		rebuildBotDroneModel(bot)
 		syncBotWorldHUD(bot)
 		aiBots[def.Id] = bot
 	end
 
 	for _, def in ipairs(BOT_ROSTER) do
-		spawnBot(def, true)
+		spawnBot(def)
 	end
 
 	task.spawn(function()
 		while true do
-			local dt = 0.16
+			local dt = 0.15
 			task.wait(dt)
 			local now = os.clock()
 
@@ -3564,101 +3654,118 @@ do
 				if bot then
 					if not bot.Alive then
 						if now >= (bot.RespawnAt or 0) then
-							spawnBot(def, false)
+							spawnBot(def)
 						end
 					else
-						-- Out-of-combat HP regeneration (4s delay)
-						if bot.HP < bot.MaxHP and (now - (bot.LastDamageTime or 0)) >= 4.0 then
-							bot.HP = math.min(bot.MaxHP, bot.HP + 14 * dt)
+						-- Out-of-combat HP regeneration (3s delay)
+						if bot.HP < bot.MaxHP and (now - (bot.LastDamageTime or 0)) >= 3.0 then
+							bot.HP = math.min(bot.MaxHP, bot.HP + (bot.HealthRegenRate or 4) * dt)
 							syncBotWorldHUD(bot)
 						end
 
 						local bPos = bot.Position
-						local nearestPlr: Player? = nil
-						local nearestPlrPos: Vector3? = nil
-						local nearestPlrDist = 260
-						for plr, st in pairs(playerStates) do
-							if st.InSpaceArena and st.PlanetModel and now >= (st.ShieldUntil or 0) and not st.IsCloaked then
-								local d = (st.PlanetPosition - bPos).Magnitude
-								if d < nearestPlrDist then
-									nearestPlrDist = d
-									nearestPlr = plr
-									nearestPlrPos = st.PlanetPosition
+						-- Only engage a player if they attacked this bot OR came within 135 studs!
+						local combatPlr: Player? = nil
+						local combatPlrPos: Vector3? = nil
+						if bot.AggroPlayer and now < (bot.AggroUntil or 0) then
+							local aggSt = playerStates[bot.AggroPlayer]
+							if aggSt and aggSt.InSpaceArena and aggSt.PlanetModel and now >= (aggSt.ShieldUntil or 0) and not aggSt.IsCloaked then
+								local d = (aggSt.PlanetPosition - bPos).Magnitude
+								if d <= 340 then
+									combatPlr = bot.AggroPlayer
+									combatPlrPos = aggSt.PlanetPosition
+								end
+							end
+						end
+						if not combatPlr then
+							local closeDist = 135
+							for plr, st in pairs(playerStates) do
+								if st.InSpaceArena and st.PlanetModel and now >= (st.ShieldUntil or 0) and not st.IsCloaked then
+									local d = (st.PlanetPosition - bPos).Magnitude
+									if d < closeDist then
+										closeDist = d
+										combatPlr = plr
+										combatPlrPos = st.PlanetPosition
+									end
 								end
 							end
 						end
 
-						-- Steering: pursue nearby player if Rammer/Hunter, kite if Sniper, else patrol OrbitRadius
+						-- Steering: Peaceful mining toward nearby Space Shape, or kite/retaliate on combatPlr!
+						local nearNodes = findAvailableNodesInRadius(bPos, 260, nil)
+						local mineTarget = (#nearNodes > 0) and nearNodes[1] or nil
 						local desiredPos: Vector3
 						local centerPos = SpaceWorldBuilder.CENTER_NEST_POS
 						local centerDist = (bPos - centerPos).Magnitude
-						if centerDist < 85 then
-							-- Steer safely away from Black Hole crush core!
-							local away = (bPos - centerPos).Unit
-							desiredPos = bPos + away * 120
-						elseif nearestPlr and nearestPlrPos and bot.Behavior == "Rammer" then
-							desiredPos = nearestPlrPos
-						elseif nearestPlr and nearestPlrPos and bot.Behavior == "Sniper" and nearestPlrDist < 140 then
-							desiredPos = bPos + (bPos - nearestPlrPos).Unit * 100
+						if centerDist < 125 then
+							desiredPos = bPos + (bPos - centerPos).Unit * 140
+						elseif combatPlr and combatPlrPos then
+							local distToPlr = (combatPlrPos - bPos).Magnitude
+							if distToPlr < 95 then
+								desiredPos = bPos + (bPos - combatPlrPos).Unit * 80
+							else
+								desiredPos = combatPlrPos
+							end
+						elseif mineTarget and mineTarget.Dist > 70 then
+							desiredPos = mineTarget.Root.Position
 						else
-							bot.HeadingAngle += dt * (bot.Behavior == "CenterFarm" and 0.42 or 0.25)
-							local ty = 48 + math.sin(bot.HeadingAngle * 2.1 + math.abs(bot.BotId)) * 28
+							bot.HeadingAngle += dt * 0.14
+							local ty = 48 + math.sin(bot.HeadingAngle * 2.0 + math.abs(bot.BotId)) * 32
 							desiredPos = Vector3.new(math.cos(bot.HeadingAngle) * bot.OrbitRadius, ty, math.sin(bot.HeadingAngle) * bot.OrbitRadius)
 						end
 
 						local moveVec = desiredPos - bPos
-						if moveVec.Magnitude > 1 then
-							bPos += moveVec.Unit * (bot.MoveSpeed * dt)
+						if moveVec.Magnitude > 1.5 then
+							bPos += moveVec.Unit * ((bot.MoveSpeed or 52) * dt)
 						end
 						bot.Position = Vector3.new(
-							math.clamp(bPos.X, -2200, 2200),
-							math.clamp(bPos.Y, -180, 320),
-							math.clamp(bPos.Z, -2200, 2200)
+							math.clamp(bPos.X, -2400, 2400),
+							math.clamp(bPos.Y, -160, 280),
+							math.clamp(bPos.Z, -2400, 2400)
 						)
-						bot.SpinAngle += dt * 0.9
+						bot.SpinAngle += dt * 0.75
 
-						if bot.PlanetModel and bot.PlanetModel.Parent then
-							bot.PlanetModel:PivotTo(CFrame.new(bot.Position) * CFrame.Angles(0, bot.SpinAngle, math.rad(6)))
-							if bot.DroneModel and bot.DroneModel.Parent then
-								local droneOff = Vector3.new(math.cos(bot.SpinAngle * 1.8), 0.22, math.sin(bot.SpinAngle * 1.8)).Unit * (19 * getBotScale(bot))
-								local dronePos = bot.Position + droneOff
-								local aimLook = nearestPlrPos or (dronePos + Vector3.new(math.cos(bot.SpinAngle), 0, math.sin(bot.SpinAngle)) * 40)
-								bot.DroneModel:PivotTo(CFrame.lookAt(dronePos, aimLook))
-							end
+						-- Replicate smooth target attributes instead of choppy 6Hz CFrame snaps; client Lerps at 60 FPS!
+						local pm = bot.PlanetModel
+						if pm and pm.Parent then
+							local aimLook = combatPlrPos
+								or (mineTarget and mineTarget.Root.Position)
+								or (bot.Position + Vector3.new(math.cos(bot.SpinAngle), 0, math.sin(bot.SpinAngle)) * 45)
+							pm:SetAttribute("BotTargetPos", bot.Position)
+							pm:SetAttribute("BotSpinAngle", bot.SpinAngle)
+							pm:SetAttribute("BotAimPos", aimLook)
+							pm:SetAttribute("BotScale", getBotScale(bot))
 						end
 
-						-- AI Combat Firing (Targets Players within range, else farms nearest Space Shape!)
-						local dStats = PlanetConfig.GetDroneStats(bot.DroneId, bot.Level, false)
-						local fireInterval = math.max(0.55, (dStats.FireCooldown or 0.65) * 1.35)
+						-- AI Mining / Defensive Combat Firing
+						local dStats = PlanetConfig.GetDroneStats(bot.DroneId or "BasicDrone", bot.Level or 1, false)
+						local fireInterval = math.max(0.55, ((dStats.FireCooldown or 0.7) * 1.45) / (bot.ReloadFactor or 1))
 						if (now - (bot.LastShotTime or 0)) >= fireInterval then
 							local targetM: Model? = nil
 							local targetR: BasePart? = nil
 							local targetP: Vector3? = nil
 							local targetPlr: Player? = nil
 
-							if nearestPlr and nearestPlrPos then
-								local pSt = playerStates[nearestPlr]
+							if combatPlr and combatPlrPos then
+								local pSt = playerStates[combatPlr]
 								if pSt and pSt.PlanetModel and pSt.PlanetModel.PrimaryPart then
 									targetM = pSt.PlanetModel
 									targetR = pSt.PlanetModel.PrimaryPart
-									targetP = nearestPlrPos
-									targetPlr = nearestPlr
+									targetP = combatPlrPos
+									targetPlr = combatPlr
 								end
-							else
-								local nearNodes = findAvailableNodesInRadius(bot.Position, 195, nil)
-								if #nearNodes > 0 then
-									targetM = nearNodes[1].Model
-									targetR = nearNodes[1].Root
-									targetP = nearNodes[1].Root.Position
-								end
+							elseif mineTarget then
+								targetM = mineTarget.Model
+								targetR = mineTarget.Root
+								targetP = mineTarget.Root.Position
 							end
 
 							if targetM and targetR and targetP then
 								bot.LastShotTime = now
 								local shotDir = (targetP - bot.Position).Magnitude > 0.1 and (targetP - bot.Position).Unit or Vector3.new(0, 0, -1)
-								-- Slight angular lead offset so shots visibly curve onto targets!
-								local arcDir = (CFrame.lookAt(Vector3.zero, shotDir) * CFrame.Angles(0, math.rad(14), 0)).LookVector
-								local botDmg = math.floor(10 + bot.Level * 0.7)
+								local arcDir = (CFrame.lookAt(Vector3.zero, shotDir) * CFrame.Angles(0, math.rad(12), 0)).LookVector
+								local bDmgLvl = (bot.Stats and bot.Stats.BulletDamage) or 0
+								local botDmg = math.floor(6 + (bot.Level or 1) * 0.45 + bDmgLvl * 2.2)
 								local killed = false
 
 								if targetPlr then
@@ -3666,15 +3773,15 @@ do
 									botDmg = dealt
 									killed = isDead
 								else
-									applyBotDamageToNode(bot, targetM, targetR, botDmg * 1.6)
+									applyBotDamageToNode(bot, targetM, targetR, math.max(10, botDmg * 1.5))
 								end
 
 								DroneBeamFXEvent:FireAllClients(bot.BotId, targetM, botDmg, killed, targetP, {
 									Style = dStats.ProjectileStyle or "Standard",
 									DroneUid = "Bot_" .. tostring(bot.BotId),
 									BeamColor = dStats.BeamColor or Color3.fromRGB(255, 115, 95),
-									BulletRadius = dStats.BulletRadius or 1.6,
-									BulletSpeed = math.min(260, dStats.BulletSpeed or 220),
+									BulletRadius = dStats.BulletRadius or 1.45,
+									BulletSpeed = math.min(240, dStats.BulletSpeed or 200),
 									Bullets = { { Dir = arcDir, HitPos = targetP, TargetModel = targetM } },
 								})
 							end
