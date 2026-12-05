@@ -1,5 +1,6 @@
 --!strict
 local Players = game:GetService("Players")
+local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
@@ -13,16 +14,10 @@ local camera = Workspace.CurrentCamera
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local PlanetConfig = require(Shared:WaitForChild("PlanetConfig"))
-local SpeciesConfig = require(Shared:WaitForChild("SpeciesConfig"))
 local PlanetGenerator = require(Shared:WaitForChild("PlanetGenerator"))
 
 local Remotes = ReplicatedStorage:WaitForChild("PlanetRemotes")
-local UpdateCustomizationEvent = Remotes:WaitForChild("UpdateCustomization") :: RemoteEvent
-local SelectSpeciesEvent = Remotes:WaitForChild("SelectSpecies") :: RemoteEvent
-local FinalizeSetupEvent = Remotes:WaitForChild("FinalizeSetup") :: RemoteEvent
-local UnlockEvolutionEvent = Remotes:WaitForChild("UnlockEvolution") :: RemoteEvent
 local UpgradePlanetValueEvent = Remotes:WaitForChild("UpgradePlanetValue") :: RemoteEvent
-local UpgradeMachineEvent = Remotes:WaitForChild("UpgradeMachine") :: RemoteEvent
 local WarpToSectorEvent = Remotes:WaitForChild("WarpToSector") :: RemoteEvent
 local UnlockSpaceStationEvent = Remotes:WaitForChild("UnlockSpaceStation") :: RemoteEvent
 local HatchCompanionPodEvent = Remotes:WaitForChild("HatchCompanionPod") :: RemoteEvent
@@ -38,14 +33,30 @@ local ClaimPlaytimeGiftEvent = Remotes:WaitForChild("ClaimPlaytimeGift") :: Remo
 local RedeemPromoCodeEvent = Remotes:WaitForChild("RedeemPromoCode") :: RemoteEvent
 local BuyShardUpgradeEvent = Remotes:WaitForChild("BuyShardUpgrade") :: RemoteEvent
 local AscendPlanetEvent = Remotes:WaitForChild("AscendPlanet") :: RemoteEvent
-local TeleportToHubEvent = Remotes:WaitForChild("TeleportToHub") :: RemoteEvent
 local FlightSyncEvent = Remotes:WaitForChild("FlightSync") :: RemoteEvent
 local RequestInitialStateEvent = Remotes:WaitForChild("RequestInitialState") :: RemoteEvent
 local StateSyncEvent = Remotes:WaitForChild("StateSync") :: RemoteEvent
 local NotificationEvent = Remotes:WaitForChild("Notification") :: RemoteEvent
 
+-- Shared HUD, Remotes & Projectiles container (keeps top-level Luau locals minimal!)
+local diepHUD: { [string]: any } = {
+	EnterSpaceArena = Remotes:WaitForChild("EnterSpaceArena") :: RemoteEvent,
+	ReturnToHub = Remotes:WaitForChild("ReturnToHub") :: RemoteEvent,
+	LeaderboardSync = Remotes:WaitForChild("LeaderboardSync") :: RemoteEvent,
+	SpinWheel = Remotes:WaitForChild("SpinWheel") :: RemoteEvent,
+	SpinResult = Remotes:WaitForChild("SpinResult") :: RemoteEvent,
+	ClaimGroupReward = Remotes:WaitForChild("ClaimGroupReward") :: RemoteEvent,
+	SelectPlanetSkin = Remotes:WaitForChild("SelectPlanetSkin") :: RemoteEvent,
+	WasInSpaceArena = false,
+	WasBoosting = false,
+	LastBoostSfx = 0,
+	AutoFireEnabled = false,
+	LastAutoOpenPts = 0,
+	ActiveProjectiles = {},
+}
+
 -- ============================================================================
--- 1. USER SETTINGS & AUTHENTIC, NON-INTRUSIVE SFX ENGINE
+-- 1. USER SETTINGS & AUTHENTIC KENNEY SCI-FI SFX ENGINE (`assets/sfx/*.ogg`)
 -- ============================================================================
 local userSettings = {
 	SfxVolume = 0.75, -- 0.0, 0.4, 0.75, 1.0
@@ -74,19 +85,19 @@ local function createSound(name: string, soundId: string, baseVolume: number, sp
 	return s
 end
 
--- Authentic, subtle mechanical & ambient audio (no grating retro buzz)
-local sfxClick = createSound("Click", "rbxassetid://6895079853", 0.28, 1.05)
-local sfxHover = createSound("Hover", "rbxassetid://6895079853", 0.10, 1.35)
-local sfxUpgrade = createSound("Upgrade", "rbxassetid://9119720940", 0.38, 1.0)
-local sfxEvolve = createSound("Evolve", "rbxassetid://9119720940", 0.45, 0.88)
-local sfxLaunch = createSound("Launch", "rbxassetid://9114224721", 0.35, 0.95)
-local sfxThrusterLoop = createSound("DeepSpaceThrusterHum", "rbxassetid://9114224721", 0.0, 0.72, true)
+-- Clean non-intrusive audio (computerNoise removed!)
+local sfxClick = createSound("Click", "rbxassetid://6895079853", 0.18, 1.05)
+local sfxHover = createSound("Hover", "rbxassetid://6895079853", 0.0, 1.35)
+local sfxUpgrade = createSound("Upgrade", "rbxasset://cosmic_sfx/forceField_000.ogg", 0.24, 1.15)
+local sfxEvolve = createSound("Evolve", "rbxasset://cosmic_sfx/forceField_001.ogg", 0.30, 1.0)
+local sfxLaunch = createSound("Launch", "rbxasset://cosmic_sfx/doorOpen_000.ogg", 0.32, 1.0)
+local sfxThrusterLoop = createSound("DeepSpaceThrusterHum", "rbxasset://cosmic_sfx/thrusterFire_000.ogg", 0.0, 0.72, true)
 pcall(function()
 	sfxThrusterLoop:Play()
 end)
 
 local function playSFX(snd: Sound, baseVol: number, pitchJitter: number?)
-	if userSettings.SfxVolume <= 0.01 then
+	if userSettings.SfxVolume <= 0.01 or snd == sfxHover then
 		return
 	end
 	pcall(function()
@@ -98,19 +109,46 @@ local function playSFX(snd: Sound, baseVol: number, pitchJitter: number?)
 	end)
 end
 
+do
+	local sfxPool: { [string]: Sound } = {}
+	function diepHUD.PlayKenneySFX(filename: string, baseVol: number?, pitch: number?)
+		if userSettings.SfxVolume <= 0.01 then
+			return
+		end
+		local snd = sfxPool[filename]
+		if not snd then
+			snd = createSound("KSFX_" .. filename, "rbxasset://cosmic_sfx/" .. filename, (baseVol or 0.3), pitch or 1.0)
+			sfxPool[filename] = snd
+		end
+		pcall(function()
+			snd.Volume = (baseVol or 0.3) * userSettings.SfxVolume
+			snd.PlaybackSpeed = (pitch or 1.0) + (math.random() - 0.5) * 0.1
+			snd:Play()
+		end)
+	end
+end
+
 -- ============================================================================
 -- 2. LOCAL STATE MIRROR
 -- ============================================================================
-local HUB_SPAWN_POS = Vector3.new(0, 48, 215)
+local HUB_SPAWN_POS = Vector3.new(0, 5006, 52)
 
 local currentState: any = {
 	HasCompletedSetup = true,
+	InSpaceArena = false,
+	HP = 120,
+	MaxHP = 120,
+	Kills = 0,
+	Killstreak = 0,
+	TotalScore = 0,
+	ShieldActive = false,
+	IsCloaked = false,
 	Resources = { Minerals = 0, Biomass = 0, Energy = 0, Tech = 0 },
 	Gems = 0,
 	CosmicShards = 0,
 	Level = 1,
 	XP = 0,
-	XPToNextLevel = 45,
+	XPToNextLevel = 35,
 	UpgradePoints = 0,
 	Population = 1.0,
 	PlanetValueScore = 100,
@@ -144,14 +182,14 @@ local currentState: any = {
 	UnlockedEvolutions = { Awakening = true },
 	ActiveEvolutionId = "Awakening",
 	PlanetUpgrades = {
+		HealthRegen = 0,
+		MaxHealth = 0,
+		BodyDamage = 0,
+		BulletSpeed = 0,
+		BulletPenetration = 0,
 		DroneAttackDamage = 0,
 		DroneReloadSpeed = 0,
-		CoreDensity = 0,
-		BiosphereFertility = 0,
-		MagnetosphereDynamo = 0,
-		OrbitalInfrastructure = 0,
-		CivilizationMetropolis = 0,
-		AnomalyHarvester = 0,
+		MovementSpeed = 0,
 	},
 	MachineTiers = {},
 	Rates = {
@@ -166,6 +204,11 @@ local currentState: any = {
 		DroneDamageMult = 1.0,
 		FireCooldown = 0.45,
 		DrillSpeed = 1.0,
+		MaxHP = 120,
+		HealthRegenRate = 4,
+		BodyDamage = 18,
+		BulletSpeedMult = 1.0,
+		PenetrationMult = 1.0,
 		DroneDPS = 7,
 		EquippedDroneCount = 0,
 		GlobalYieldMult = 1.0,
@@ -173,7 +216,7 @@ local currentState: any = {
 		CompanionMult = 1.0,
 		InHubSanctuary = true,
 		ActiveDistrictName = "",
-		CurrentSectorName = "Zone 1: Inner Sanctuary Orbit  •  1x Node Loot",
+		CurrentSectorName = "Hub Observation Deck",
 		CurrentZoneTier = 1,
 		CurrentZoneReqDrill = 1,
 	},
@@ -401,20 +444,21 @@ end
 local function addBorderStroke(parent: Instance, color: Color3, thickness: number?): UIStroke
 	local s = Instance.new("UIStroke")
 	s.Color = color
-	s.Thickness = math.min(thickness or 1.2, 1.5)
-	s.Transparency = 0.25
+	s.Thickness = thickness or 2.8
+	s.Transparency = (color.R < 0.18 and color.G < 0.18 and color.B < 0.18) and 0 or 0.12
 	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	s.Parent = parent
 	return s
 end
 
-local function addTextStroke(parent: Instance, thickness: number?, color: Color3?)
+local function addTextStroke(parent: Instance, thickness: number?, color: Color3?): UIStroke
 	local s = Instance.new("UIStroke")
-	s.Color = color or Color3.fromRGB(6, 9, 18)
-	s.Thickness = math.min(thickness or 1.0, 1.1)
-	s.Transparency = 0.45
+	s.Color = color or Color3.fromRGB(12, 16, 22)
+	s.Thickness = math.min(thickness or 1.6, 2.6)
+	s.Transparency = 0.08
 	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
 	s.Parent = parent
+	return s
 end
 
 local function addGradient(parent: Instance, topColor: Color3, bottomColor: Color3, rot: number?)
@@ -422,6 +466,154 @@ local function addGradient(parent: Instance, topColor: Color3, bottomColor: Colo
 	g.Color = ColorSequence.new(topColor, bottomColor)
 	g.Rotation = rot or 90
 	g.Parent = parent
+end
+
+-- Arcade Vector UI Design System (Matching Reference Dark Gunmetal Slate + Blue Header + 4 Glossy Palettes)
+local UITheme = {
+	Outline = Color3.fromRGB(17, 22, 28),
+	SlateTop = Color3.fromRGB(52, 68, 84),
+	SlateBot = Color3.fromRGB(32, 44, 56),
+	InsetBg = Color3.fromRGB(26, 36, 46),
+	BlueTop = Color3.fromRGB(82, 146, 208),
+	BlueBot = Color3.fromRGB(42, 95, 152),
+	Palettes = {
+		Gold = {
+			Top = Color3.fromRGB(255, 210, 76),
+			Bot = Color3.fromRGB(232, 141, 26),
+			Lip = Color3.fromRGB(178, 96, 10),
+			Ink = Color3.fromRGB(36, 25, 12),
+		},
+		Teal = {
+			Top = Color3.fromRGB(47, 212, 168),
+			Bot = Color3.fromRGB(19, 155, 118),
+			Lip = Color3.fromRGB(11, 107, 81),
+			Ink = Color3.fromRGB(13, 38, 31),
+		},
+		Pink = {
+			Top = Color3.fromRGB(247, 117, 214),
+			Bot = Color3.fromRGB(207, 60, 168),
+			Lip = Color3.fromRGB(147, 31, 116),
+			Ink = Color3.fromRGB(43, 12, 35),
+		},
+		Ice = {
+			Top = Color3.fromRGB(201, 238, 252),
+			Bot = Color3.fromRGB(138, 204, 235),
+			Lip = Color3.fromRGB(84, 150, 184),
+			Ink = Color3.fromRGB(20, 39, 54),
+		},
+		Red = {
+			Top = Color3.fromRGB(255, 107, 107),
+			Bot = Color3.fromRGB(214, 50, 50),
+			Lip = Color3.fromRGB(148, 28, 28),
+			Ink = Color3.fromRGB(255, 255, 255),
+		},
+		Slate = {
+			Top = Color3.fromRGB(58, 76, 92),
+			Bot = Color3.fromRGB(34, 46, 58),
+			Lip = Color3.fromRGB(20, 28, 36),
+			Ink = Color3.fromRGB(240, 246, 252),
+		},
+	},
+}
+
+function UITheme.StyleSlatePanel(frame: GuiObject, radius: number?)
+	frame.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	addCorner(frame, radius or 16)
+	addBorderStroke(frame, UITheme.Outline, 3.2)
+	addGradient(frame, UITheme.SlateTop, UITheme.SlateBot, 90)
+end
+
+function UITheme.StyleBevelButton(btn: TextButton, paletteKey: string, radius: number?): UIStroke
+	local p = (UITheme.Palettes :: any)[paletteKey] or UITheme.Palettes.Teal
+	-- Color the BackgroundColor3 directly and keep UIGradient neutral white->silver
+	-- so button TextColor3 is NEVER darkened by UIGradient multiplication!
+	btn.BackgroundColor3 = p.Top
+	btn.BorderSizePixel = 0
+	btn.TextColor3 = p.Ink
+	addCorner(btn, radius or 11)
+	local stroke = addBorderStroke(btn, UITheme.Outline, 3.0)
+	addGradient(btn, Color3.fromRGB(255, 255, 255), Color3.fromRGB(206, 214, 224), 90)
+
+	local topGloss = Instance.new("Frame")
+	topGloss.Name = "TopGloss"
+	topGloss.Size = UDim2.new(1, -10, 0.34, 0)
+	topGloss.Position = UDim2.new(0, 5, 0, 3)
+	topGloss.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	topGloss.BackgroundTransparency = 0.72
+	topGloss.BorderSizePixel = 0
+	topGloss.ZIndex = btn.ZIndex + 1
+	topGloss.Parent = btn
+	addCorner(topGloss, math.max(4, (radius or 11) - 3))
+
+	local bottomLip = Instance.new("Frame")
+	bottomLip.Name = "BottomLip"
+	bottomLip.Size = UDim2.new(1, -4, 0, 5)
+	bottomLip.Position = UDim2.new(0, 2, 1, -5)
+	bottomLip.BackgroundColor3 = p.Lip
+	bottomLip.BackgroundTransparency = 0.15
+	bottomLip.BorderSizePixel = 0
+	bottomLip.ZIndex = btn.ZIndex + 1
+	bottomLip.Parent = btn
+	addCorner(bottomLip, 4)
+
+	return stroke
+end
+
+function UITheme.BuildBlueHeaderBar(parent: GuiObject, titleText: string, height: number?, onClose: (() -> ())?): (Frame, TextLabel)
+	local h = height or 44
+	local hdr = Instance.new("Frame")
+	hdr.Name = "BlueSteelHeader"
+	hdr.Size = UDim2.new(1, 16, 0, h)
+	hdr.Position = UDim2.new(0, -8, 0, -6)
+	hdr.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	hdr.ZIndex = parent.ZIndex + 2
+	hdr.Parent = parent
+	addCorner(hdr, 12)
+	addBorderStroke(hdr, UITheme.Outline, 3.2)
+	addGradient(hdr, UITheme.BlueTop, UITheme.BlueBot, 90)
+
+	local gloss = Instance.new("Frame")
+	gloss.Size = UDim2.new(1, -12, 0.32, 0)
+	gloss.Position = UDim2.new(0, 6, 0, 3)
+	gloss.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	gloss.BackgroundTransparency = 0.78
+	gloss.BorderSizePixel = 0
+	gloss.ZIndex = hdr.ZIndex + 1
+	gloss.Parent = hdr
+	addCorner(gloss, 6)
+
+	local titleLbl = Instance.new("TextLabel")
+	titleLbl.Size = UDim2.new(1, onClose and -62 or -28, 1, -2)
+	titleLbl.Position = UDim2.new(0, 18, 0, 0)
+	titleLbl.BackgroundTransparency = 1
+	titleLbl.Text = string.upper(titleText)
+	titleLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+	titleLbl.Font = Enum.Font.GothamBlack
+	titleLbl.TextSize = (h >= 44) and 18 or 14
+	titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
+	titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+	titleLbl.TextYAlignment = Enum.TextYAlignment.Center
+	titleLbl.ZIndex = hdr.ZIndex + 2
+	titleLbl.Parent = hdr
+	addTextStroke(titleLbl, 2.0, UITheme.Outline)
+
+	if onClose then
+		local xBtn = Instance.new("TextButton")
+		xBtn.Size = UDim2.new(0, h - 14, 0, h - 14)
+		xBtn.Position = UDim2.new(1, -(h - 4), 0.5, -(h - 14) * 0.5)
+		xBtn.BackgroundColor3 = Color3.fromRGB(36, 78, 126)
+		xBtn.Text = "✕"
+		xBtn.TextColor3 = Color3.fromRGB(190, 224, 252)
+		xBtn.Font = Enum.Font.GothamBlack
+		xBtn.TextSize = (h >= 44) and 18 or 14
+		xBtn.ZIndex = hdr.ZIndex + 3
+		xBtn.Parent = hdr
+		addCorner(xBtn, 8)
+		addBorderStroke(xBtn, UITheme.Outline, 2.4)
+		xBtn.MouseButton1Click:Connect(onClose)
+	end
+
+	return hdr, titleLbl
 end
 
 local function attachBounceAndSFX(btn: GuiButton)
@@ -465,34 +657,6 @@ local function create3DViewportThumbnail(parent: Instance, size: UDim2, pos: UDi
 	return vf
 end
 
-local function buildCustomizationPreviewModel(lookKey: string, itemId: string): (Model, Vector3)
-	local previewLook = table.clone(PlanetConfig.DefaultPlanetLook)
-	previewLook.RingStyle = "None"
-	previewLook.MoonStyle = "None"
-	;(previewLook :: any)[lookKey] = itemId
-
-	if lookKey == "Biome" and PlanetConfig.PlanetTypes[itemId] then
-		local pt = PlanetConfig.PlanetTypes[itemId]
-		previewLook.WaterColor = pt.DefaultColors.WaterColor
-		previewLook.LandColor = pt.DefaultColors.LandColor
-		previewLook.TreeColor = pt.DefaultColors.TreeColor
-		previewLook.RockColor = pt.DefaultColors.RockColor
-		previewLook.AtmosphereColor = pt.DefaultColors.AtmosphereColor
-		previewLook.CloudColor = pt.DefaultColors.CloudColor
-		previewLook.RingColor = pt.DefaultColors.RingColor
-		previewLook.WaterMaterial = pt.DefaultMaterials.WaterMaterial
-		previewLook.LandMaterial = pt.DefaultMaterials.LandMaterial
-		previewLook.RockMaterial = pt.DefaultMaterials.RockMaterial
-	end
-
-	local m = PlanetGenerator.BuildPlanetModel("Preview", previewLook, "Terranauts", "Awakening", 0.5, true)
-	local camDistVec = Vector3.new(0, 9, 26)
-	if lookKey == "RingStyle" or lookKey == "MoonStyle" then
-		camDistVec = Vector3.new(0, 16, 40)
-	end
-	return m, camDistVec
-end
-
 local function formatCost(cost: { [string]: number? }): string
 	local parts = {}
 	if cost.Gems and cost.Gems > 0 then
@@ -516,204 +680,18 @@ local function formatCost(cost: { [string]: number? }): string
 	return table.concat(parts, "  ")
 end
 
--- ============================================================================
--- 5. FULL-SCREEN 2D MAIN MENU (PLAY | CUSTOMIZE | SETTINGS) WITH LIVE 3D PREVIEW
--- ============================================================================
-local genesisContainer = Instance.new("Frame")
-genesisContainer.Name = "Main2DMenuScreen"
-genesisContainer.Size = UDim2.new(1, 0, 1, 0)
-genesisContainer.BackgroundColor3 = Color3.fromRGB(9, 12, 22)
-genesisContainer.BackgroundTransparency = 0
-genesisContainer.Visible = false
-genesisContainer.Parent = screenGui
-
--- Subtle 2D Starfield Backdrop Dots inside the 2D Menu
-do
-	local bgStars = Instance.new("Frame")
-	bgStars.Name = "Menu2DStarBackdrop"
-	bgStars.Size = UDim2.fromScale(1, 1)
-	bgStars.BackgroundTransparency = 1
-	bgStars.Parent = genesisContainer
-	local rng = Random.new(1337)
-	for i = 1, 85 do
-		local dot = Instance.new("Frame")
-		local sz = (i % 7 == 0) and 4 or 2
-		dot.Size = UDim2.fromOffset(sz, sz)
-		dot.Position = UDim2.fromScale(rng:NextNumber(0.01, 0.99), rng:NextNumber(0.02, 0.98))
-		dot.BackgroundColor3 = (i % 5 == 0) and Color3.fromRGB(165, 215, 255) or Color3.fromRGB(245, 248, 255)
-		dot.BackgroundTransparency = rng:NextNumber(0.15, 0.65)
-		dot.BorderSizePixel = 0
-		dot.Parent = bgStars
-		addCorner(dot, sz)
-	end
-end
-
--- TOP NAVIGATION BAR OF THE 2D MENU: [▶️ PLAY]  [🎨 CUSTOMIZE]  [⚙️ SETTINGS]
-local menuTopBar = Instance.new("Frame")
-menuTopBar.Size = UDim2.new(0, 760, 0, 56)
-menuTopBar.AnchorPoint = Vector2.new(0.5, 0)
-menuTopBar.Position = UDim2.new(0.5, 0, 0, 14)
-menuTopBar.BackgroundColor3 = Color3.fromRGB(18, 24, 44)
-menuTopBar.Parent = genesisContainer
-addCorner(menuTopBar, 16)
-addBorderStroke(menuTopBar, Color3.fromRGB(75, 145, 225), 2)
-
-local menuBrandTitle = Instance.new("TextLabel")
-menuBrandTitle.Size = UDim2.new(0, 270, 1, 0)
-menuBrandTitle.Position = UDim2.new(0, 16, 0, 0)
-menuBrandTitle.BackgroundTransparency = 1
-menuBrandTitle.Text = "🪐 COSMIC PLANET SIM"
-menuBrandTitle.TextColor3 = Color3.fromRGB(255, 230, 105)
-menuBrandTitle.Font = Enum.Font.GothamBlack
-menuBrandTitle.TextSize = 20
-menuBrandTitle.TextXAlignment = Enum.TextXAlignment.Left
-menuBrandTitle.Parent = menuTopBar
-addTextStroke(menuBrandTitle, 2)
-
-local menuNavBtnsContainer = Instance.new("Frame")
-menuNavBtnsContainer.Size = UDim2.new(0, 450, 0, 40)
-menuNavBtnsContainer.Position = UDim2.new(1, -462, 0.5, -20)
-menuNavBtnsContainer.BackgroundTransparency = 1
-menuNavBtnsContainer.Parent = menuTopBar
-
-local menuNavLayout = Instance.new("UIGridLayout")
-menuNavLayout.CellSize = UDim2.new(0, 142, 1, 0)
-menuNavLayout.CellPadding = UDim2.new(0, 10, 0, 0)
-menuNavLayout.Parent = menuNavBtnsContainer
-
-local menuPages: { [string]: Frame } = {}
-local menuTabButtons: { [string]: TextButton } = {}
-
--- Forward declaration for `refreshUI` and `launchIntoHub`
+-- Forward declaration for `refreshUI`
 local refreshUI: () -> ()
-local launchIntoHub: () -> ()
-local planetNameInput: TextBox
-local activeMenuTab = "Play"
-local isCustomizingOverlayOpen = false
 
 local function is2DMenuActive(): boolean
-	return (not currentState.HasCompletedSetup) or isCustomizingOverlayOpen
-end
-
-local function switchMainMenuTab(tabName: string)
-	activeMenuTab = tabName
-	for k, frame in pairs(menuPages) do
-		frame.Visible = (k == tabName)
-	end
-	for k, btn in pairs(menuTabButtons) do
-		if k == tabName then
-			btn.BackgroundColor3 = Color3.fromRGB(45, 165, 245)
-		else
-			btn.BackgroundColor3 = Color3.fromRGB(32, 42, 74)
-		end
-	end
-end
-
-for _, tabDef in ipairs({
-	{ Id = "Play", Label = "▶️ PLAY" },
-	{ Id = "Customize", Label = "🎨 CUSTOMIZE" },
-	{ Id = "Settings", Label = "⚙️ SETTINGS" },
-}) do
-	local b = Instance.new("TextButton")
-	b.BackgroundColor3 = Color3.fromRGB(32, 42, 74)
-	b.Text = tabDef.Label
-	b.TextColor3 = Color3.fromRGB(255, 255, 255)
-	b.Font = Enum.Font.GothamBlack
-	b.TextSize = 15
-	b.Parent = menuNavBtnsContainer
-	addCorner(b, 10)
-	addBorderStroke(b, Color3.fromRGB(255, 255, 255), 1.5)
-	addTextStroke(b, 1.5)
-	b.MouseButton1Click:Connect(function()
-		playSFX(sfxClick, 0.28, 0.08)
-		if tabDef.Id == "Play" and (activeMenuTab == "Play" or isCustomizingOverlayOpen) and launchIntoHub then
-			launchIntoHub()
-		else
-			switchMainMenuTab(tabDef.Id)
-		end
-	end)
-	menuTabButtons[tabDef.Id] = b
-end
-
--- CENTRAL 2D MENU INTERACTIVE 3D VIEWPORT PREVIEW (Shared by Play & Customize tabs!)
-local centerPreviewCard = Instance.new("Frame")
-centerPreviewCard.Size = UDim2.new(1, -740, 1, -158)
-centerPreviewCard.AnchorPoint = Vector2.new(0.5, 0)
-centerPreviewCard.Position = UDim2.new(0.5, 10, 0, 80)
-centerPreviewCard.BackgroundColor3 = Color3.fromRGB(14, 18, 32)
-centerPreviewCard.Parent = genesisContainer
-addCorner(centerPreviewCard, 18)
-addBorderStroke(centerPreviewCard, Color3.fromRGB(70, 145, 225), 2)
-
-local mainViewport = Instance.new("ViewportFrame")
-mainViewport.Name = "Creator2DViewport"
-mainViewport.Size = UDim2.new(1, -12, 1, -46)
-mainViewport.Position = UDim2.new(0, 6, 0, 6)
-mainViewport.BackgroundColor3 = Color3.fromRGB(8, 10, 18)
-mainViewport.Ambient = Color3.fromRGB(165, 172, 188)
-mainViewport.LightColor = Color3.fromRGB(240, 244, 252)
-mainViewport.LightDirection = Vector3.new(-1, -0.8, -1)
-mainViewport.Parent = centerPreviewCard
-addCorner(mainViewport, 14)
-
-local mainViewportWorld = Instance.new("WorldModel")
-mainViewportWorld.Parent = mainViewport
-
-local mainViewportCam = Instance.new("Camera")
-mainViewportCam.Parent = mainViewport
-mainViewport.CurrentCamera = mainViewportCam
-
-local vpHintLabel = Instance.new("TextLabel")
-vpHintLabel.Size = UDim2.new(1, -16, 0, 30)
-vpHintLabel.Position = UDim2.new(0, 8, 1, -36)
-vpHintLabel.BackgroundTransparency = 1
-vpHintLabel.Text = "🖱️ Right-Click Drag to Rotate 3D Preview • Scroll Wheel to Zoom"
-vpHintLabel.TextColor3 = Color3.fromRGB(185, 205, 235)
-vpHintLabel.Font = Enum.Font.GothamBold
-vpHintLabel.TextSize = 12
-vpHintLabel.Parent = centerPreviewCard
-
-local vpPlanetModel: Model? = nil
-local vpSpeciesModel: Model? = nil
-
-local function rebuild2DMenuPreviewModels()
-	mainViewportWorld:ClearAllChildren()
-
-	local pModel = PlanetGenerator.BuildPlanetModel(
-		localPlayer.DisplayName,
-		currentState.Look,
-		currentState.SpeciesId,
-		currentState.ActiveEvolutionId,
-		1.0,
-		true
-	)
-	pModel:PivotTo(CFrame.new(-7, 2, 0))
-	pModel.Parent = mainViewportWorld
-	vpPlanetModel = pModel
-
-	local sModel = PlanetGenerator.BuildSpeciesCharacterModel(currentState.SpeciesId, 2.2)
-	sModel:PivotTo(CFrame.new(18, -3, 4))
-	sModel.Parent = mainViewportWorld
-	vpSpeciesModel = sModel
+	return false
 end
 
 local function refreshShowroomAndActivePlanetModels()
 	hideServerDuplicateOfMyPlanet(true)
 	local sig = computePlanetSignature()
 
-	if is2DMenuActive() then
-		if sig ~= lastBuilt2DMenuSignature or not vpPlanetModel then
-			lastBuilt2DMenuSignature = sig
-			rebuild2DMenuPreviewModels()
-		end
-		if not currentState.HasCompletedSetup and localActivePlanetModel then
-			localActivePlanetModel:Destroy()
-			localActivePlanetModel = nil
-			lastBuiltPlanetSignature = ""
-		end
-	end
-
-	if currentState.HasCompletedSetup and not isCustomizingOverlayOpen then
+	if currentState.HasCompletedSetup and currentState.InSpaceArena then
 		if not localActivePlanetModel or not localActivePlanetModel.Parent or sig ~= lastBuiltPlanetSignature then
 			lastBuiltPlanetSignature = sig
 			if localActivePlanetModel then
@@ -722,8 +700,8 @@ local function refreshShowroomAndActivePlanetModels()
 			local newActive = PlanetGenerator.BuildPlanetModel(
 				localPlayer.DisplayName,
 				currentState.Look,
-				currentState.SpeciesId,
-				currentState.ActiveEvolutionId,
+				nil,
+				nil,
 				getLocalPlanetScaleFactor(),
 				true
 			)
@@ -731,1034 +709,15 @@ local function refreshShowroomAndActivePlanetModels()
 			newActive.Parent = activeClientPlanetFolder
 			localActivePlanetModel = newActive
 		end
-	end
-end
-
--- Create the 3 Menu Pages inside `genesisContainer`
-local playMenuPage = Instance.new("Frame")
-playMenuPage.Name = "PlayMenuPage"
-playMenuPage.Size = UDim2.fromScale(1, 1)
-playMenuPage.BackgroundTransparency = 1
-playMenuPage.Parent = genesisContainer
-menuPages["Play"] = playMenuPage
-
-local customizeMenuPage = Instance.new("Frame")
-customizeMenuPage.Name = "CustomizeMenuPage"
-customizeMenuPage.Size = UDim2.fromScale(1, 1)
-customizeMenuPage.BackgroundTransparency = 1
-customizeMenuPage.Visible = false
-customizeMenuPage.Parent = genesisContainer
-menuPages["Customize"] = customizeMenuPage
-
-local settingsMenuPage = Instance.new("Frame")
-settingsMenuPage.Name = "SettingsMenuPage"
-settingsMenuPage.Size = UDim2.fromScale(1, 1)
-settingsMenuPage.BackgroundTransparency = 1
-settingsMenuPage.Visible = false
-settingsMenuPage.Parent = genesisContainer
-menuPages["Settings"] = settingsMenuPage
-
-launchIntoHub = function()
-	playSFX(sfxLaunch, 0.35)
-	if planetNameInput and #planetNameInput.Text > 0 then
-		currentState.Look.PlanetName = planetNameInput.Text
-	end
-	local wasFirstSetup = not currentState.HasCompletedSetup
-	isCustomizingOverlayOpen = false
-	currentState.HasCompletedSetup = true
-	if wasFirstSetup then
-		localPlanetPos = HUB_SPAWN_POS
-		localVelocity = Vector3.zero
-	end
-	genesisContainer.Visible = false
-	FinalizeSetupEvent:FireServer(currentState.Look.PlanetName)
-	refreshShowroomAndActivePlanetModels()
-	if refreshUI then
-		refreshUI()
+	elseif localActivePlanetModel then
+		localActivePlanetModel:Destroy()
+		localActivePlanetModel = nil
+		lastBuiltPlanetSignature = ""
 	end
 end
 
 -- ============================================================================
--- 5A. [▶️ PLAY] PAGE (Left Summary Card & Right Quick Actions)
--- ============================================================================
-local playLeftCard = Instance.new("Frame")
-playLeftCard.Size = UDim2.new(0, 345, 1, -158)
-playLeftCard.Position = UDim2.new(0, 16, 0, 80)
-playLeftCard.BackgroundColor3 = Color3.fromRGB(18, 24, 44)
-playLeftCard.Parent = playMenuPage
-addCorner(playLeftCard, 18)
-addBorderStroke(playLeftCard, Color3.fromRGB(80, 165, 245), 2)
-
-local playLeftHdr = Instance.new("TextLabel")
-playLeftHdr.Size = UDim2.new(1, -24, 0, 34)
-playLeftHdr.Position = UDim2.new(0, 12, 0, 12)
-playLeftHdr.BackgroundTransparency = 1
-playLeftHdr.Text = "🪐 YOUR PLANET OVERVIEW"
-playLeftHdr.TextColor3 = Color3.fromRGB(255, 230, 105)
-playLeftHdr.Font = Enum.Font.GothamBlack
-playLeftHdr.TextSize = 18
-playLeftHdr.TextXAlignment = Enum.TextXAlignment.Left
-playLeftHdr.Parent = playLeftCard
-addTextStroke(playLeftHdr, 1.8)
-
-local playSummaryLabel = Instance.new("TextLabel")
-playSummaryLabel.Size = UDim2.new(1, -28, 1, -170)
-playSummaryLabel.Position = UDim2.new(0, 14, 0, 52)
-playSummaryLabel.BackgroundTransparency = 1
-playSummaryLabel.Text = ""
-playSummaryLabel.TextColor3 = Color3.fromRGB(220, 230, 248)
-playSummaryLabel.Font = Enum.Font.GothamBold
-playSummaryLabel.TextSize = 13
-playSummaryLabel.TextWrapped = true
-playSummaryLabel.TextXAlignment = Enum.TextXAlignment.Left
-playSummaryLabel.TextYAlignment = Enum.TextYAlignment.Top
-playSummaryLabel.Parent = playLeftCard
-
-local openCustomizeFromPlayBtn = Instance.new("TextButton")
-openCustomizeFromPlayBtn.Size = UDim2.new(1, -28, 0, 44)
-openCustomizeFromPlayBtn.Position = UDim2.new(0, 14, 1, -108)
-openCustomizeFromPlayBtn.BackgroundColor3 = Color3.fromRGB(45, 145, 235)
-openCustomizeFromPlayBtn.Text = "🎨 CUSTOMIZE PLANET & SPECIES"
-openCustomizeFromPlayBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-openCustomizeFromPlayBtn.Font = Enum.Font.GothamBlack
-openCustomizeFromPlayBtn.TextSize = 15
-openCustomizeFromPlayBtn.Parent = playLeftCard
-addCorner(openCustomizeFromPlayBtn, 12)
-addBorderStroke(openCustomizeFromPlayBtn, Color3.fromRGB(255, 255, 255), 1.8)
-addTextStroke(openCustomizeFromPlayBtn, 1.8)
-openCustomizeFromPlayBtn.MouseButton1Click:Connect(function()
-	playSFX(sfxClick, 0.28)
-	switchMainMenuTab("Customize")
-end)
-
-local randomizePlanetBtn = Instance.new("TextButton")
-randomizePlanetBtn.Size = UDim2.new(1, -28, 0, 42)
-randomizePlanetBtn.Position = UDim2.new(0, 14, 1, -54)
-randomizePlanetBtn.BackgroundColor3 = Color3.fromRGB(135, 75, 215)
-randomizePlanetBtn.Text = "🎲 RANDOMIZE PLANET LOOK"
-randomizePlanetBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-randomizePlanetBtn.Font = Enum.Font.GothamBlack
-randomizePlanetBtn.TextSize = 14
-randomizePlanetBtn.Parent = playLeftCard
-addCorner(randomizePlanetBtn, 12)
-addBorderStroke(randomizePlanetBtn, Color3.fromRGB(255, 255, 255), 1.5)
-addTextStroke(randomizePlanetBtn, 1.6)
-randomizePlanetBtn.MouseButton1Click:Connect(function()
-	playSFX(sfxClick, 0.28, 0.15)
-	local bOrder = PlanetConfig.PlanetTypeOrder
-	local pickBiome = bOrder[math.random(1, #bOrder)]
-	local pt = PlanetConfig.PlanetTypes[pickBiome]
-	local covList = PlanetConfig.LandCoverages
-	local pickCov = covList[math.random(1, #covList)].Id
-	local featList = PlanetConfig.SurfaceFeatures
-	local pickFeat = featList[math.random(1, #featList)].Id
-	local ringList = PlanetConfig.RingStyles
-	local pickRing = ringList[math.random(1, #ringList)].Id
-	local moonList = PlanetConfig.MoonStyles
-	local pickMoon = moonList[math.random(1, #moonList)].Id
-
-	currentState.Look.Biome = pickBiome
-	currentState.Look.LandCoverage = pickCov
-	currentState.Look.SurfaceFeature = pickFeat
-	currentState.Look.RingStyle = pickRing
-	currentState.Look.MoonStyle = pickMoon
-	currentState.Look.WaterColor = table.clone(pt.DefaultColors.WaterColor)
-	currentState.Look.LandColor = table.clone(pt.DefaultColors.LandColor)
-	currentState.Look.TreeColor = table.clone(pt.DefaultColors.TreeColor)
-	currentState.Look.RockColor = table.clone(pt.DefaultColors.RockColor)
-	currentState.Look.AtmosphereColor = table.clone(pt.DefaultColors.AtmosphereColor)
-	currentState.Look.CloudColor = table.clone(pt.DefaultColors.CloudColor)
-	currentState.Look.RingColor = table.clone(pt.DefaultColors.RingColor)
-	currentState.Look.WaterMaterial = pt.DefaultMaterials.WaterMaterial
-	currentState.Look.LandMaterial = pt.DefaultMaterials.LandMaterial
-	currentState.Look.RockMaterial = pt.DefaultMaterials.RockMaterial
-
-	UpdateCustomizationEvent:FireServer({
-		Biome = pickBiome,
-		LandCoverage = pickCov,
-		SurfaceFeature = pickFeat,
-		RingStyle = pickRing,
-		MoonStyle = pickMoon,
-	})
-	if refreshUI then
-		refreshUI()
-	end
-end)
-
-local playRightCard = Instance.new("Frame")
-playRightCard.Size = UDim2.new(0, 325, 1, -158)
-playRightCard.Position = UDim2.new(1, -341, 0, 80)
-playRightCard.BackgroundColor3 = Color3.fromRGB(18, 24, 44)
-playRightCard.Parent = playMenuPage
-addCorner(playRightCard, 18)
-addBorderStroke(playRightCard, Color3.fromRGB(75, 225, 135), 2)
-
-local playRightHdr = Instance.new("TextLabel")
-playRightHdr.Size = UDim2.new(1, -24, 0, 34)
-playRightHdr.Position = UDim2.new(0, 12, 0, 12)
-playRightHdr.BackgroundTransparency = 1
-playRightHdr.Text = "🚀 HOW TO PLAY"
-playRightHdr.TextColor3 = Color3.fromRGB(95, 245, 155)
-playRightHdr.Font = Enum.Font.GothamBlack
-playRightHdr.TextSize = 18
-playRightHdr.TextXAlignment = Enum.TextXAlignment.Left
-playRightHdr.Parent = playRightCard
-addTextStroke(playRightHdr, 1.8)
-
-local playGuideLabel = Instance.new("TextLabel")
-playGuideLabel.Size = UDim2.new(1, -28, 1, -120)
-playGuideLabel.Position = UDim2.new(0, 14, 0, 52)
-playGuideLabel.BackgroundTransparency = 1
-playGuideLabel.Text = "• 1. Customize your Planet's Class, Continent Size, Colors, Realistic Materials, Rings, Moons & Founding Species.\n\n• 2. Click PLAY below to spawn inside the massive open-space Galactic Nexus Hub!\n\n• 3. Fly around in 3D space (WASD + Space/Ctrl + Shift Boost) to harvest procedural Asteroids, Spore-Comets, Pulsars, Satellites & Relic Chests.\n\n• 4. Use the 5 Colossal Hub Machines (⚡ Reactor, ⚒️ Refinery, 🌿 Bio-Vat, 🔭 Tech Lab, 🌀 Warp Gate) for exponential progression!"
-playGuideLabel.TextColor3 = Color3.fromRGB(215, 226, 245)
-playGuideLabel.Font = Enum.Font.GothamMedium
-playGuideLabel.TextSize = 13
-playGuideLabel.TextWrapped = true
-playGuideLabel.TextXAlignment = Enum.TextXAlignment.Left
-playGuideLabel.TextYAlignment = Enum.TextYAlignment.Top
-playGuideLabel.Parent = playRightCard
-
-local openSettingsFromPlayBtn = Instance.new("TextButton")
-openSettingsFromPlayBtn.Size = UDim2.new(1, -28, 0, 42)
-openSettingsFromPlayBtn.Position = UDim2.new(0, 14, 1, -54)
-openSettingsFromPlayBtn.BackgroundColor3 = Color3.fromRGB(52, 68, 108)
-openSettingsFromPlayBtn.Text = "⚙️ AUDIO & GRAPHICS SETTINGS"
-openSettingsFromPlayBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-openSettingsFromPlayBtn.Font = Enum.Font.GothamBlack
-openSettingsFromPlayBtn.TextSize = 14
-openSettingsFromPlayBtn.Parent = playRightCard
-addCorner(openSettingsFromPlayBtn, 12)
-addBorderStroke(openSettingsFromPlayBtn, Color3.fromRGB(255, 255, 255), 1.5)
-addTextStroke(openSettingsFromPlayBtn, 1.5)
-openSettingsFromPlayBtn.MouseButton1Click:Connect(function()
-	playSFX(sfxClick, 0.28)
-	switchMainMenuTab("Settings")
-end)
-
--- ============================================================================
--- 5B. [🎨 CUSTOMIZE] PAGE (4-Tab Planet Customizer + Species Selector)
--- ============================================================================
-local leftCustPanel = Instance.new("Frame")
-leftCustPanel.Size = UDim2.new(0, 355, 1, -158)
-leftCustPanel.Position = UDim2.new(0, 14, 0, 80)
-leftCustPanel.BackgroundColor3 = Color3.fromRGB(18, 24, 44)
-leftCustPanel.Parent = customizeMenuPage
-addCorner(leftCustPanel, 18)
-addBorderStroke(leftCustPanel, Color3.fromRGB(70, 175, 245), 2.5)
-
-local nameRow = Instance.new("Frame")
-nameRow.Size = UDim2.new(1, -16, 0, 36)
-nameRow.Position = UDim2.new(0, 8, 0, 8)
-nameRow.BackgroundColor3 = Color3.fromRGB(28, 38, 68)
-nameRow.Parent = leftCustPanel
-addCorner(nameRow, 10)
-addBorderStroke(nameRow, Color3.fromRGB(85, 165, 235), 1.5)
-
-local nameTag = Instance.new("TextLabel")
-nameTag.Size = UDim2.new(0, 72, 1, 0)
-nameTag.Position = UDim2.new(0, 8, 0, 0)
-nameTag.BackgroundTransparency = 1
-nameTag.Text = "NAME:"
-nameTag.TextColor3 = Color3.fromRGB(255, 230, 105)
-nameTag.Font = Enum.Font.GothamBlack
-nameTag.TextSize = 13
-nameTag.TextXAlignment = Enum.TextXAlignment.Left
-nameTag.Parent = nameRow
-addTextStroke(nameTag, 1.5)
-
-planetNameInput = Instance.new("TextBox")
-planetNameInput.Size = UDim2.new(1, -86, 0, 26)
-planetNameInput.Position = UDim2.new(0, 80, 0.5, -13)
-planetNameInput.BackgroundColor3 = Color3.fromRGB(12, 16, 30)
-planetNameInput.Text = localPlayer.DisplayName .. " Prime"
-planetNameInput.PlaceholderText = "Enter Planet Name..."
-planetNameInput.TextColor3 = Color3.fromRGB(255, 255, 255)
-planetNameInput.Font = Enum.Font.GothamBlack
-planetNameInput.TextSize = 14
-planetNameInput.Parent = nameRow
-addCorner(planetNameInput, 6)
-
-planetNameInput.FocusLost:Connect(function()
-	if not currentState.HasCompletedSetup then
-		currentState.Look.PlanetName = planetNameInput.Text
-		refreshShowroomAndActivePlanetModels()
-		UpdateCustomizationEvent:FireServer({ PlanetName = planetNameInput.Text })
-	end
-end)
-
-local subTabBar = Instance.new("Frame")
-subTabBar.Size = UDim2.new(1, -16, 0, 34)
-subTabBar.Position = UDim2.new(0, 8, 0, 50)
-subTabBar.BackgroundTransparency = 1
-subTabBar.Parent = leftCustPanel
-
-local subTabLayout = Instance.new("UIGridLayout")
-subTabLayout.CellSize = UDim2.new(0.24, 0, 1, 0)
-subTabLayout.CellPadding = UDim2.new(0.012, 0, 0, 0)
-subTabLayout.Parent = subTabBar
-
-local creatorSubPages: { [string]: ScrollingFrame } = {}
-local creatorSubButtons: { [string]: TextButton } = {}
-
-local function makeCreatorSubPage(key: string): ScrollingFrame
-	local sf = Instance.new("ScrollingFrame")
-	sf.Name = key .. "SubPage"
-	sf.Size = UDim2.new(1, -14, 1, -94)
-	sf.Position = UDim2.new(0, 7, 0, 88)
-	sf.BackgroundTransparency = 1
-	sf.ScrollBarThickness = 6
-	sf.AutomaticCanvasSize = Enum.AutomaticSize.Y
-	sf.CanvasSize = UDim2.new(0, 0, 0, 0)
-	sf.Visible = false
-	sf.Parent = leftCustPanel
-
-	local list = Instance.new("UIListLayout")
-	list.Padding = UDim.new(0, 10)
-	list.Parent = sf
-
-	creatorSubPages[key] = sf
-	return sf
-end
-
-local pageTypeShape = makeCreatorSubPage("TypeShape")
-local pageColors = makeCreatorSubPage("Colors")
-local pageTextures = makeCreatorSubPage("Textures")
-local pageAtmosphereOrbit = makeCreatorSubPage("Orbit")
-
-local subTabDefs = {
-	{ Key = "TypeShape", Text = "🪐 LAND" },
-	{ Key = "Colors", Text = "🎨 COLORS" },
-	{ Key = "Textures", Text = "🧱 TEXTURE" },
-	{ Key = "Orbit", Text = "✨ ORBIT" },
-}
-
-local function switchCreatorSubTab(activeKey: string)
-	for k, page in pairs(creatorSubPages) do
-		page.Visible = (k == activeKey)
-	end
-	for k, btn in pairs(creatorSubButtons) do
-		if k == activeKey then
-			btn.BackgroundColor3 = Color3.fromRGB(45, 165, 245)
-		else
-			btn.BackgroundColor3 = Color3.fromRGB(36, 48, 86)
-		end
-	end
-end
-
-for _, st in ipairs(subTabDefs) do
-	local b = Instance.new("TextButton")
-	b.BackgroundColor3 = Color3.fromRGB(36, 48, 86)
-	b.Text = st.Text
-	b.TextColor3 = Color3.fromRGB(255, 255, 255)
-	b.Font = Enum.Font.GothamBlack
-	b.TextSize = 11
-	b.Parent = subTabBar
-	addCorner(b, 8)
-	addBorderStroke(b, Color3.fromRGB(255, 255, 255), 1.3)
-	addTextStroke(b, 1.3)
-	b.MouseButton1Click:Connect(function()
-		playSFX(sfxClick, 0.28, 0.08)
-		switchCreatorSubTab(st.Key)
-	end)
-	creatorSubButtons[st.Key] = b
-end
-switchCreatorSubTab("TypeShape")
-
-local lookOptionButtons: { [string]: { [string]: { Button: TextButton, Stroke: UIStroke } } } = {}
-
-local function add3DGridSection(parentPage: ScrollingFrame, titleText: string, lookKey: string, items: { { Id: string, Name: string } })
-	lookOptionButtons[lookKey] = {}
-	local sec = Instance.new("Frame")
-	local rows = math.ceil(#items / 2)
-	sec.Size = UDim2.new(1, -8, 0, 32 + rows * 74)
-	sec.BackgroundColor3 = Color3.fromRGB(26, 36, 66)
-	sec.Parent = parentPage
-	addCorner(sec, 12)
-	addBorderStroke(sec, Color3.fromRGB(75, 145, 225), 1.5)
-
-	local hdr = Instance.new("TextLabel")
-	hdr.Size = UDim2.new(1, -16, 0, 22)
-	hdr.Position = UDim2.new(0, 10, 0, 4)
-	hdr.BackgroundTransparency = 1
-	hdr.Text = titleText
-	hdr.TextColor3 = Color3.fromRGB(255, 230, 105)
-	hdr.Font = Enum.Font.GothamBlack
-	hdr.TextSize = 13
-	hdr.TextXAlignment = Enum.TextXAlignment.Left
-	hdr.Parent = sec
-	addTextStroke(hdr, 1.5)
-
-	local gridFrame = Instance.new("Frame")
-	gridFrame.Size = UDim2.new(1, -14, 1, -30)
-	gridFrame.Position = UDim2.new(0, 7, 0, 28)
-	gridFrame.BackgroundTransparency = 1
-	gridFrame.Parent = sec
-
-	local grid = Instance.new("UIGridLayout")
-	grid.CellSize = UDim2.new(0.48, 0, 0, 66)
-	grid.CellPadding = UDim2.new(0.03, 0, 0, 6)
-	grid.Parent = gridFrame
-
-	for _, item in ipairs(items) do
-		local b = Instance.new("TextButton")
-		b.BackgroundColor3 = Color3.fromRGB(38, 52, 92)
-		b.Text = ""
-		b.Parent = gridFrame
-		addCorner(b, 10)
-		local bStroke = addBorderStroke(b, Color3.fromRGB(255, 255, 255), 1.5)
-
-		local previewModel, camOffset = buildCustomizationPreviewModel(lookKey, item.Id)
-		create3DViewportThumbnail(b, UDim2.new(0, 52, 0, 52), UDim2.new(0, 6, 0.5, -26), previewModel, camOffset)
-
-		local lbl = Instance.new("TextLabel")
-		lbl.Size = UDim2.new(1, -64, 1, -8)
-		lbl.Position = UDim2.new(0, 62, 0, 4)
-		lbl.BackgroundTransparency = 1
-		lbl.Text = item.Name
-		lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-		lbl.Font = Enum.Font.GothamBlack
-		lbl.TextSize = 12
-		lbl.TextWrapped = true
-		lbl.TextXAlignment = Enum.TextXAlignment.Left
-		lbl.Parent = b
-		addTextStroke(lbl, 1.4)
-
-		b.MouseButton1Click:Connect(function()
-			playSFX(sfxClick, 0.28, 0.1)
-			;(currentState.Look :: any)[lookKey] = item.Id
-			refreshShowroomAndActivePlanetModels()
-			local payload: { [string]: any } = {}
-			payload[lookKey] = item.Id
-			UpdateCustomizationEvent:FireServer(payload)
-			if refreshUI then
-				refreshUI()
-			end
-		end)
-		lookOptionButtons[lookKey][item.Id] = { Button = b, Stroke = bStroke }
-	end
-end
-
--- SUB-PAGE 1: CONTINENT SIZE, PLANET TYPES & CORE SHAPES
-do
-	add3DGridSection(pageTypeShape, "1. CONTINENT & LANDMASS SIZE:", "LandCoverage", PlanetConfig.LandCoverages)
-	add3DGridSection(pageTypeShape, "2. PLANETARY GLOBE GEOMETRY:", "CoreShape", PlanetConfig.CoreShapes)
-
-	lookOptionButtons["Biome"] = {}
-	local ptHeader = Instance.new("TextLabel")
-	ptHeader.Size = UDim2.new(1, -8, 0, 22)
-	ptHeader.BackgroundTransparency = 1
-	ptHeader.Text = "3. CHOOSE PLANET CLASS (PROS & CONS):"
-	ptHeader.TextColor3 = Color3.fromRGB(255, 230, 105)
-	ptHeader.Font = Enum.Font.GothamBlack
-	ptHeader.TextSize = 14
-	ptHeader.TextXAlignment = Enum.TextXAlignment.Left
-	ptHeader.Parent = pageTypeShape
-	addTextStroke(ptHeader, 1.6)
-
-	for _, ptId in ipairs(PlanetConfig.PlanetTypeOrder) do
-		local pt = PlanetConfig.PlanetTypes[ptId]
-		local card = Instance.new("TextButton")
-		card.Size = UDim2.new(1, -8, 0, 104)
-		card.BackgroundColor3 = Color3.fromRGB(32, 44, 80)
-		card.Text = ""
-		card.Parent = pageTypeShape
-		addCorner(card, 12)
-		local cStroke = addBorderStroke(card, Color3.fromRGB(95, 175, 245), 2)
-
-		local pMod, camOff = buildCustomizationPreviewModel("Biome", pt.Id)
-		create3DViewportThumbnail(card, UDim2.new(0, 76, 0, 76), UDim2.new(0, 8, 0.5, -38), pMod, camOff)
-
-		local tLbl = Instance.new("TextLabel")
-		tLbl.Size = UDim2.new(1, -94, 0, 20)
-		tLbl.Position = UDim2.new(0, 90, 0, 5)
-		tLbl.BackgroundTransparency = 1
-		tLbl.Text = pt.Name .. " • " .. pt.Tagline
-		tLbl.TextColor3 = Color3.fromRGB(255, 235, 110)
-		tLbl.Font = Enum.Font.GothamBlack
-		tLbl.TextSize = 13
-		tLbl.TextXAlignment = Enum.TextXAlignment.Left
-		tLbl.Parent = card
-		addTextStroke(tLbl, 1.5)
-
-		local prosLbl = Instance.new("TextLabel")
-		prosLbl.Size = UDim2.new(1, -94, 0, 34)
-		prosLbl.Position = UDim2.new(0, 90, 0, 26)
-		prosLbl.BackgroundTransparency = 1
-		prosLbl.Text = "✅ " .. table.concat(pt.Advantages, " | ")
-		prosLbl.TextColor3 = Color3.fromRGB(95, 245, 145)
-		prosLbl.Font = Enum.Font.GothamBold
-		prosLbl.TextSize = 10
-		prosLbl.TextWrapped = true
-		prosLbl.TextXAlignment = Enum.TextXAlignment.Left
-		prosLbl.Parent = card
-
-		local consLbl = Instance.new("TextLabel")
-		consLbl.Size = UDim2.new(1, -94, 0, 28)
-		consLbl.Position = UDim2.new(0, 90, 0, 62)
-		consLbl.BackgroundTransparency = 1
-		consLbl.Text = "⚠️ " .. table.concat(pt.Disadvantages, " | ")
-		consLbl.TextColor3 = Color3.fromRGB(255, 120, 120)
-		consLbl.Font = Enum.Font.GothamBold
-		consLbl.TextSize = 10
-		consLbl.TextWrapped = true
-		consLbl.TextXAlignment = Enum.TextXAlignment.Left
-		consLbl.Parent = card
-
-		card.MouseButton1Click:Connect(function()
-			playSFX(sfxClick, 0.28, 0.1)
-			currentState.Look.Biome = pt.Id
-			currentState.Look.WaterColor = table.clone(pt.DefaultColors.WaterColor)
-			currentState.Look.LandColor = table.clone(pt.DefaultColors.LandColor)
-			currentState.Look.TreeColor = table.clone(pt.DefaultColors.TreeColor)
-			currentState.Look.RockColor = table.clone(pt.DefaultColors.RockColor)
-			currentState.Look.AtmosphereColor = table.clone(pt.DefaultColors.AtmosphereColor)
-			currentState.Look.CloudColor = table.clone(pt.DefaultColors.CloudColor)
-			currentState.Look.RingColor = table.clone(pt.DefaultColors.RingColor)
-			currentState.Look.WaterMaterial = pt.DefaultMaterials.WaterMaterial
-			currentState.Look.LandMaterial = pt.DefaultMaterials.LandMaterial
-			currentState.Look.RockMaterial = pt.DefaultMaterials.RockMaterial
-			refreshShowroomAndActivePlanetModels()
-			UpdateCustomizationEvent:FireServer({ Biome = pt.Id })
-			if refreshUI then
-				refreshUI()
-			end
-		end)
-		lookOptionButtons["Biome"][pt.Id] = { Button = card, Stroke = cStroke }
-	end
-end
-
--- SUB-PAGE 2: CUSTOMIZE ALL COLORS
-local activeColorChannel = "LandColor"
-local channelButtons: { [string]: TextButton } = {}
-do
-	local chSec = Instance.new("Frame")
-	chSec.Size = UDim2.new(1, -8, 0, 165)
-	chSec.BackgroundColor3 = Color3.fromRGB(26, 36, 66)
-	chSec.Parent = pageColors
-	addCorner(chSec, 12)
-	addBorderStroke(chSec, Color3.fromRGB(75, 145, 225), 1.5)
-
-	local chHdr = Instance.new("TextLabel")
-	chHdr.Size = UDim2.new(1, -16, 0, 22)
-	chHdr.Position = UDim2.new(0, 10, 0, 4)
-	chHdr.BackgroundTransparency = 1
-	chHdr.Text = "1. SELECT PART OF PLANET TO COLOR:"
-	chHdr.TextColor3 = Color3.fromRGB(255, 230, 105)
-	chHdr.Font = Enum.Font.GothamBlack
-	chHdr.TextSize = 13
-	chHdr.TextXAlignment = Enum.TextXAlignment.Left
-	chHdr.Parent = chSec
-	addTextStroke(chHdr, 1.5)
-
-	local chGridFrame = Instance.new("Frame")
-	chGridFrame.Size = UDim2.new(1, -16, 1, -32)
-	chGridFrame.Position = UDim2.new(0, 8, 0, 28)
-	chGridFrame.BackgroundTransparency = 1
-	chGridFrame.Parent = chSec
-
-	local chGrid = Instance.new("UIGridLayout")
-	chGrid.CellSize = UDim2.new(0.48, 0, 0, 28)
-	chGrid.CellPadding = UDim2.new(0.03, 0, 0, 6)
-	chGrid.Parent = chGridFrame
-
-	local channels = {
-		{ Key = "LandColor", Label = "🏝️ Land / Continents" },
-		{ Key = "WaterColor", Label = "🌊 Water / Ocean" },
-		{ Key = "TreeColor", Label = "🌲 Trees / Flora" },
-		{ Key = "RockColor", Label = "🪨 Rocks / Mountains" },
-		{ Key = "CloudColor", Label = "🌥️ Clouds & Poles" },
-		{ Key = "RingColor", Label = "🪐 Orbital Rings" },
-		{ Key = "AtmosphereColor", Label = "✨ Flight Wake Tint" },
-	}
-
-	local function updateChannelHighlights()
-		for k, b in pairs(channelButtons) do
-			if k == activeColorChannel then
-				b.BackgroundColor3 = Color3.fromRGB(45, 195, 115)
-			else
-				b.BackgroundColor3 = Color3.fromRGB(38, 52, 92)
-			end
-		end
-	end
-
-	for _, ch in ipairs(channels) do
-		local b = Instance.new("TextButton")
-		b.BackgroundColor3 = Color3.fromRGB(38, 52, 92)
-		b.Text = ch.Label
-		b.TextColor3 = Color3.fromRGB(255, 255, 255)
-		b.Font = Enum.Font.GothamBlack
-		b.TextSize = 12
-		b.Parent = chGridFrame
-		addCorner(b, 8)
-		addBorderStroke(b, Color3.fromRGB(255, 255, 255), 1.4)
-		addTextStroke(b, 1.4)
-		b.MouseButton1Click:Connect(function()
-			playSFX(sfxClick, 0.28, 0.08)
-			activeColorChannel = ch.Key
-			updateChannelHighlights()
-		end)
-		channelButtons[ch.Key] = b
-	end
-	updateChannelHighlights()
-
-	local palSec = Instance.new("Frame")
-	palSec.Size = UDim2.new(1, -8, 0, 275)
-	palSec.BackgroundColor3 = Color3.fromRGB(26, 36, 66)
-	palSec.Parent = pageColors
-	addCorner(palSec, 12)
-	addBorderStroke(palSec, Color3.fromRGB(75, 145, 225), 1.5)
-
-	local palHdr = Instance.new("TextLabel")
-	palHdr.Size = UDim2.new(1, -16, 0, 22)
-	palHdr.Position = UDim2.new(0, 10, 0, 4)
-	palHdr.BackgroundTransparency = 1
-	palHdr.Text = "2. PICK A COLOR FOR SELECTED PART:"
-	palHdr.TextColor3 = Color3.fromRGB(255, 230, 105)
-	palHdr.Font = Enum.Font.GothamBlack
-	palHdr.TextSize = 13
-	palHdr.TextXAlignment = Enum.TextXAlignment.Left
-	palHdr.Parent = palSec
-	addTextStroke(palHdr, 1.5)
-
-	local swatchContainer = Instance.new("Frame")
-	swatchContainer.Size = UDim2.new(1, -16, 1, -34)
-	swatchContainer.Position = UDim2.new(0, 8, 0, 28)
-	swatchContainer.BackgroundTransparency = 1
-	swatchContainer.Parent = palSec
-
-	local sGrid = Instance.new("UIGridLayout")
-	sGrid.CellSize = UDim2.new(0, 74, 0, 34)
-	sGrid.CellPadding = UDim2.new(0, 8, 0, 6)
-	sGrid.Parent = swatchContainer
-
-	for _, swatch in ipairs(PlanetConfig.ColorPalette) do
-		local sb = Instance.new("TextButton")
-		sb.BackgroundColor3 = Color3.fromRGB(swatch.RGB[1], swatch.RGB[2], swatch.RGB[3])
-		sb.Text = swatch.Name
-		sb.TextColor3 = Color3.fromRGB(255, 255, 255)
-		sb.Font = Enum.Font.GothamBlack
-		sb.TextSize = 10
-		sb.TextWrapped = true
-		sb.Parent = swatchContainer
-		addCorner(sb, 8)
-		addBorderStroke(sb, Color3.fromRGB(255, 255, 255), 1.5)
-		addTextStroke(sb, 1.5)
-
-		sb.MouseButton1Click:Connect(function()
-			playSFX(sfxClick, 0.28, 0.12)
-			local rgbCopy = { swatch.RGB[1], swatch.RGB[2], swatch.RGB[3] }
-			;(currentState.Look :: any)[activeColorChannel] = rgbCopy
-			refreshShowroomAndActivePlanetModels()
-			local payload: { [string]: any } = {}
-			payload[activeColorChannel] = rgbCopy
-			UpdateCustomizationEvent:FireServer(payload)
-		end)
-	end
-end
-
--- SUB-PAGE 3: REALISTIC NATURAL TEXTURES (MATERIALS) & SURFACE FLORA
-do
-	local function addMaterialPickerSection(titleText: string, lookKey: string)
-		lookOptionButtons[lookKey] = {}
-		local sec = Instance.new("Frame")
-		local rows = math.ceil(#PlanetConfig.CustomizableMaterials / 3)
-		sec.Size = UDim2.new(1, -8, 0, 34 + rows * 34)
-		sec.BackgroundColor3 = Color3.fromRGB(26, 36, 66)
-		sec.Parent = pageTextures
-		addCorner(sec, 12)
-		addBorderStroke(sec, Color3.fromRGB(75, 145, 225), 1.5)
-
-		local hdr = Instance.new("TextLabel")
-		hdr.Size = UDim2.new(1, -16, 0, 22)
-		hdr.Position = UDim2.new(0, 10, 0, 4)
-		hdr.BackgroundTransparency = 1
-		hdr.Text = titleText
-		hdr.TextColor3 = Color3.fromRGB(255, 230, 105)
-		hdr.Font = Enum.Font.GothamBlack
-		hdr.TextSize = 13
-		hdr.TextXAlignment = Enum.TextXAlignment.Left
-		hdr.Parent = sec
-		addTextStroke(hdr, 1.5)
-
-		local gf = Instance.new("Frame")
-		gf.Size = UDim2.new(1, -16, 1, -30)
-		gf.Position = UDim2.new(0, 8, 0, 28)
-		gf.BackgroundTransparency = 1
-		gf.Parent = sec
-
-		local gl = Instance.new("UIGridLayout")
-		gl.CellSize = UDim2.new(0.31, 0, 0, 28)
-		gl.CellPadding = UDim2.new(0.02, 0, 0, 5)
-		gl.Parent = gf
-
-		for _, matInfo in ipairs(PlanetConfig.CustomizableMaterials) do
-			local mb = Instance.new("TextButton")
-			mb.BackgroundColor3 = Color3.fromRGB(38, 52, 92)
-			mb.Text = matInfo.Name
-			mb.TextColor3 = Color3.fromRGB(255, 255, 255)
-			mb.Font = Enum.Font.GothamBlack
-			mb.TextSize = 10
-			mb.TextWrapped = true
-			mb.Parent = gf
-			addCorner(mb, 7)
-			local mStroke = addBorderStroke(mb, Color3.fromRGB(255, 255, 255), 1.2)
-			addTextStroke(mb, 1.3)
-
-			mb.MouseButton1Click:Connect(function()
-				playSFX(sfxClick, 0.28, 0.1)
-				;(currentState.Look :: any)[lookKey] = matInfo.Id
-				refreshShowroomAndActivePlanetModels()
-				local payload: { [string]: any } = {}
-				payload[lookKey] = matInfo.Id
-				UpdateCustomizationEvent:FireServer(payload)
-				if refreshUI then
-					refreshUI()
-				end
-			end)
-			lookOptionButtons[lookKey][matInfo.Id] = { Button = mb, Stroke = mStroke }
-		end
-	end
-
-	add3DGridSection(pageTextures, "1. SURFACE ECOSYSTEM & LANDMARKS:", "SurfaceFeature", PlanetConfig.SurfaceFeatures)
-	addMaterialPickerSection("2. CONTINENT / LAND TEXTURE:", "LandMaterial")
-	addMaterialPickerSection("3. OCEAN / CORE TEXTURE:", "WaterMaterial")
-	addMaterialPickerSection("4. MOUNTAIN / ROCK TEXTURE:", "RockMaterial")
-end
-
--- SUB-PAGE 4: CLOUDS, RINGS, MOONS & AXIAL ROTATION SPEED
-do
-	add3DGridSection(pageAtmosphereOrbit, "1. CLOUD & EXOSPHERE LAYER:", "Atmosphere", PlanetConfig.Atmospheres)
-	add3DGridSection(pageAtmosphereOrbit, "2. ORBITAL RING SYSTEM:", "RingStyle", PlanetConfig.RingStyles)
-	add3DGridSection(pageAtmosphereOrbit, "3. ORBITING MOON SYSTEM:", "MoonStyle", PlanetConfig.MoonStyles)
-
-	lookOptionButtons["RotationSpeedId"] = {}
-	local spinSec = Instance.new("Frame")
-	spinSec.Size = UDim2.new(1, -8, 0, 140)
-	spinSec.BackgroundColor3 = Color3.fromRGB(26, 36, 66)
-	spinSec.Parent = pageAtmosphereOrbit
-	addCorner(spinSec, 12)
-	addBorderStroke(spinSec, Color3.fromRGB(75, 145, 225), 1.5)
-
-	local spinHdr = Instance.new("TextLabel")
-	spinHdr.Size = UDim2.new(1, -16, 0, 22)
-	spinHdr.Position = UDim2.new(0, 10, 0, 4)
-	spinHdr.BackgroundTransparency = 1
-	spinHdr.Text = "4. PLANET AXIAL ROTATION SPEED:"
-	spinHdr.TextColor3 = Color3.fromRGB(255, 230, 105)
-	spinHdr.Font = Enum.Font.GothamBlack
-	spinHdr.TextSize = 13
-	spinHdr.TextXAlignment = Enum.TextXAlignment.Left
-	spinHdr.Parent = spinSec
-	addTextStroke(spinHdr, 1.5)
-
-	local spinGF = Instance.new("Frame")
-	spinGF.Size = UDim2.new(1, -16, 1, -30)
-	spinGF.Position = UDim2.new(0, 8, 0, 28)
-	spinGF.BackgroundTransparency = 1
-	spinGF.Parent = spinSec
-
-	local spinGL = Instance.new("UIGridLayout")
-	spinGL.CellSize = UDim2.new(0.48, 0, 0, 28)
-	spinGL.CellPadding = UDim2.new(0.03, 0, 0, 6)
-	spinGL.Parent = spinGF
-
-	for _, rInfo in ipairs(PlanetConfig.RotationSpeeds) do
-		local rb = Instance.new("TextButton")
-		rb.BackgroundColor3 = Color3.fromRGB(38, 52, 92)
-		rb.Text = "🔄 " .. rInfo.Name
-		rb.TextColor3 = Color3.fromRGB(255, 255, 255)
-		rb.Font = Enum.Font.GothamBlack
-		rb.TextSize = 11
-		rb.Parent = spinGF
-		addCorner(rb, 8)
-		local rStroke = addBorderStroke(rb, Color3.fromRGB(255, 255, 255), 1.4)
-		addTextStroke(rb, 1.3)
-
-		rb.MouseButton1Click:Connect(function()
-			playSFX(sfxClick, 0.28, 0.1)
-			currentState.Look.RotationSpeedId = rInfo.Id
-			UpdateCustomizationEvent:FireServer({ RotationSpeedId = rInfo.Id })
-			if refreshUI then
-				refreshUI()
-			end
-		end)
-		lookOptionButtons["RotationSpeedId"][rInfo.Id] = { Button = rb, Stroke = rStroke }
-	end
-end
-
--- RIGHT PANEL OF CUSTOMIZE PAGE: Founding Species Selection with 3D Viewports
-local rightSpeciesPanel = Instance.new("Frame")
-rightSpeciesPanel.Size = UDim2.new(0, 335, 1, -158)
-rightSpeciesPanel.Position = UDim2.new(1, -349, 0, 80)
-rightSpeciesPanel.BackgroundColor3 = Color3.fromRGB(18, 24, 44)
-rightSpeciesPanel.Parent = customizeMenuPage
-addCorner(rightSpeciesPanel, 18)
-addBorderStroke(rightSpeciesPanel, Color3.fromRGB(75, 225, 135), 2.5)
-
-local rightHeader = Instance.new("Frame")
-rightHeader.Size = UDim2.new(1, 0, 0, 38)
-rightHeader.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-rightHeader.Parent = rightSpeciesPanel
-addCorner(rightHeader, 16)
-addGradient(rightHeader, Color3.fromRGB(55, 195, 115), Color3.fromRGB(25, 135, 75), 90)
-
-local rightHeaderLbl = Instance.new("TextLabel")
-rightHeaderLbl.Size = UDim2.new(1, 0, 1, 0)
-rightHeaderLbl.BackgroundTransparency = 1
-rightHeaderLbl.Text = "👽 CHOOSE FOUNDING SPECIES"
-rightHeaderLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-rightHeaderLbl.Font = Enum.Font.GothamBlack
-rightHeaderLbl.TextSize = 16
-rightHeaderLbl.Parent = rightHeader
-addTextStroke(rightHeaderLbl, 1.8)
-
-local spScroll = Instance.new("ScrollingFrame")
-spScroll.Size = UDim2.new(1, -14, 1, -46)
-spScroll.Position = UDim2.new(0, 7, 0, 42)
-spScroll.BackgroundTransparency = 1
-spScroll.ScrollBarThickness = 6
-spScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-spScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-spScroll.Parent = rightSpeciesPanel
-
-local spList = Instance.new("UIListLayout")
-spList.Padding = UDim.new(0, 10)
-spList.Parent = spScroll
-
-local speciesSelectButtons: { [string]: { Button: TextButton, Stroke: UIStroke } } = {}
-for _, spId in ipairs({ "Terranauts", "Lithoids", "Synthetics", "Sylvan", "Pyroclasts", "Astraeans" }) do
-	local sp = SpeciesConfig.Species[spId]
-	local card = Instance.new("Frame")
-	card.Size = UDim2.new(1, -8, 0, 122)
-	card.BackgroundColor3 = Color3.fromRGB(28, 38, 68)
-	card.Parent = spScroll
-	addCorner(card, 14)
-	local cardStroke = addBorderStroke(card, sp.PrimaryColor, 2.0)
-
-	local charModel = PlanetGenerator.BuildSpeciesCharacterModel(sp.Id, 1.0)
-	create3DViewportThumbnail(
-		card,
-		UDim2.new(0, 72, 0, 72),
-		UDim2.new(0, 8, 0, 8),
-		charModel,
-		Vector3.new(0, 4.5, -7.5)
-	)
-
-	local sName = Instance.new("TextLabel")
-	sName.Size = UDim2.new(1, -90, 0, 20)
-	sName.Position = UDim2.new(0, 86, 0, 6)
-	sName.BackgroundTransparency = 1
-	sName.Text = sp.Name
-	sName.TextColor3 = sp.PrimaryColor
-	sName.Font = Enum.Font.GothamBlack
-	sName.TextSize = 15
-	sName.TextXAlignment = Enum.TextXAlignment.Left
-	sName.Parent = card
-	addTextStroke(sName, 1.6)
-
-	local sDesc = Instance.new("TextLabel")
-	sDesc.Size = UDim2.new(1, -90, 0, 34)
-	sDesc.Position = UDim2.new(0, 86, 0, 25)
-	sDesc.BackgroundTransparency = 1
-	sDesc.Text = sp.Description
-	sDesc.TextColor3 = Color3.fromRGB(215, 226, 245)
-	sDesc.Font = Enum.Font.GothamMedium
-	sDesc.TextSize = 10
-	sDesc.TextWrapped = true
-	sDesc.TextXAlignment = Enum.TextXAlignment.Left
-	sDesc.Parent = card
-
-	local m = sp.BaseMultipliers
-	local sStats = Instance.new("TextLabel")
-	sStats.Size = UDim2.new(1, -90, 0, 18)
-	sStats.Position = UDim2.new(0, 86, 0, 60)
-	sStats.BackgroundTransparency = 1
-	sStats.Text = string.format(
-		"⛏%d%% 🌿%d%% ⚡%d%% 🔬%d%% 👥%d%%",
-		math.floor(m.Minerals * 100),
-		math.floor(m.Biomass * 100),
-		math.floor(m.Energy * 100),
-		math.floor(m.Tech * 100),
-		math.floor(m.PopGrowth * 100)
-	)
-	sStats.TextColor3 = Color3.fromRGB(255, 235, 115)
-	sStats.Font = Enum.Font.GothamBlack
-	sStats.TextSize = 11
-	sStats.TextXAlignment = Enum.TextXAlignment.Left
-	sStats.Parent = card
-	addTextStroke(sStats, 1.4)
-
-	local pickBtn = Instance.new("TextButton")
-	pickBtn.Size = UDim2.new(1, -16, 0, 30)
-	pickBtn.Position = UDim2.new(0, 8, 1, -36)
-	pickBtn.BackgroundColor3 = sp.PrimaryColor
-	pickBtn.Text = "SELECT SPECIES"
-	pickBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	pickBtn.Font = Enum.Font.GothamBlack
-	pickBtn.TextSize = 14
-	pickBtn.Parent = card
-	addCorner(pickBtn, 8)
-	addBorderStroke(pickBtn, Color3.fromRGB(255, 255, 255), 1.5)
-	addTextStroke(pickBtn, 1.6)
-
-	pickBtn.MouseButton1Click:Connect(function()
-		playSFX(sfxClick, 0.28, 0.1)
-		currentState.SpeciesId = sp.Id
-		refreshShowroomAndActivePlanetModels()
-		SelectSpeciesEvent:FireServer(sp.Id)
-		if refreshUI then
-			refreshUI()
-		end
-	end)
-	speciesSelectButtons[sp.Id] = { Button = pickBtn, Stroke = cardStroke }
-end
-
--- ============================================================================
--- 5C. [⚙️ SETTINGS] PAGE (Audio, Starfield Density, Collectible Icons & FOV)
--- ============================================================================
-local settingsLeftCard = Instance.new("Frame")
-settingsLeftCard.Size = UDim2.new(0, 355, 1, -158)
-settingsLeftCard.Position = UDim2.new(0, 14, 0, 80)
-settingsLeftCard.BackgroundColor3 = Color3.fromRGB(18, 24, 44)
-settingsLeftCard.Parent = settingsMenuPage
-addCorner(settingsLeftCard, 18)
-addBorderStroke(settingsLeftCard, Color3.fromRGB(145, 185, 245), 2)
-
-local settingsHdr = Instance.new("TextLabel")
-settingsHdr.Size = UDim2.new(1, -24, 0, 34)
-settingsHdr.Position = UDim2.new(0, 12, 0, 10)
-settingsHdr.BackgroundTransparency = 1
-settingsHdr.Text = "⚙️ GAME & AUDIO SETTINGS"
-settingsHdr.TextColor3 = Color3.fromRGB(255, 230, 105)
-settingsHdr.Font = Enum.Font.GothamBlack
-settingsHdr.TextSize = 18
-settingsHdr.TextXAlignment = Enum.TextXAlignment.Left
-settingsHdr.Parent = settingsLeftCard
-addTextStroke(settingsHdr, 1.8)
-
-local settingsListFrame = Instance.new("Frame")
-settingsListFrame.Size = UDim2.new(1, -24, 1, -56)
-settingsListFrame.Position = UDim2.new(0, 12, 0, 48)
-settingsListFrame.BackgroundTransparency = 1
-settingsListFrame.Parent = settingsLeftCard
-
-local settingsListLayout = Instance.new("UIListLayout")
-settingsListLayout.Padding = UDim.new(0, 12)
-settingsListLayout.Parent = settingsListFrame
-
-local function makeSettingCycleRow(titleText: string, options: { { Label: string, Apply: () -> () } }, defaultIndex: number)
-	local row = Instance.new("Frame")
-	row.Size = UDim2.new(1, 0, 0, 64)
-	row.BackgroundColor3 = Color3.fromRGB(28, 38, 68)
-	row.Parent = settingsListFrame
-	addCorner(row, 12)
-	addBorderStroke(row, Color3.fromRGB(75, 135, 205), 1.4)
-
-	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.new(1, -16, 0, 22)
-	lbl.Position = UDim2.new(0, 10, 0, 4)
-	lbl.BackgroundTransparency = 1
-	lbl.Text = titleText
-	lbl.TextColor3 = Color3.fromRGB(225, 235, 250)
-	lbl.Font = Enum.Font.GothamBlack
-	lbl.TextSize = 13
-	lbl.TextXAlignment = Enum.TextXAlignment.Left
-	lbl.Parent = row
-	addTextStroke(lbl, 1.4)
-
-	local idx = defaultIndex
-	local cycleBtn = Instance.new("TextButton")
-	cycleBtn.Size = UDim2.new(1, -20, 0, 28)
-	cycleBtn.Position = UDim2.new(0, 10, 0, 30)
-	cycleBtn.BackgroundColor3 = Color3.fromRGB(45, 145, 235)
-	cycleBtn.Text = options[idx].Label
-	cycleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	cycleBtn.Font = Enum.Font.GothamBlack
-	cycleBtn.TextSize = 13
-	cycleBtn.Parent = row
-	addCorner(cycleBtn, 8)
-	addBorderStroke(cycleBtn, Color3.fromRGB(255, 255, 255), 1.3)
-	addTextStroke(cycleBtn, 1.4)
-
-	cycleBtn.MouseButton1Click:Connect(function()
-		idx = (idx % #options) + 1
-		cycleBtn.Text = options[idx].Label
-		options[idx].Apply()
-		playSFX(sfxClick, 0.28, 0.08)
-	end)
-end
-
-makeSettingCycleRow("🔊 UI & Upgrade Sound Volume:", {
-	{ Label = "Normal (75%)", Apply = function() userSettings.SfxVolume = 0.75 end },
-	{ Label = "High (100%)", Apply = function() userSettings.SfxVolume = 1.0 end },
-	{ Label = "Muted (0%)", Apply = function() userSettings.SfxVolume = 0.0 end },
-	{ Label = "Soft (35%)", Apply = function() userSettings.SfxVolume = 0.35 end },
-}, 1)
-
-makeSettingCycleRow("🚀 Space Flight Thruster Audio:", {
-	{ Label = "Subtle Deep Rumble", Apply = function() userSettings.ThrusterHum = 0.5 end },
-	{ Label = "Standard Thrusters", Apply = function() userSettings.ThrusterHum = 1.0 end },
-	{ Label = "Off (Silent Flight)", Apply = function() userSettings.ThrusterHum = 0.0; sfxThrusterLoop.Volume = 0 end },
-}, 1)
-
-makeSettingCycleRow("✨ Infinite 3D Starfield Density:", {
-	{ Label = "High (220 Local Stars + Sky)", Apply = function() userSettings.StarDensity = 220 end },
-	{ Label = "Ultra (240 Local Stars + Sky)", Apply = function() userSettings.StarDensity = 240 end },
-	{ Label = "Standard (120 Local Stars)", Apply = function() userSettings.StarDensity = 120 end },
-}, 1)
-
-makeSettingCycleRow("🛰️ Collectible Space Icons:", {
-	{ Label = "Show Compact Icons Only", Apply = function()
-		userSettings.ShowCollectibleIcons = true
-		local nodes = Workspace:FindFirstChild("CosmicEnvironment") and Workspace.CosmicEnvironment:FindFirstChild("CosmicResourceNodes")
-		if nodes then
-			for _, d in ipairs(nodes:GetDescendants()) do
-				if d:IsA("BillboardGui") and d.Name == "CollectibleIconGui" then
-					d.Enabled = true
-				end
-			end
-		end
-	end },
-	{ Label = "Hide All Collectible Icons", Apply = function()
-		userSettings.ShowCollectibleIcons = false
-		local nodes = Workspace:FindFirstChild("CosmicEnvironment") and Workspace.CosmicEnvironment:FindFirstChild("CosmicResourceNodes")
-		if nodes then
-			for _, d in ipairs(nodes:GetDescendants()) do
-				if d:IsA("BillboardGui") and d.Name == "CollectibleIconGui" then
-					d.Enabled = false
-				end
-			end
-		end
-	end },
-}, 1)
-
-makeSettingCycleRow("🎥 Third-Person Camera FOV:", {
-	{ Label = "70° Standard", Apply = function() userSettings.BaseFOV = 70 end },
-	{ Label = "78° Wide Cosmic", Apply = function() userSettings.BaseFOV = 78 end },
-	{ Label = "64° Cinematic", Apply = function() userSettings.BaseFOV = 64 end },
-}, 1)
-
--- BOTTOM LAUNCH BAR ON THE 2D MENU (Always visible across Play, Customize & Settings!)
-local launchBtn = Instance.new("TextButton")
-launchBtn.Size = UDim2.new(0, 420, 0, 56)
-launchBtn.AnchorPoint = Vector2.new(0.5, 1)
-launchBtn.Position = UDim2.new(0.5, 0, 1, -12)
-launchBtn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-launchBtn.Text = "🚀 PLAY & SPAWN IN GALACTIC HUB!"
-launchBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-launchBtn.Font = Enum.Font.GothamBlack
-launchBtn.TextSize = 21
-launchBtn.Parent = genesisContainer
-addCorner(launchBtn, 18)
-addBorderStroke(launchBtn, Color3.fromRGB(255, 255, 255), 3.0)
-addGradient(launchBtn, Color3.fromRGB(65, 225, 110), Color3.fromRGB(22, 160, 62), 90)
-addTextStroke(launchBtn, 2.2)
-attachBounceAndSFX(launchBtn)
-
-launchBtn.MouseButton1Click:Connect(launchIntoHub)
-
--- ============================================================================
--- 6. IN-GAME SIMULATOR HUD (TOP-CHART ROBLOX SIMULATOR BEVELED UI)
+-- 6. IN-GAME SIMULATOR HUD (REFERENCE CARTOON-ARCADE SLATE + GLOSSY VECTOR UI)
 -- ============================================================================
 local inGameHUD = Instance.new("Frame")
 inGameHUD.Name = "SimulatorInGameHUD"
@@ -1767,19 +726,49 @@ inGameHUD.BackgroundTransparency = 1
 inGameHUD.Visible = true
 inGameHUD.Parent = screenGui
 
--- Helper for custom generated UI icons in `rbxasset://cosmic_ui/`
+-- All 10 @classicdivines BONUS Vector Icons (`rbxasset://cosmic_ui/`)
 local CUSTOM_UI_ICONS = {
-	Drones = "rbxasset://cosmic_ui/icon_drones.png",
-	Shop = "rbxasset://cosmic_ui/icon_shop.png",
-	Quests = "rbxasset://cosmic_ui/icon_quests.png",
-	Stations = "rbxasset://cosmic_ui/icon_stations.png",
-	Evolve = "rbxasset://cosmic_ui/icon_evolve.png",
-	Customize = "rbxasset://cosmic_ui/icon_customize.png",
+	-- Classic mapped slots + full vector set (Color, Dark ink, White ink)
+	Basket = "rbxasset://cosmic_ui/icon_basket.png",
+	BasketDark = "rbxasset://cosmic_ui/icon_basket_dark.png",
+	BasketWhite = "rbxasset://cosmic_ui/icon_basket_white.png",
+	Box = "rbxasset://cosmic_ui/icon_box.png",
+	BoxDark = "rbxasset://cosmic_ui/icon_box_dark.png",
+	BoxWhite = "rbxasset://cosmic_ui/icon_box_white.png",
+	Coin = "rbxasset://cosmic_ui/icon_coin.png",
+	CoinDark = "rbxasset://cosmic_ui/icon_coin_dark.png",
+	CoinWhite = "rbxasset://cosmic_ui/icon_coin_white.png",
+	Dice = "rbxasset://cosmic_ui/icon_dice.png",
+	DiceDark = "rbxasset://cosmic_ui/icon_dice_dark.png",
+	DiceWhite = "rbxasset://cosmic_ui/icon_dice_white.png",
+	Gear = "rbxasset://cosmic_ui/icon_gear.png",
+	GearDark = "rbxasset://cosmic_ui/icon_gear_dark.png",
+	GearWhite = "rbxasset://cosmic_ui/icon_gear_white.png",
+	Gem = "rbxasset://cosmic_ui/icon_gem.png",
+	GemDark = "rbxasset://cosmic_ui/icon_gem_dark.png",
+	GemWhite = "rbxasset://cosmic_ui/icon_gem_white.png",
+	Hoverboard = "rbxasset://cosmic_ui/icon_hoverboard.png",
+	HoverboardDark = "rbxasset://cosmic_ui/icon_hoverboard_dark.png",
+	HoverboardWhite = "rbxasset://cosmic_ui/icon_hoverboard_white.png",
+	Key = "rbxasset://cosmic_ui/icon_key.png",
+	KeyDark = "rbxasset://cosmic_ui/icon_key_dark.png",
+	KeyWhite = "rbxasset://cosmic_ui/icon_key_white.png",
+	Paw = "rbxasset://cosmic_ui/icon_paw.png",
+	PawDark = "rbxasset://cosmic_ui/icon_paw_dark.png",
+	PawWhite = "rbxasset://cosmic_ui/icon_paw_white.png",
+	Rebirth = "rbxasset://cosmic_ui/icon_rebirth.png",
+	RebirthDark = "rbxasset://cosmic_ui/icon_rebirth_dark.png",
+	RebirthWhite = "rbxasset://cosmic_ui/icon_rebirth_white.png",
+	Drones = "rbxasset://cosmic_ui/icon_box_dark.png",
+	Shop = "rbxasset://cosmic_ui/icon_basket_dark.png",
+	Quests = "rbxasset://cosmic_ui/icon_dice_dark.png",
+	Stations = "rbxasset://cosmic_ui/icon_hoverboard_dark.png",
+	Evolve = "rbxasset://cosmic_ui/icon_paw_dark.png",
+	Customize = "rbxasset://cosmic_ui/icon_gear_dark.png",
 }
 
 -- Forward declaration for modal tab opener used by top-left [+] buttons
 local toggleTab: (tabKey: string, titleText: string) -> ()
-local openMachineModal: (machineId: string?) -> ()
 
 -- A. TOP-CENTER SLANTED STATUS BANNER + ORANGE-RED SUB-BANNER (Hover/Click expands Telemetry & Quests)
 local topInfoPinned = false
@@ -1916,64 +905,43 @@ local updateDiepEvoBanner: () -> ()
 do
 	diepToggleBtn = Instance.new("TextButton")
 	diepToggleBtn.Name = "DiepEvoToggleChip"
-	diepToggleBtn.Size = UDim2.new(0, 210, 0, 24)
+	diepToggleBtn.Size = UDim2.new(0, 236, 0, 28)
 	diepToggleBtn.AnchorPoint = Vector2.new(0.5, 0)
-	diepToggleBtn.Position = UDim2.new(0.5, 0, 0, 46)
-	diepToggleBtn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	diepToggleBtn.Text = "🧬 DRONE EVOLUTION READY! [SHOW]"
-	diepToggleBtn.TextColor3 = Color3.fromRGB(16, 26, 12)
+	diepToggleBtn.Position = UDim2.new(0.5, 0, 0, 48)
+	diepToggleBtn.Text = "🧬 DRONE PATH READY! [SHOW]"
 	diepToggleBtn.Font = Enum.Font.GothamBlack
 	diepToggleBtn.TextSize = 11
 	diepToggleBtn.Visible = false
 	diepToggleBtn.ZIndex = 7
 	diepToggleBtn.Parent = inGameHUD
-	addCorner(diepToggleBtn, 8)
-	addBorderStroke(diepToggleBtn, Color3.fromRGB(10, 16, 10), 2.2)
-	addGradient(diepToggleBtn, Color3.fromRGB(128, 255, 75), Color3.fromRGB(58, 205, 32), 90)
+	UITheme.StyleBevelButton(diepToggleBtn, "Teal", 9)
 
 	diepEvoPanel = Instance.new("Frame")
 	diepEvoPanel.Name = "DiepEvoChoiceBanner"
-	diepEvoPanel.Size = UDim2.new(0, 620, 0, 142)
+	diepEvoPanel.Size = UDim2.new(0, 620, 0, 152)
 	diepEvoPanel.AnchorPoint = Vector2.new(0.5, 0)
-	diepEvoPanel.Position = UDim2.new(0.5, 0, 0, 46)
-	diepEvoPanel.BackgroundColor3 = Color3.fromRGB(18, 28, 56)
-	diepEvoPanel.BackgroundTransparency = 0.06
+	diepEvoPanel.Position = UDim2.new(0.5, 0, 0, 56)
 	diepEvoPanel.Visible = false
 	diepEvoPanel.ZIndex = 7
 	diepEvoPanel.Parent = inGameHUD
-	addCorner(diepEvoPanel, 14)
-	addBorderStroke(diepEvoPanel, Color3.fromRGB(10, 14, 24), 3.0)
-	addGradient(diepEvoPanel, Color3.fromRGB(38, 62, 120), Color3.fromRGB(18, 30, 64), 90)
-
-	local diepHeaderLbl = Instance.new("TextLabel")
-	diepHeaderLbl.Size = UDim2.new(1, -90, 0, 22)
-	diepHeaderLbl.Position = UDim2.new(0, 12, 0, 4)
-	diepHeaderLbl.BackgroundTransparency = 1
-	diepHeaderLbl.Text = "🧬 BASIC DRONE UPGRADE READY (LV.5) — CHOOSE 1 OF 5 PATHS!"
-	diepHeaderLbl.TextColor3 = Color3.fromRGB(128, 255, 95)
-	diepHeaderLbl.Font = Enum.Font.GothamBlack
-	diepHeaderLbl.TextSize = 12
-	diepHeaderLbl.TextXAlignment = Enum.TextXAlignment.Left
-	diepHeaderLbl.ZIndex = 8
-	diepHeaderLbl.Parent = diepEvoPanel
-	addTextStroke(diepHeaderLbl, 1.5)
-
-	local diepMinBtn = Instance.new("TextButton")
-	diepMinBtn.Size = UDim2.new(0, 66, 0, 20)
-	diepMinBtn.Position = UDim2.new(1, -74, 0, 5)
-	diepMinBtn.BackgroundColor3 = Color3.fromRGB(28, 42, 78)
-	diepMinBtn.Text = "HIDE"
-	diepMinBtn.TextColor3 = Color3.fromRGB(220, 232, 255)
-	diepMinBtn.Font = Enum.Font.GothamBlack
-	diepMinBtn.TextSize = 10
-	diepMinBtn.ZIndex = 8
-	diepMinBtn.Parent = diepEvoPanel
-	addCorner(diepMinBtn, 6)
-	addBorderStroke(diepMinBtn, Color3.fromRGB(10, 14, 24), 1.8)
+	UITheme.StyleSlatePanel(diepEvoPanel, 16)
+	local _, diepHeaderLbl = UITheme.BuildBlueHeaderBar(
+		diepEvoPanel,
+		"CHOOSE YOUR DRONE PATH (LV.5)",
+		34,
+		function()
+			playSFX(sfxClick, 0.25)
+			isDiepBannerMinimized = true
+			if updateDiepEvoBanner then
+				updateDiepEvoBanner()
+			end
+		end
+	)
+	diepHeaderLbl.TextSize = 13
 
 	diepCardsRow = Instance.new("Frame")
-	diepCardsRow.Size = UDim2.new(1, -16, 1, -32)
-	diepCardsRow.Position = UDim2.new(0, 8, 0, 28)
+	diepCardsRow.Size = UDim2.new(1, -16, 1, -38)
+	diepCardsRow.Position = UDim2.new(0, 8, 0, 32)
 	diepCardsRow.BackgroundTransparency = 1
 	diepCardsRow.ZIndex = 8
 	diepCardsRow.Parent = diepEvoPanel
@@ -1985,13 +953,6 @@ do
 	diepCardsLayout.VerticalAlignment = Enum.VerticalAlignment.Center
 	diepCardsLayout.Parent = diepCardsRow
 
-	diepMinBtn.MouseButton1Click:Connect(function()
-		playSFX(sfxClick, 0.25)
-		isDiepBannerMinimized = true
-		if updateDiepEvoBanner then
-			updateDiepEvoBanner()
-		end
-	end)
 	diepToggleBtn.MouseButton1Click:Connect(function()
 		playSFX(sfxClick, 0.25)
 		isDiepBannerMinimized = false
@@ -2115,7 +1076,7 @@ local missionDescLbl = Instance.new("TextLabel")
 missionDescLbl.Size = UDim2.new(1, -20, 0, 18)
 missionDescLbl.Position = UDim2.new(0, 10, 0, 22)
 missionDescLbl.BackgroundTransparency = 1
-missionDescLbl.Text = "Mine 25 Titanium Ore near the Hub and roll your first Drone."
+missionDescLbl.Text = "Destroy Space Shapes (Meteorites, Comets, Geodes) to level up!"
 missionDescLbl.TextColor3 = Color3.fromRGB(225, 236, 255)
 missionDescLbl.Font = Enum.Font.GothamBold
 missionDescLbl.TextSize = 10
@@ -2165,7 +1126,7 @@ local targetLockTitle = Instance.new("TextLabel")
 targetLockTitle.Size = UDim2.new(1, -20, 0, 18)
 targetLockTitle.Position = UDim2.new(0, 10, 0, 4)
 targetLockTitle.BackgroundTransparency = 1
-targetLockTitle.Text = "TARGET // TITANIUM ORE"
+targetLockTitle.Text = "TARGET // SPACE SHAPE"
 targetLockTitle.TextColor3 = Color3.fromRGB(255, 255, 255)
 targetLockTitle.Font = Enum.Font.GothamBlack
 targetLockTitle.TextSize = 11
@@ -2254,100 +1215,76 @@ do
 	end
 end
 
-local function createTopLeftCurrencyBar(orderIdx: number, yOffset: number, badgeColor: Color3, iconText: string, statKey: string, onPlusClick: () -> ())
+local function createTopLeftCurrencyBar(orderIdx: number, yOffset: number, plusPalette: string, iconAsset: string, statKey: string, onPlusClick: () -> ())
 	local bar = Instance.new("Frame")
 	bar.Name = statKey .. "CurrencyBar"
-	bar.Size = UDim2.new(0, 212, 0, 42)
+	bar.Size = UDim2.new(0, 214, 0, 40)
 	bar.Position = UDim2.new(0, 16, 0, yOffset)
-	bar.BackgroundColor3 = Color3.fromRGB(27, 45, 88)
 	bar.Parent = inGameHUD
-	addCorner(bar, 12)
-	addBorderStroke(bar, Color3.fromRGB(8, 12, 22), 3.0)
-	addGradient(bar, Color3.fromRGB(42, 68, 128), Color3.fromRGB(22, 36, 72), 90)
+	UITheme.StyleSlatePanel(bar, 11)
 
 	local gloss = Instance.new("Frame")
-	gloss.Size = UDim2.new(1, -12, 0.42, 0)
-	gloss.Position = UDim2.new(0, 6, 0, 3)
+	gloss.Size = UDim2.new(1, -46, 0.34, 0)
+	gloss.Position = UDim2.new(0, 5, 0, 3)
 	gloss.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	gloss.BackgroundTransparency = 0.88
+	gloss.BackgroundTransparency = 0.86
 	gloss.BorderSizePixel = 0
 	gloss.Parent = bar
-	addCorner(gloss, 8)
+	addCorner(gloss, 6)
 
-	local badge = Instance.new("Frame")
-	badge.Size = UDim2.new(0, 32, 0, 32)
-	badge.Position = UDim2.new(0, 6, 0.5, -16)
-	badge.BackgroundColor3 = badgeColor
-	badge.Parent = bar
-	addCorner(badge, 16)
-	addBorderStroke(badge, Color3.fromRGB(10, 14, 24), 2.2)
-
-	local badgeIcon = Instance.new("TextLabel")
-	badgeIcon.Size = UDim2.new(1, 0, 1, 0)
+	local badgeIcon = Instance.new("ImageLabel")
+	badgeIcon.Size = UDim2.new(0, 26, 0, 26)
+	badgeIcon.Position = UDim2.new(0, 8, 0.5, -13)
 	badgeIcon.BackgroundTransparency = 1
-	badgeIcon.Text = iconText
-	badgeIcon.TextColor3 = Color3.fromRGB(255, 255, 255)
-	badgeIcon.Font = Enum.Font.GothamBlack
-	badgeIcon.TextSize = 17
-	badgeIcon.Parent = badge
-	addTextStroke(badgeIcon, 1.5)
+	badgeIcon.Image = iconAsset
+	badgeIcon.ScaleType = Enum.ScaleType.Fit
+	badgeIcon.ZIndex = 3
+	badgeIcon.Parent = bar
 
 	local valLbl = Instance.new("TextLabel")
 	valLbl.Size = UDim2.new(1, -86, 1, 0)
-	valLbl.Position = UDim2.new(0, 44, 0, 0)
+	valLbl.Position = UDim2.new(0, 40, 0, 0)
 	valLbl.BackgroundTransparency = 1
 	valLbl.Text = "0"
 	valLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
 	valLbl.Font = Enum.Font.GothamBlack
-	valLbl.TextSize = 20
+	valLbl.TextSize = 18
 	valLbl.TextXAlignment = Enum.TextXAlignment.Left
+	valLbl.ZIndex = 3
 	valLbl.Parent = bar
-	addTextStroke(valLbl, 2.2)
+	addTextStroke(valLbl, 1.8, UITheme.Outline)
 
 	local plusBtn = Instance.new("TextButton")
-	plusBtn.Size = UDim2.new(0, 32, 0, 32)
-	plusBtn.Position = UDim2.new(1, -37, 0.5, -16)
-	plusBtn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	plusBtn.Size = UDim2.new(0, 40, 1, 0)
+	plusBtn.Position = UDim2.new(1, -40, 0, 0)
 	plusBtn.Text = "+"
-	plusBtn.TextColor3 = Color3.fromRGB(14, 22, 12)
 	plusBtn.Font = Enum.Font.GothamBlack
-	plusBtn.TextSize = 22
+	plusBtn.TextSize = 24
+	plusBtn.ZIndex = 4
 	plusBtn.Parent = bar
-	addCorner(plusBtn, 9)
-	addBorderStroke(plusBtn, Color3.fromRGB(10, 16, 10), 2.4)
-	addGradient(plusBtn, Color3.fromRGB(105, 245, 55), Color3.fromRGB(48, 192, 22), 90)
+	UITheme.StyleBevelButton(plusBtn, plusPalette, 10)
 	plusBtn.MouseButton1Click:Connect(onPlusClick)
 
 	statCards[statKey].ValueLabel = valLbl
 end
 
--- Bar 1: Titanium Ore / Minerals (Amber Coin Badge + Green [+])
-createTopLeftCurrencyBar(1, 14, Color3.fromRGB(255, 182, 38), "⛏", "Minerals", function()
+-- Bar 1: Harvested Minerals (Coin Icon + Teal [+] docked square, cleared cleanly below Roblox Topbar)
+createTopLeftCurrencyBar(1, 62, "Teal", CUSTOM_UI_ICONS.Coin, "Minerals", function()
 	if toggleTab then
 		toggleTab("Drones", "DRONE SHOP")
 	end
 end)
 
--- Compact Level & XP Pill directly below Bar 1
-local subResourceStrip = Instance.new("Frame")
-subResourceStrip.Name = "SubResourceStrip"
-subResourceStrip.Size = UDim2.new(0, 212, 0, 26)
-subResourceStrip.Position = UDim2.new(0, 16, 0, 62)
-subResourceStrip.BackgroundColor3 = Color3.fromRGB(20, 32, 64)
-subResourceStrip.Parent = inGameHUD
-addCorner(subResourceStrip, 8)
-addBorderStroke(subResourceStrip, Color3.fromRGB(8, 12, 22), 2.4)
+-- Bar 2: Star Gems (Gem Icon + Gold [+] opening Lucky Spin Wheel)
+createTopLeftCurrencyBar(2, 108, "Gold", CUSTOM_UI_ICONS.Gem, "Gems", function()
+	if toggleTab then
+		toggleTab("SpinWheel", "LUCKY SPIN WHEEL")
+	end
+end)
 
+-- Hidden compatibility handle (Level & XP now sit prominently at Top-Center XP Bar)
 local topLeftLevelXPLbl = Instance.new("TextLabel")
-topLeftLevelXPLbl.Size = UDim2.new(1, -12, 1, 0)
-topLeftLevelXPLbl.Position = UDim2.new(0, 6, 0, 0)
-topLeftLevelXPLbl.BackgroundTransparency = 1
-topLeftLevelXPLbl.Text = "⭐ LV.1  •  0 / 45 XP"
-topLeftLevelXPLbl.TextColor3 = Color3.fromRGB(255, 225, 85)
-topLeftLevelXPLbl.Font = Enum.Font.GothamBlack
-topLeftLevelXPLbl.TextSize = 11
-topLeftLevelXPLbl.Parent = subResourceStrip
-addTextStroke(topLeftLevelXPLbl, 1.5)
+topLeftLevelXPLbl.Visible = false
 
 -- C. POPUP TOAST BANNER (Beveled Bottom-Center Notification)
 local toastLabel = Instance.new("TextLabel")
@@ -2392,163 +1329,152 @@ end
 NotificationEvent.OnClientEvent:Connect(showToast)
 
 -- ============================================================================
--- 7. SCREENSHOT-MATCHED MODAL WINDOW: FLOATING TOP TABS + SKY-BLUE & WHITE FRAME + 3D SPOTLIGHT
+-- 7. REFERENCE-STYLE MODAL WINDOW: DARK SLATE CHASSIS + OVERHANGING BLUE HEADER + GLOSSY TABS
 -- ============================================================================
 local modalFrame = Instance.new("Frame")
 modalFrame.Name = "SimulatorModalWindow"
 modalFrame.Size = UDim2.new(0, 860, 0, 470)
 modalFrame.AnchorPoint = Vector2.new(0.5, 0.5)
-modalFrame.Position = UDim2.new(0.5, 105, 0.5, 24)
-modalFrame.BackgroundColor3 = Color3.fromRGB(238, 246, 255) -- Crisp Ice-White Outer Rim
+modalFrame.Position = UDim2.new(0.5, 105, 0.5, 26)
 modalFrame.Visible = false
 modalFrame.Parent = inGameHUD
-addCorner(modalFrame, 18)
-addBorderStroke(modalFrame, Color3.fromRGB(10, 14, 26), 3.5)
+UITheme.StyleSlatePanel(modalFrame, 18)
 
--- Inner Royal Sky-Blue Frame (Matches the vibrant blue SHOP body in the screenshot!)
 local modalInnerSky = Instance.new("Frame")
-modalInnerSky.Name = "ModalSkyBlueBody"
-modalInnerSky.Size = UDim2.new(1, -14, 1, -14)
-modalInnerSky.Position = UDim2.new(0, 7, 0, 7)
-modalInnerSky.BackgroundColor3 = Color3.fromRGB(48, 132, 242)
+modalInnerSky.Name = "ModalSlateInner"
+modalInnerSky.Size = UDim2.new(1, -16, 1, -16)
+modalInnerSky.Position = UDim2.new(0, 8, 0, 8)
+modalInnerSky.BackgroundTransparency = 1
 modalInnerSky.BorderSizePixel = 0
 modalInnerSky.Parent = modalFrame
-addCorner(modalInnerSky, 14)
-addBorderStroke(modalInnerSky, Color3.fromRGB(22, 68, 152), 2.0)
-addGradient(modalInnerSky, Color3.fromRGB(64, 152, 255), Color3.fromRGB(30, 104, 218), 90)
 
--- Big Outlined Window Title on Top-Left ("DRONE SHOP", "UPGRADES", etc.)
-local modalTitleLabel = Instance.new("TextLabel")
-modalTitleLabel.Size = UDim2.new(0, 380, 0, 36)
-modalTitleLabel.Position = UDim2.new(0, 18, 0, 8)
-modalTitleLabel.BackgroundTransparency = 1
-modalTitleLabel.Text = "DRONE SHOP"
-modalTitleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-modalTitleLabel.Font = Enum.Font.GothamBlack
-modalTitleLabel.TextSize = 24
-modalTitleLabel.TextXAlignment = Enum.TextXAlignment.Left
-modalTitleLabel.Parent = modalInnerSky
-addTextStroke(modalTitleLabel, 2.4)
+-- Overhanging Blue Steel Header Bar (Exact match to MAIN MENU / PAUSED / SETTINGS headers!)
+local modalBlueHeader, modalTitleLabel = UITheme.BuildBlueHeaderBar(modalFrame, "DRONE SHOP", 48, nil)
 
--- Top-Right Mini Currency Pill inside the Modal Header
-local modalHeaderOrePill = Instance.new("Frame")
-modalHeaderOrePill.Size = UDim2.new(0, 132, 0, 32)
-modalHeaderOrePill.Position = UDim2.new(1, -178, 0, 10)
-modalHeaderOrePill.BackgroundColor3 = Color3.fromRGB(20, 28, 48)
-modalHeaderOrePill.Parent = modalInnerSky
-addCorner(modalHeaderOrePill, 8)
-addBorderStroke(modalHeaderOrePill, Color3.fromRGB(8, 12, 22), 2.5)
+-- Top-Right Mini Currency Pill inside the Blue Steel Header
+local modalHeaderOreLbl: TextLabel
+do
+	local modalHeaderOrePill = Instance.new("Frame")
+	modalHeaderOrePill.Size = UDim2.new(0, 140, 0, 32)
+	modalHeaderOrePill.Position = UDim2.new(1, -196, 0.5, -16)
+	modalHeaderOrePill.BackgroundColor3 = UITheme.InsetBg
+	modalHeaderOrePill.ZIndex = modalBlueHeader.ZIndex + 2
+	modalHeaderOrePill.Parent = modalBlueHeader
+	addCorner(modalHeaderOrePill, 9)
+	addBorderStroke(modalHeaderOrePill, UITheme.Outline, 2.4)
 
-local modalHeaderOreLbl = Instance.new("TextLabel")
-modalHeaderOreLbl.Size = UDim2.new(1, -12, 1, 0)
-modalHeaderOreLbl.Position = UDim2.new(0, 6, 0, 0)
-modalHeaderOreLbl.BackgroundTransparency = 1
-modalHeaderOreLbl.Text = "⛏ 0"
-modalHeaderOreLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-modalHeaderOreLbl.Font = Enum.Font.GothamBlack
-modalHeaderOreLbl.TextSize = 15
-modalHeaderOreLbl.Parent = modalHeaderOrePill
-addTextStroke(modalHeaderOreLbl, 1.8)
+	modalHeaderOreLbl = Instance.new("TextLabel")
+	modalHeaderOreLbl.Size = UDim2.new(1, -12, 1, 0)
+	modalHeaderOreLbl.Position = UDim2.new(0, 6, 0, 0)
+	modalHeaderOreLbl.BackgroundTransparency = 1
+	modalHeaderOreLbl.Text = "⛏ 0"
+	modalHeaderOreLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+	modalHeaderOreLbl.Font = Enum.Font.GothamBlack
+	modalHeaderOreLbl.TextSize = 15
+	modalHeaderOreLbl.ZIndex = modalBlueHeader.ZIndex + 3
+	modalHeaderOreLbl.Parent = modalHeaderOrePill
+	addTextStroke(modalHeaderOreLbl, 1.8, UITheme.Outline)
+end
 
--- Overlapping Red Square [X] Close Button on Top-Right Corner (Exact match to screenshot!)
+-- Inset Dark-Blue [X] Close Button inside the Blue Header Bar (matches PAUSED/SETTINGS [X]!)
 local closeBtn = Instance.new("TextButton")
-closeBtn.Name = "RedCloseSquareBtn"
-closeBtn.Size = UDim2.new(0, 46, 0, 46)
-closeBtn.Position = UDim2.new(1, -24, 0, -18)
-closeBtn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-closeBtn.Text = "X"
-closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+closeBtn.Name = "HeaderCloseBtn"
+closeBtn.Size = UDim2.new(0, 34, 0, 34)
+closeBtn.Position = UDim2.new(1, -44, 0.5, -17)
+closeBtn.BackgroundColor3 = Color3.fromRGB(36, 78, 126)
+closeBtn.Text = "✕"
+closeBtn.TextColor3 = Color3.fromRGB(190, 224, 252)
 closeBtn.Font = Enum.Font.GothamBlack
-closeBtn.TextSize = 25
-closeBtn.ZIndex = 10
-closeBtn.Parent = modalFrame
-addCorner(closeBtn, 10)
-addBorderStroke(closeBtn, Color3.fromRGB(12, 14, 22), 3.0)
-addGradient(closeBtn, Color3.fromRGB(255, 72, 68), Color3.fromRGB(204, 28, 28), 90)
-addTextStroke(closeBtn, 2.4)
+closeBtn.TextSize = 19
+closeBtn.ZIndex = modalBlueHeader.ZIndex + 3
+closeBtn.Parent = modalBlueHeader
+addCorner(closeBtn, 8)
+addBorderStroke(closeBtn, UITheme.Outline, 2.4)
 attachBounceAndSFX(closeBtn)
 
--- Floating Top Category Tabs Sitting Above the Modal Frame (Active = Bright Lime Green, Inactive = Dark Navy)
+-- Floating Top Category Tabs Sitting Above the Blue Header Bar
 local topCategoryBar = Instance.new("Frame")
 topCategoryBar.Name = "FloatingTopCategoryBar"
 topCategoryBar.Size = UDim2.new(1, -20, 0, 40)
-topCategoryBar.Position = UDim2.new(0, 4, 0, -48)
+topCategoryBar.Position = UDim2.new(0, 6, 0, -48)
 topCategoryBar.BackgroundTransparency = 1
 topCategoryBar.Parent = modalFrame
 
-local topCatLayout = Instance.new("UIListLayout")
-topCatLayout.FillDirection = Enum.FillDirection.Horizontal
-topCatLayout.Padding = UDim.new(0, 8)
-topCatLayout.SortOrder = Enum.SortOrder.LayoutOrder
-topCatLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-topCatLayout.Parent = topCategoryBar
-
-local topCategoryBtns: { [string]: { Btn: TextButton, Grad: UIGradient } } = {}
-local topCategoryDefs = {
-	{ Order = 1, Key = "Drones", Label = "🛸 DRONES", Title = "DRONE SHOP" },
-	{ Order = 2, Key = "DronePath", Label = "🧬 CLASS PATH", Title = "DIEP.IO DRONE PATH" },
-	{ Order = 3, Key = "PlanetValue", Label = "⬆️ UPGRADES", Title = "PLANET UPGRADES" },
-	{ Order = 4, Key = "WarpAscend", Label = "🛰️ STATIONS", Title = "STATIONS & WARP" },
-	{ Order = 5, Key = "Evolution", Label = "🌟 SPECIES", Title = "SPECIES EVOLUTION" },
-	{ Order = 6, Key = "BoostsRewards", Label = "🎁 REWARDS", Title = "REWARDS & BOOSTS" },
-}
-
+local topCategoryBtns: { [string]: { Btn: TextButton, Grad: UIGradient, TextStroke: UIStroke } } = {}
 local tabPages: { [string]: GuiObject } = {}
 local activeTab: string? = nil
-local selectedMachineFilter: string? = nil
 
 local function updateTopCategoryTabVisuals()
 	for k, ui in pairs(topCategoryBtns) do
 		local isAct = (k == activeTab)
 		if isAct then
-			ui.Grad.Color = ColorSequence.new({
-				ColorSequenceKeypoint.new(0, Color3.fromRGB(108, 245, 58)),
-				ColorSequenceKeypoint.new(1, Color3.fromRGB(52, 192, 22)),
-			})
+			ui.Btn.BackgroundColor3 = UITheme.Palettes.Gold.Top
+			ui.Grad.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(214, 206, 186))
+			ui.Btn.TextColor3 = Color3.fromRGB(26, 32, 44)
+			ui.Btn.TextStrokeTransparency = 1
+			ui.TextStroke.Enabled = false
 		else
-			ui.Grad.Color = ColorSequence.new({
-				ColorSequenceKeypoint.new(0, Color3.fromRGB(28, 38, 64)),
-				ColorSequenceKeypoint.new(1, Color3.fromRGB(16, 22, 38)),
-			})
+			ui.Btn.BackgroundColor3 = Color3.fromRGB(64, 82, 102)
+			ui.Grad.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(204, 214, 226))
+			ui.Btn.TextColor3 = Color3.fromRGB(244, 248, 255)
+			ui.Btn.TextStrokeTransparency = 1
+			ui.TextStroke.Enabled = true
 		end
 	end
 end
 
-for _, cDef in ipairs(topCategoryDefs) do
-	local tBtn = Instance.new("TextButton")
-	tBtn.LayoutOrder = cDef.Order
-	tBtn.Size = UDim2.new(0, 128, 0, 38)
-	tBtn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	tBtn.Text = cDef.Label
-	tBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	tBtn.Font = Enum.Font.GothamBlack
-	tBtn.TextSize = 13
-	tBtn.Parent = topCategoryBar
-	addCorner(tBtn, 10)
-	addBorderStroke(tBtn, Color3.fromRGB(8, 12, 22), 2.8)
-	addTextStroke(tBtn, 1.8)
+do
+	local topCatLayout = Instance.new("UIListLayout")
+	topCatLayout.FillDirection = Enum.FillDirection.Horizontal
+	topCatLayout.Padding = UDim.new(0, 6)
+	topCatLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	topCatLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	topCatLayout.Parent = topCategoryBar
 
-	local grad = Instance.new("UIGradient")
-	grad.Rotation = 90
-	grad.Parent = tBtn
+	local topCategoryDefs = {
+		{ Order = 1, Key = "Drones", Label = "DRONES", Title = "DRONE SHOP" },
+		{ Order = 2, Key = "DronePath", Label = "CLASS PATH", Title = "DIEP.IO DRONE PATH" },
+		{ Order = 3, Key = "PlanetValue", Label = "ATTRIBUTES", Title = "8-STAT ATTRIBUTES" },
+		{ Order = 4, Key = "PlanetSkins", Label = "SKINS", Title = "PLANET SKINS" },
+		{ Order = 5, Key = "SpinWheel", Label = "SPIN", Title = "LUCKY SPIN WHEEL" },
+		{ Order = 6, Key = "BoostsRewards", Label = "CODES", Title = "CODES & REWARDS" },
+		{ Order = 7, Key = "WarpAscend", Label = "STATIONS", Title = "STATIONS & WARP" },
+		{ Order = 8, Key = "Settings", Label = "SETTINGS", Title = "SETTINGS & CREDITS" },
+	}
 
-	topCategoryBtns[cDef.Key] = { Btn = tBtn, Grad = grad }
-	tBtn.MouseButton1Click:Connect(function()
-		if cDef.Key == "Machines" then
-			openMachineModal(nil)
-		else
+	for _, cDef in ipairs(topCategoryDefs) do
+		local tBtn = Instance.new("TextButton")
+		tBtn.LayoutOrder = cDef.Order
+		tBtn.Size = UDim2.new(0, 96, 0, 36)
+		tBtn.BackgroundColor3 = Color3.fromRGB(64, 82, 102)
+		tBtn.Text = cDef.Label
+		tBtn.TextColor3 = Color3.fromRGB(244, 248, 255)
+		tBtn.Font = Enum.Font.GothamBlack
+		tBtn.TextSize = 11
+		tBtn.Parent = topCategoryBar
+		addCorner(tBtn, 10)
+		addBorderStroke(tBtn, UITheme.Outline, 3.0)
+		local txtStroke = addTextStroke(tBtn, 1.5, UITheme.Outline)
+
+		local grad = Instance.new("UIGradient")
+		grad.Rotation = 90
+		grad.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(204, 214, 226))
+		grad.Parent = tBtn
+
+		topCategoryBtns[cDef.Key] = { Btn = tBtn, Grad = grad, TextStroke = txtStroke }
+		tBtn.MouseButton1Click:Connect(function()
 			toggleTab(cDef.Key, cDef.Title)
-		end
-	end)
+		end)
+	end
 end
 
 local function createTabPage(name: string): ScrollingFrame
 	local page = Instance.new("ScrollingFrame")
 	page.Name = name .. "Page"
-	page.Size = UDim2.new(1, -24, 1, -58)
-	page.Position = UDim2.new(0, 12, 0, 48)
-	page.BackgroundColor3 = Color3.fromRGB(28, 86, 188)
-	page.BackgroundTransparency = 0.35
+	page.Size = UDim2.new(1, -16, 1, -50)
+	page.Position = UDim2.new(0, 8, 0, 42)
+	page.BackgroundColor3 = UITheme.InsetBg
+	page.BackgroundTransparency = 0.25
 	page.BorderSizePixel = 0
 	page.ScrollBarThickness = 6
 	page.Visible = false
@@ -2560,8 +1486,6 @@ local function createTabPage(name: string): ScrollingFrame
 	return page
 end
 
-local machinesPage = createTabPage("Machines")
-local evolutionPage = createTabPage("Evolution")
 local planetValuePage = createTabPage("PlanetValue")
 local warpAscendPage = createTabPage("WarpAscend")
 local boostsRewardsPage = createTabPage("BoostsRewards")
@@ -2570,50 +1494,16 @@ local dronePathPage = createTabPage("DronePath")
 -- Drones Page uses a Full Master-Detail Split Frame (Left 62% Rarity Card Grid + Right 38% Circular 3D Spotlight Inspector!)
 local dronesPage = Instance.new("Frame")
 dronesPage.Name = "DronesMasterDetailPage"
-dronesPage.Size = UDim2.new(1, -24, 1, -58)
-dronesPage.Position = UDim2.new(0, 12, 0, 48)
+dronesPage.Size = UDim2.new(1, -16, 1, -50)
+dronesPage.Position = UDim2.new(0, 8, 0, 42)
 dronesPage.BackgroundTransparency = 1
 dronesPage.Visible = false
 dronesPage.Parent = modalInnerSky
 tabPages["Drones"] = dronesPage
 
-local machineCardsUI: {
-	[string]: {
-		Card: Frame,
-		TierLabel: TextLabel,
-		EffectLabel: TextLabel,
-		CostLabel: TextLabel,
-		BuyOneBtn: TextButton,
-		BuyMaxBtn: TextButton,
-	},
-} = {}
-
-openMachineModal = function(machineId: string?)
-	playSFX(sfxClick, 0.28)
-	selectedMachineFilter = machineId
-	activeTab = "Machines"
-	if machineId and PlanetConfig.HubMachines[machineId] then
-		local mDef = PlanetConfig.HubMachines[machineId]
-		modalTitleLabel.Text = string.upper(mDef.Name)
-	else
-		modalTitleLabel.Text = "HUB MACHINES"
-	end
-	for k, page in pairs(tabPages) do
-		page.Visible = (k == "Machines")
-	end
-	for mId, ui in pairs(machineCardsUI) do
-		ui.Card.Visible = (machineId == nil) or (mId == machineId)
-	end
-	updateTopCategoryTabVisuals()
-	modalFrame.Visible = true
-	if updateDiepEvoBanner then
-		updateDiepEvoBanner()
-	end
-end
-
 toggleTab = function(tabKey: string, titleText: string)
 	playSFX(sfxClick, 0.28)
-	if modalFrame.Visible and activeTab == tabKey and selectedMachineFilter == nil then
+	if modalFrame.Visible and activeTab == tabKey then
 		modalFrame.Visible = false
 		activeTab = nil
 		if updateDiepEvoBanner then
@@ -2621,16 +1511,10 @@ toggleTab = function(tabKey: string, titleText: string)
 		end
 		return
 	end
-	selectedMachineFilter = nil
 	activeTab = tabKey
 	modalTitleLabel.Text = titleText
 	for k, page in pairs(tabPages) do
 		page.Visible = (k == tabKey)
-	end
-	if tabKey == "Machines" then
-		for _, ui in pairs(machineCardsUI) do
-			ui.Card.Visible = true
-		end
 	end
 	updateTopCategoryTabVisuals()
 	modalFrame.Visible = true
@@ -2648,145 +1532,408 @@ closeBtn.MouseButton1Click:Connect(function()
 	end
 end)
 
--- BUILD DEDICATED HUB MACHINE CARDS (DysonReactor, TitanRefinery, GaiaBioVat, AstralObservatory)
+-- BUILD PLANET SKINS PAGE (`PlanetSkins`), LUCKY SPIN WHEEL (`SpinWheel`) & SETTINGS (`Settings`) IN ISOLATED SCOPES
 do
-	local mList = Instance.new("UIListLayout")
-	mList.Padding = UDim.new(0, 14)
-	mList.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	mList.Parent = machinesPage
+	-- A) PLANET SKINS PICKER PAGE (9 Imported Planet Models!)
+	local planetSkinsPage = createTabPage("PlanetSkins")
+	local skinsGrid = Instance.new("UIGridLayout")
+	skinsGrid.CellSize = UDim2.new(0, 258, 0, 192)
+	skinsGrid.CellPadding = UDim2.new(0, 12, 0, 12)
+	skinsGrid.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	skinsGrid.SortOrder = Enum.SortOrder.LayoutOrder
+	skinsGrid.Parent = planetSkinsPage
 
-	local showAllBtn = Instance.new("TextButton")
-	showAllBtn.Size = UDim2.new(1, -16, 0, 34)
-	showAllBtn.BackgroundColor3 = Color3.fromRGB(36, 52, 92)
-	showAllBtn.Text = "📋 SHOW ALL 4 UPGRADEABLE HUB MACHINES"
-	showAllBtn.TextColor3 = Color3.fromRGB(220, 235, 255)
-	showAllBtn.Font = Enum.Font.GothamBlack
-	showAllBtn.TextSize = 13
-	showAllBtn.Parent = machinesPage
-	addCorner(showAllBtn, 10)
-	addBorderStroke(showAllBtn, Color3.fromRGB(95, 165, 240), 1.5)
-	showAllBtn.MouseButton1Click:Connect(function()
-		openMachineModal(nil)
-	end)
+	local skinsPad = Instance.new("UIPadding")
+	skinsPad.PaddingTop = UDim.new(0, 10)
+	skinsPad.PaddingBottom = UDim.new(0, 12)
+	skinsPad.Parent = planetSkinsPage
 
-	local machineOrder = { "DysonReactor", "TitanRefinery", "GaiaBioVat", "AstralObservatory" }
-	for _, mId in ipairs(machineOrder) do
-		local mDef = PlanetConfig.HubMachines[mId]
-		if mDef then
-		local card = Instance.new("Frame")
-		card.Size = UDim2.new(1, -16, 0, 178)
-		card.BackgroundColor3 = Color3.fromRGB(26, 36, 68)
-		card.Parent = machinesPage
-		addCorner(card, 16)
-		addBorderStroke(card, mDef.ThemeColor, 2.5)
+	diepHUD.SkinEquipBtns = {}
+	for idx, skinId in ipairs(PlanetConfig.PlanetTypeOrder) do
+		local skinDef = PlanetConfig.PlanetTypes[skinId]
+		if skinDef then
+			local card = Instance.new("Frame")
+			card.LayoutOrder = idx
+			card.BackgroundColor3 = Color3.fromRGB(22, 32, 60)
+			card.Parent = planetSkinsPage
+			addCorner(card, 14)
+			addBorderStroke(card, skinDef.ThemeColor or Color3.fromRGB(90, 175, 255), 2.2)
 
-		local title = Instance.new("TextLabel")
-		title.Size = UDim2.new(1, -170, 0, 28)
-		title.Position = UDim2.new(0, 16, 0, 10)
-		title.BackgroundTransparency = 1
-		title.Text = mDef.Name
-		title.TextColor3 = mDef.ThemeColor
-		title.Font = Enum.Font.GothamBlack
-		title.TextSize = 18
-		title.TextXAlignment = Enum.TextXAlignment.Left
-		title.Parent = card
-		addTextStroke(title, 1.8)
+			local vp = Instance.new("ViewportFrame")
+			vp.Size = UDim2.new(1, -16, 0, 88)
+			vp.Position = UDim2.new(0, 8, 0, 8)
+			vp.BackgroundColor3 = Color3.fromRGB(10, 16, 34)
+			vp.BorderSizePixel = 0
+			vp.Ambient = Color3.fromRGB(185, 200, 225)
+			vp.LightColor = Color3.fromRGB(255, 250, 240)
+			vp.LightDirection = Vector3.new(-0.5, -0.7, -0.5)
+			vp.Parent = card
+			addCorner(vp, 10)
 
-		local tierLbl = Instance.new("TextLabel")
-		tierLbl.Size = UDim2.new(0, 145, 0, 26)
-		tierLbl.Position = UDim2.new(1, -160, 0, 11)
-		tierLbl.BackgroundTransparency = 1
-		tierLbl.Text = "Tier 0 / 50"
-		tierLbl.TextColor3 = Color3.fromRGB(255, 235, 105)
-		tierLbl.Font = Enum.Font.GothamBlack
-		tierLbl.TextSize = 16
-		tierLbl.TextXAlignment = Enum.TextXAlignment.Right
-		tierLbl.Parent = card
-		addTextStroke(tierLbl, 1.6)
+			local cam = Instance.new("Camera")
+			cam.CFrame = CFrame.lookAt(Vector3.new(0, 1.5, 9.2), Vector3.zero)
+			cam.Parent = vp
+			vp.CurrentCamera = cam
 
-		local sub = Instance.new("TextLabel")
-		sub.Size = UDim2.new(1, -32, 0, 36)
-		sub.Position = UDim2.new(0, 16, 0, 40)
-		sub.BackgroundTransparency = 1
-		sub.Text = mDef.Subtitle
-		sub.TextColor3 = Color3.fromRGB(215, 226, 245)
-		sub.Font = Enum.Font.GothamBold
-		sub.TextSize = 12
-		sub.TextWrapped = true
-		sub.TextXAlignment = Enum.TextXAlignment.Left
-		sub.Parent = card
+			local okBuild, previewModel = pcall(function()
+				return PlanetGenerator.BuildPlanetModel(skinDef.Name, {
+					PlanetType = skinId,
+					CoreShape = "RoundSphere",
+					SurfaceFeature = "Forests",
+					OrbitFeature = "None",
+					Colors = skinDef.DefaultColors,
+				}, nil, nil, 0.42, false)
+			end)
+			if okBuild and previewModel then
+				previewModel:PivotTo(CFrame.Angles(0, math.rad(25), math.rad(8)))
+				previewModel.Parent = vp
+			end
 
-		local effectLbl = Instance.new("TextLabel")
-		effectLbl.Size = UDim2.new(1, -32, 0, 22)
-		effectLbl.Position = UDim2.new(0, 16, 0, 78)
-		effectLbl.BackgroundTransparency = 1
-		effectLbl.Text = "Current Multiplier: 1.00x  ➔  Next Tier: 1.45x"
-		effectLbl.TextColor3 = Color3.fromRGB(105, 245, 165)
-		effectLbl.Font = Enum.Font.GothamBlack
-		effectLbl.TextSize = 14
-		effectLbl.TextXAlignment = Enum.TextXAlignment.Left
-		effectLbl.Parent = card
-		addTextStroke(effectLbl, 1.4)
+			local nameLbl = Instance.new("TextLabel")
+			nameLbl.Size = UDim2.new(1, -16, 0, 22)
+			nameLbl.Position = UDim2.new(0, 8, 0, 100)
+			nameLbl.BackgroundTransparency = 1
+			nameLbl.Text = string.upper(skinDef.Name)
+			nameLbl.TextColor3 = skinDef.ThemeColor or Color3.fromRGB(255, 255, 255)
+			nameLbl.Font = Enum.Font.GothamBlack
+			nameLbl.TextSize = 14
+			nameLbl.Parent = card
+			addTextStroke(nameLbl, 1.5, UITheme.Outline)
 
-		local costLbl = Instance.new("TextLabel")
-		costLbl.Size = UDim2.new(1, -32, 0, 20)
-		costLbl.Position = UDim2.new(0, 16, 0, 102)
-		costLbl.BackgroundTransparency = 1
-		costLbl.Text = "Cost: ..."
-		costLbl.TextColor3 = Color3.fromRGB(255, 225, 105)
-		costLbl.Font = Enum.Font.GothamBlack
-		costLbl.TextSize = 13
-		costLbl.TextXAlignment = Enum.TextXAlignment.Left
-		costLbl.Parent = card
-		addTextStroke(costLbl, 1.4)
+			local tagLbl = Instance.new("TextLabel")
+			tagLbl.Size = UDim2.new(1, -16, 0, 22)
+			tagLbl.Position = UDim2.new(0, 8, 0, 121)
+			tagLbl.BackgroundTransparency = 1
+			tagLbl.Text = skinDef.Tagline or ""
+			tagLbl.TextColor3 = Color3.fromRGB(205, 220, 242)
+			tagLbl.Font = Enum.Font.GothamBold
+			tagLbl.TextSize = 10
+			tagLbl.TextWrapped = true
+			tagLbl.Parent = card
 
-		local buyOneBtn = Instance.new("TextButton")
-		buyOneBtn.Size = UDim2.new(0.64, -20, 0, 40)
-		buyOneBtn.Position = UDim2.new(0, 16, 1, -48)
-		buyOneBtn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-		buyOneBtn.Text = mDef.ActionButtonText
-		buyOneBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-		buyOneBtn.Font = Enum.Font.GothamBlack
-		buyOneBtn.TextSize = 13
-		buyOneBtn.Parent = card
-		addCorner(buyOneBtn, 10)
-		addBorderStroke(buyOneBtn, Color3.fromRGB(255, 255, 255), 1.8)
-		addGradient(buyOneBtn, Color3.fromRGB(65, 225, 115), Color3.fromRGB(22, 165, 65), 90)
-		addTextStroke(buyOneBtn, 1.8)
+			local eqBtn = Instance.new("TextButton")
+			eqBtn.Size = UDim2.new(1, -20, 0, 34)
+			eqBtn.Position = UDim2.new(0, 10, 1, -42)
+			eqBtn.Text = "EQUIP SKIN"
+			eqBtn.Font = Enum.Font.GothamBlack
+			eqBtn.TextSize = 12
+			eqBtn.Parent = card
+			UITheme.StyleBevelButton(eqBtn, "Teal", 9)
 
-		local buyMaxBtn = Instance.new("TextButton")
-		buyMaxBtn.Size = UDim2.new(0.36, -16, 0, 40)
-		buyMaxBtn.Position = UDim2.new(0.64, 4, 1, -48)
-		buyMaxBtn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-		buyMaxBtn.Text = "⚡ MAX OVERCLOCK"
-		buyMaxBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-		buyMaxBtn.Font = Enum.Font.GothamBlack
-		buyMaxBtn.TextSize = 13
-		buyMaxBtn.Parent = card
-		addCorner(buyMaxBtn, 10)
-		addBorderStroke(buyMaxBtn, Color3.fromRGB(255, 255, 255), 1.8)
-		addGradient(buyMaxBtn, Color3.fromRGB(245, 185, 45), Color3.fromRGB(205, 105, 15), 90)
-		addTextStroke(buyMaxBtn, 1.8)
-
-		buyOneBtn.MouseButton1Click:Connect(function()
-			playSFX(sfxUpgrade, 0.38)
-			UpgradeMachineEvent:FireServer(mId, false)
-		end)
-		buyMaxBtn.MouseButton1Click:Connect(function()
-			playSFX(sfxUpgrade, 0.38)
-			UpgradeMachineEvent:FireServer(mId, true)
-		end)
-
-		machineCardsUI[mId] = {
-			Card = card,
-			TierLabel = tierLbl,
-			EffectLabel = effectLbl,
-			CostLabel = costLbl,
-			BuyOneBtn = buyOneBtn,
-			BuyMaxBtn = buyMaxBtn,
-		}
+			eqBtn.MouseButton1Click:Connect(function()
+				playSFX(sfxBuy, 0.35)
+				diepHUD.SelectPlanetSkin:FireServer(skinId)
+			end)
+			diepHUD.SkinEquipBtns[skinId] = eqBtn
 		end
 	end
+
+	-- B) LUCKY SPIN WHEEL PAGE (`SpinWheel`)
+	local spinWheelPage = createTabPage("SpinWheel")
+	local spinLayout = Instance.new("UIListLayout")
+	spinLayout.Padding = UDim.new(0, 12)
+	spinLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	spinLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	spinLayout.Parent = spinWheelPage
+
+	local spinPad = Instance.new("UIPadding")
+	spinPad.PaddingTop = UDim.new(0, 10)
+	spinPad.PaddingBottom = UDim.new(0, 12)
+	spinPad.Parent = spinWheelPage
+
+	local spinBanner = Instance.new("Frame")
+	spinBanner.LayoutOrder = 1
+	spinBanner.Size = UDim2.new(1, -20, 0, 48)
+	spinBanner.BackgroundColor3 = Color3.fromRGB(20, 32, 62)
+	spinBanner.Parent = spinWheelPage
+	addCorner(spinBanner, 12)
+	addBorderStroke(spinBanner, Color3.fromRGB(255, 210, 75), 2.2)
+
+	local spinStatusLbl = Instance.new("TextLabel")
+	spinStatusLbl.Size = UDim2.fromScale(1, 1)
+	spinStatusLbl.BackgroundTransparency = 1
+	spinStatusLbl.Text = "🎡 FREE SPINS READY: 1  |  NEXT FREE SPIN: READY!"
+	spinStatusLbl.TextColor3 = Color3.fromRGB(255, 232, 105)
+	spinStatusLbl.Font = Enum.Font.GothamBlack
+	spinStatusLbl.TextSize = 15
+	spinStatusLbl.Parent = spinBanner
+	addTextStroke(spinStatusLbl, 1.6, UITheme.Outline)
+	diepHUD.SpinStatusLbl = spinStatusLbl
+
+	local wheelGridHost = Instance.new("Frame")
+	wheelGridHost.LayoutOrder = 2
+	wheelGridHost.Size = UDim2.new(1, -20, 0, 232)
+	wheelGridHost.BackgroundTransparency = 1
+	wheelGridHost.Parent = spinWheelPage
+
+	local wheelGrid = Instance.new("UIGridLayout")
+	wheelGrid.CellSize = UDim2.new(0, 194, 0, 108)
+	wheelGrid.CellPadding = UDim2.new(0, 10, 0, 10)
+	wheelGrid.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	wheelGrid.SortOrder = Enum.SortOrder.LayoutOrder
+	wheelGrid.Parent = wheelGridHost
+
+	local prizes = PlanetConfig.SpinWheelPrizes or {}
+	local totalW = 0
+	for _, pr in ipairs(prizes) do
+		totalW += (pr.Weight or 10)
+	end
+	diepHUD.SpinPrizeCards = {}
+	for i, pr in ipairs(prizes) do
+		local tile = Instance.new("Frame")
+		tile.LayoutOrder = i
+		tile.BackgroundColor3 = Color3.fromRGB(22, 34, 68)
+		tile.Parent = wheelGridHost
+		addCorner(tile, 12)
+		local pStroke = addBorderStroke(tile, pr.Color or Color3.fromRGB(95, 195, 255), 2.4)
+
+		local pct = (pr.Weight or 10) / math.max(1, totalW) * 100
+		local pctLbl = Instance.new("TextLabel")
+		pctLbl.Size = UDim2.new(1, -12, 0, 20)
+		pctLbl.Position = UDim2.new(0, 6, 0, 6)
+		pctLbl.BackgroundTransparency = 1
+		pctLbl.Text = string.format("SLICE #%d  •  %.0f%% ODDS", i, pct)
+		pctLbl.TextColor3 = Color3.fromRGB(180, 205, 235)
+		pctLbl.Font = Enum.Font.GothamBold
+		pctLbl.TextSize = 10
+		pctLbl.Parent = tile
+
+		local shortLbl = Instance.new("TextLabel")
+		shortLbl.Size = UDim2.new(1, -12, 0, 32)
+		shortLbl.Position = UDim2.new(0, 6, 0, 28)
+		shortLbl.BackgroundTransparency = 1
+		shortLbl.Text = pr.ShortLabel or pr.Label
+		shortLbl.TextColor3 = pr.Color or Color3.fromRGB(255, 255, 255)
+		shortLbl.Font = Enum.Font.GothamBlack
+		shortLbl.TextSize = 17
+		shortLbl.Parent = tile
+		addTextStroke(shortLbl, 1.6, UITheme.Outline)
+
+		local descLbl = Instance.new("TextLabel")
+		descLbl.Size = UDim2.new(1, -12, 0, 34)
+		descLbl.Position = UDim2.new(0, 6, 0, 64)
+		descLbl.BackgroundTransparency = 1
+		descLbl.Text = pr.Label or ""
+		descLbl.TextColor3 = Color3.fromRGB(235, 245, 255)
+		descLbl.Font = Enum.Font.GothamBold
+		descLbl.TextSize = 11
+		descLbl.TextWrapped = true
+		descLbl.Parent = tile
+
+		diepHUD.SpinPrizeCards[i] = { Frame = tile, Stroke = pStroke, BaseColor = pr.Color or Color3.fromRGB(95, 195, 255) }
+	end
+
+	local spinBtnRow = Instance.new("Frame")
+	spinBtnRow.LayoutOrder = 3
+	spinBtnRow.Size = UDim2.new(1, -20, 0, 54)
+	spinBtnRow.BackgroundTransparency = 1
+	spinBtnRow.Parent = spinWheelPage
+
+	local spinFreeBtn = Instance.new("TextButton")
+	spinFreeBtn.Size = UDim2.new(0.49, -6, 1, 0)
+	spinFreeBtn.Position = UDim2.new(0, 0, 0, 0)
+	spinFreeBtn.Text = "🎡 FREE SPIN (1 READY)"
+	spinFreeBtn.Font = Enum.Font.GothamBlack
+	spinFreeBtn.TextSize = 16
+	spinFreeBtn.Parent = spinBtnRow
+	UITheme.StyleBevelButton(spinFreeBtn, "Gold", 12)
+	diepHUD.SpinFreeBtn = spinFreeBtn
+
+	local spinGemsBtn = Instance.new("TextButton")
+	spinGemsBtn.Size = UDim2.new(0.49, -6, 1, 0)
+	spinGemsBtn.Position = UDim2.new(0.51, 6, 0, 0)
+	spinGemsBtn.Text = string.format("💎 GEM SPIN (%d GEMS)", PlanetConfig.SpinCostGems or 75)
+	spinGemsBtn.Font = Enum.Font.GothamBlack
+	spinGemsBtn.TextSize = 16
+	spinGemsBtn.Parent = spinBtnRow
+	UITheme.StyleBevelButton(spinGemsBtn, "Teal", 12)
+	diepHUD.SpinGemsBtn = spinGemsBtn
+
+	local isSpinningRoulette = false
+	spinFreeBtn.MouseButton1Click:Connect(function()
+		if isSpinningRoulette then
+			return
+		end
+		playSFX(sfxClick, 0.35)
+		diepHUD.SpinWheel:FireServer("Free")
+	end)
+	spinGemsBtn.MouseButton1Click:Connect(function()
+		if isSpinningRoulette then
+			return
+		end
+		playSFX(sfxClick, 0.35)
+		diepHUD.SpinWheel:FireServer("ForceGems")
+	end)
+
+	diepHUD.SpinResult.OnClientEvent:Connect(function(chosenIdx: number, chosenPrize: any)
+		task.spawn(function()
+			isSpinningRoulette = true
+			local count = math.max(1, #diepHUD.SpinPrizeCards)
+			for step = 1, (count * 2 + chosenIdx) do
+				local hi = ((step - 1) % count) + 1
+				for idx, cardInfo in ipairs(diepHUD.SpinPrizeCards) do
+					if idx == hi then
+						cardInfo.Stroke.Color = Color3.fromRGB(255, 255, 255)
+						cardInfo.Stroke.Thickness = 4.2
+						cardInfo.Frame.BackgroundColor3 = Color3.fromRGB(48, 72, 130)
+					else
+						cardInfo.Stroke.Color = cardInfo.BaseColor
+						cardInfo.Stroke.Thickness = 2.2
+						cardInfo.Frame.BackgroundColor3 = Color3.fromRGB(22, 34, 68)
+					end
+				end
+				playSFX(sfxHover, 0.16, 1.0 + step * 0.02)
+				task.wait(0.055 + (step * 0.004))
+			end
+			playSFX(sfxEvolve, 0.45)
+			if chosenPrize and chosenPrize.Label then
+				showToast("🎡 SPIN WON: " .. tostring(chosenPrize.Label) .. "!", chosenPrize.Color or Color3.fromRGB(255, 232, 95))
+			end
+			isSpinningRoulette = false
+		end)
+	end)
+
+	-- C) SETTINGS & CREDITS PAGE (`Settings`)
+	local settingsPage = createTabPage("Settings")
+	local setList = Instance.new("UIListLayout")
+	setList.Padding = UDim.new(0, 10)
+	setList.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	setList.SortOrder = Enum.SortOrder.LayoutOrder
+	setList.Parent = settingsPage
+
+	local setPad = Instance.new("UIPadding")
+	setPad.PaddingTop = UDim.new(0, 10)
+	setPad.PaddingBottom = UDim.new(0, 12)
+	setPad.Parent = settingsPage
+
+	local function makeSettingPillToggle(orderIdx: number, titleText: string, initialOn: boolean, onToggle: (isOn: boolean) -> ())
+		local row = Instance.new("Frame")
+		row.LayoutOrder = orderIdx
+		row.Size = UDim2.new(1, -24, 0, 50)
+		row.BackgroundColor3 = Color3.fromRGB(22, 32, 60)
+		row.Parent = settingsPage
+		addCorner(row, 10)
+		addBorderStroke(row, UITheme.Outline, 2.2)
+
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.new(1, -160, 1, 0)
+		lbl.Position = UDim2.new(0, 14, 0, 0)
+		lbl.BackgroundTransparency = 1
+		lbl.Text = titleText
+		lbl.TextColor3 = Color3.fromRGB(244, 248, 255)
+		lbl.Font = Enum.Font.GothamBlack
+		lbl.TextSize = 14
+		lbl.TextXAlignment = Enum.TextXAlignment.Left
+		lbl.Parent = row
+		addTextStroke(lbl, 1.5, UITheme.Outline)
+
+		local isOn = initialOn
+		local toggleBtn = Instance.new("TextButton")
+		toggleBtn.Size = UDim2.new(0, 128, 0, 34)
+		toggleBtn.Position = UDim2.new(1, -138, 0.5, -17)
+		toggleBtn.Text = isOn and "ON ✓" or "OFF ✕"
+		toggleBtn.Font = Enum.Font.GothamBlack
+		toggleBtn.TextSize = 13
+		toggleBtn.Parent = row
+		UITheme.StyleBevelButton(toggleBtn, isOn and "Teal" or "Pink", 9)
+
+		toggleBtn.MouseButton1Click:Connect(function()
+			isOn = not isOn
+			toggleBtn.Text = isOn and "ON ✓" or "OFF ✕"
+			UITheme.StyleBevelButton(toggleBtn, isOn and "Teal" or "Pink", 9)
+			onToggle(isOn)
+			playSFX(sfxClick, 0.25)
+		end)
+	end
+
+	local function makeSettingCycleRow(orderIdx: number, titleText: string, options: { { Label: string, Apply: () -> () } }, defaultIndex: number)
+		local row = Instance.new("Frame")
+		row.LayoutOrder = orderIdx
+		row.Size = UDim2.new(1, -24, 0, 54)
+		row.BackgroundColor3 = Color3.fromRGB(22, 32, 60)
+		row.Parent = settingsPage
+		addCorner(row, 10)
+		addBorderStroke(row, UITheme.Outline, 2.2)
+
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.new(0.45, 0, 1, 0)
+		lbl.Position = UDim2.new(0, 14, 0, 0)
+		lbl.BackgroundTransparency = 1
+		lbl.Text = titleText
+		lbl.TextColor3 = Color3.fromRGB(244, 248, 255)
+		lbl.Font = Enum.Font.GothamBlack
+		lbl.TextSize = 14
+		lbl.TextXAlignment = Enum.TextXAlignment.Left
+		lbl.Parent = row
+		addTextStroke(lbl, 1.5, UITheme.Outline)
+
+		local idx = defaultIndex
+		local cycleBtn = Instance.new("TextButton")
+		cycleBtn.Size = UDim2.new(0.5, -18, 0, 36)
+		cycleBtn.Position = UDim2.new(0.5, 4, 0.5, -18)
+		cycleBtn.Text = options[idx].Label
+		cycleBtn.Font = Enum.Font.GothamBlack
+		cycleBtn.TextSize = 12
+		cycleBtn.Parent = row
+		UITheme.StyleBevelButton(cycleBtn, "Gold", 9)
+
+		cycleBtn.MouseButton1Click:Connect(function()
+			idx = (idx % #options) + 1
+			cycleBtn.Text = options[idx].Label
+			options[idx].Apply()
+			playSFX(sfxClick, 0.25)
+		end)
+	end
+
+	makeSettingPillToggle(1, "SOUND EFFECTS (SFX)", true, function(isOn)
+		userSettings.SfxVolume = isOn and 0.75 or 0.0
+	end)
+	makeSettingPillToggle(2, "THRUSTER AUDIO HUM", true, function(isOn)
+		userSettings.ThrusterHum = isOn and 0.5 or 0.0
+		if not isOn then
+			sfxThrusterLoop.Volume = 0
+		end
+	end)
+	makeSettingPillToggle(3, "SPACE SHAPE NAMEPLATES", true, function(isOn)
+		userSettings.ShowCollectibleIcons = isOn
+		local nodes = Workspace:FindFirstChild("CosmicEnvironment") and Workspace.CosmicEnvironment:FindFirstChild("CosmicResourceNodes")
+		if nodes then
+			for _, d in ipairs(nodes:GetDescendants()) do
+				if d:IsA("BillboardGui") and d.Name == "CollectibleIconGui" then
+					d.Enabled = isOn
+				end
+			end
+		end
+	end)
+	makeSettingCycleRow(4, "STARFIELD DENSITY:", {
+		{ Label = "HIGH (220 STARS)", Apply = function() userSettings.StarDensity = 220 end },
+		{ Label = "ULTRA (240 STARS)", Apply = function() userSettings.StarDensity = 240 end },
+		{ Label = "STANDARD (120 STARS)", Apply = function() userSettings.StarDensity = 120 end },
+	}, 1)
+	makeSettingCycleRow(5, "CAMERA FOV:", {
+		{ Label = "70° STANDARD", Apply = function() userSettings.BaseFOV = 70 end },
+		{ Label = "78° WIDE COSMIC", Apply = function() userSettings.BaseFOV = 78 end },
+		{ Label = "64° CINEMATIC", Apply = function() userSettings.BaseFOV = 64 end },
+	}, 1)
+
+	local creditsCard = Instance.new("Frame")
+	creditsCard.LayoutOrder = 6
+	creditsCard.Size = UDim2.new(1, -24, 0, 62)
+	creditsCard.BackgroundColor3 = Color3.fromRGB(16, 24, 48)
+	creditsCard.Parent = settingsPage
+	addCorner(creditsCard, 10)
+	addBorderStroke(creditsCard, Color3.fromRGB(95, 165, 255), 1.8)
+
+	local creditsLbl = Instance.new("TextLabel")
+	creditsLbl.Size = UDim2.new(1, -20, 1, -8)
+	creditsLbl.Position = UDim2.new(0, 10, 0, 4)
+	creditsLbl.BackgroundTransparency = 1
+	creditsLbl.Text = "ATTRIBUTION & CREDITS: This project contains free 3D models from Poly Pizza licensed under CC-BY 3.0. Inspired by classic Diep.io cosmic tank combat."
+	creditsLbl.TextColor3 = Color3.fromRGB(190, 222, 255)
+	creditsLbl.Font = Enum.Font.GothamBold
+	creditsLbl.TextSize = 12
+	creditsLbl.TextWrapped = true
+	creditsLbl.Parent = creditsCard
 end
 
 -- BUILD DEEP-SPACE STATIONS WARP GATE, PLANETARY ASCENSION & COSMIC SHARDS SHOP (`warpAscendPage`)
@@ -3064,16 +2211,15 @@ local function populateDroneViewport(vp: ViewportFrame, droneId: string, isGolde
 end
 
 do
-	-- LEFT 62%: Showcase Grid Container (Matches the light-blue recessed card grid in the screenshot!)
+	-- LEFT 62%: Showcase Grid Container (Dark Gunmetal Inset Panel)
 	local leftGridPanel = Instance.new("Frame")
 	leftGridPanel.Name = "LeftShowcaseGridContainer"
 	leftGridPanel.Size = UDim2.new(0.62, -8, 1, 0)
 	leftGridPanel.Position = UDim2.new(0, 0, 0, 0)
-	leftGridPanel.BackgroundColor3 = Color3.fromRGB(32, 92, 198)
-	leftGridPanel.BackgroundTransparency = 0.25
+	leftGridPanel.BackgroundColor3 = UITheme.InsetBg
 	leftGridPanel.Parent = dronesPage
 	addCorner(leftGridPanel, 12)
-	addBorderStroke(leftGridPanel, Color3.fromRGB(18, 56, 132), 2.0)
+	addBorderStroke(leftGridPanel, UITheme.Outline, 2.8)
 
 	-- Top Quick-Action Strip inside Left Panel (Slots, Equip Best, Fuse 3->1)
 	local actRow = Instance.new("Frame")
@@ -3307,27 +2453,26 @@ do
 	invGrid.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	invGrid.Parent = droneInventoryGridFrame
 
-	-- RIGHT 38%: Spotlight Inspector Panel (Exact match to "Foam Finger" circular spotlight on the right of screenshot!)
+	-- RIGHT 38%: Spotlight Inspector Panel (Reference Dark Slate Panel!)
 	local rightSpotlightPanel = Instance.new("Frame")
 	rightSpotlightPanel.Name = "RightSpotlightInspector"
 	rightSpotlightPanel.Size = UDim2.new(0.38, -4, 1, 0)
 	rightSpotlightPanel.Position = UDim2.new(0.62, 4, 0, 0)
-	rightSpotlightPanel.BackgroundColor3 = Color3.fromRGB(42, 118, 228)
-	rightSpotlightPanel.BackgroundTransparency = 0.15
+	rightSpotlightPanel.BackgroundColor3 = UITheme.InsetBg
 	rightSpotlightPanel.Parent = dronesPage
 	addCorner(rightSpotlightPanel, 14)
-	addBorderStroke(rightSpotlightPanel, Color3.fromRGB(20, 62, 142), 2.0)
+	addBorderStroke(rightSpotlightPanel, UITheme.Outline, 2.8)
 
-	-- Big Dark-Blue Circular Spotlight Backdrop (`148x148` Circle)
+	-- Big Circular Spotlight Backdrop (`148x148` Circle)
 	local spotlightCircle = Instance.new("Frame")
 	spotlightCircle.Name = "SpotlightCircle"
 	spotlightCircle.Size = UDim2.new(0, 148, 0, 148)
 	spotlightCircle.AnchorPoint = Vector2.new(0.5, 0)
 	spotlightCircle.Position = UDim2.new(0.5, 0, 0, 12)
-	spotlightCircle.BackgroundColor3 = Color3.fromRGB(26, 74, 168)
+	spotlightCircle.BackgroundColor3 = Color3.fromRGB(38, 56, 74)
 	spotlightCircle.Parent = rightSpotlightPanel
 	addCorner(spotlightCircle, 74)
-	addBorderStroke(spotlightCircle, Color3.fromRGB(16, 48, 118), 2.5)
+	addBorderStroke(spotlightCircle, UITheme.Outline, 2.8)
 
 	local spotlightViewport = Instance.new("ViewportFrame")
 	spotlightViewport.Size = UDim2.new(1, 16, 1, 16)
@@ -3373,35 +2518,25 @@ do
 	spotDescLbl.Parent = rightSpotlightPanel
 	addTextStroke(spotDescLbl, 1.6)
 
-	-- Secondary Action Button (e.g., "⚡ ROLL 3x" or "⬆️ LEVEL UP DRONE")
+	-- Secondary Action Button (Glossy Amber Gold Bevel)
 	local spotSecondaryBtn = Instance.new("TextButton")
 	spotSecondaryBtn.Size = UDim2.new(1, -28, 0, 38)
 	spotSecondaryBtn.Position = UDim2.new(0, 14, 1, -104)
-	spotSecondaryBtn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 	spotSecondaryBtn.Text = "⚡ ROLL 3x DRONES"
-	spotSecondaryBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 	spotSecondaryBtn.Font = Enum.Font.GothamBlack
 	spotSecondaryBtn.TextSize = 13
 	spotSecondaryBtn.Parent = rightSpotlightPanel
-	addCorner(spotSecondaryBtn, 10)
-	addBorderStroke(spotSecondaryBtn, Color3.fromRGB(10, 14, 24), 2.5)
-	addGradient(spotSecondaryBtn, Color3.fromRGB(255, 195, 45), Color3.fromRGB(214, 122, 18), 90)
-	addTextStroke(spotSecondaryBtn, 1.8)
+	UITheme.StyleBevelButton(spotSecondaryBtn, "Gold", 10)
 
-	-- Primary Big Lime-Green Beveled Action Button at Bottom (Matches "BUY 1,200" button in screenshot!)
+	-- Primary Big Emerald Teal Beveled Action Button at Bottom
 	local spotPrimaryBtn = Instance.new("TextButton")
 	spotPrimaryBtn.Size = UDim2.new(1, -28, 0, 50)
 	spotPrimaryBtn.Position = UDim2.new(0, 14, 1, -58)
-	spotPrimaryBtn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 	spotPrimaryBtn.Text = "ROLL 1x (25 ⛏)"
-	spotPrimaryBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 	spotPrimaryBtn.Font = Enum.Font.GothamBlack
 	spotPrimaryBtn.TextSize = 17
 	spotPrimaryBtn.Parent = rightSpotlightPanel
-	addCorner(spotPrimaryBtn, 12)
-	addBorderStroke(spotPrimaryBtn, Color3.fromRGB(10, 16, 10), 3.0)
-	addGradient(spotPrimaryBtn, Color3.fromRGB(108, 248, 56), Color3.fromRGB(46, 188, 20), 90)
-	addTextStroke(spotPrimaryBtn, 2.2)
+	UITheme.StyleBevelButton(spotPrimaryBtn, "Teal", 12)
 
 	updateDroneSpotlightPanel = function()
 		local ownedDrones = currentState.Companions or {}
@@ -3506,7 +2641,53 @@ do
 	local bList = Instance.new("UIListLayout")
 	bList.Padding = UDim.new(0, 12)
 	bList.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	bList.SortOrder = Enum.SortOrder.LayoutOrder
 	bList.Parent = boostsRewardsPage
+
+	local groupCard = Instance.new("Frame")
+	groupCard.LayoutOrder = -5
+	groupCard.Size = UDim2.new(1, -16, 0, 70)
+	groupCard.BackgroundColor3 = Color3.fromRGB(24, 42, 76)
+	groupCard.Parent = boostsRewardsPage
+	addCorner(groupCard, 12)
+	addBorderStroke(groupCard, Color3.fromRGB(88, 245, 165), 2.4)
+
+	local grpTitle = Instance.new("TextLabel")
+	grpTitle.Size = UDim2.new(1, -210, 0, 26)
+	grpTitle.Position = UDim2.new(0, 14, 0, 8)
+	grpTitle.BackgroundTransparency = 1
+	grpTitle.Text = "⭐ JOIN GROUP COMMUNITY CHEST"
+	grpTitle.TextColor3 = Color3.fromRGB(110, 255, 175)
+	grpTitle.Font = Enum.Font.GothamBlack
+	grpTitle.TextSize = 15
+	grpTitle.TextXAlignment = Enum.TextXAlignment.Left
+	grpTitle.Parent = groupCard
+	addTextStroke(grpTitle, 1.5, UITheme.Outline)
+
+	local grpDesc = Instance.new("TextLabel")
+	grpDesc.Size = UDim2.new(1, -210, 0, 26)
+	grpDesc.Position = UDim2.new(0, 14, 0, 34)
+	grpDesc.BackgroundTransparency = 1
+	grpDesc.Text = "Reward: +250 Star Gems, +150 Minerals & +1 Free Lucky Spin!"
+	grpDesc.TextColor3 = Color3.fromRGB(220, 236, 255)
+	grpDesc.Font = Enum.Font.GothamBold
+	grpDesc.TextSize = 11
+	grpDesc.TextXAlignment = Enum.TextXAlignment.Left
+	grpDesc.Parent = groupCard
+
+	local grpBtn = Instance.new("TextButton")
+	grpBtn.Size = UDim2.new(0, 178, 0, 42)
+	grpBtn.Position = UDim2.new(1, -190, 0.5, -21)
+	grpBtn.Text = "CLAIM CHEST"
+	grpBtn.Font = Enum.Font.GothamBlack
+	grpBtn.TextSize = 13
+	grpBtn.Parent = groupCard
+	UITheme.StyleBevelButton(grpBtn, "Gold", 10)
+	grpBtn.MouseButton1Click:Connect(function()
+		playSFX(sfxUpgrade, 0.4)
+		diepHUD.ClaimGroupReward:FireServer()
+	end)
+	diepHUD.GroupChestBtn = grpBtn
 
 	local giftHdr = Instance.new("TextLabel")
 	giftHdr.Size = UDim2.new(1, -16, 0, 22)
@@ -3678,7 +2859,7 @@ do
 	codeLbl.Size = UDim2.new(0, 340, 1, 0)
 	codeLbl.Position = UDim2.new(0, 14, 0, 0)
 	codeLbl.BackgroundTransparency = 1
-	codeLbl.Text = "CODES // COSMIC2026, STARFARER, GALAXY, GEMS500"
+	codeLbl.Text = "CODES // DIEPIO, FREESPIN, COSMIC2026, STARFARER"
 	codeLbl.TextColor3 = Color3.fromRGB(255, 230, 105)
 	codeLbl.Font = Enum.Font.GothamBlack
 	codeLbl.TextSize = 11
@@ -3798,7 +2979,7 @@ do
 	branchHdr.LayoutOrder = 3
 	branchHdr.Size = UDim2.new(1, -16, 0, 22)
 	branchHdr.BackgroundTransparency = 1
-	branchHdr.Text = "▼  LEVEL 5 FIRST-PATH CHOICES (EACH PATH WILL GROW ITS OWN TREE LATER!)  ▼"
+	branchHdr.Text = "▼  FULL 3-TIER DIEP.IO DRONE CLASS TREE (LV.5 -> LV.15 -> LV.30)  ▼"
 	branchHdr.TextColor3 = Color3.fromRGB(255, 232, 115)
 	branchHdr.Font = Enum.Font.GothamBlack
 	branchHdr.TextSize = 12
@@ -3806,106 +2987,124 @@ do
 	branchHdr.Parent = dronePathPage
 	addTextStroke(branchHdr, 1.4)
 
-	local gridHolder = Instance.new("Frame")
-	gridHolder.LayoutOrder = 4
-	gridHolder.Size = UDim2.new(1, -12, 0, 140)
-	gridHolder.AutomaticSize = Enum.AutomaticSize.Y
-	gridHolder.BackgroundTransparency = 1
-	gridHolder.Parent = dronePathPage
+	local function buildTierSection(orderBase: number, tierHeaderText: string, tierColor: Color3, idList: { string })
+		local secHdr = Instance.new("TextLabel")
+		secHdr.LayoutOrder = orderBase
+		secHdr.Size = UDim2.new(1, -16, 0, 20)
+		secHdr.BackgroundTransparency = 1
+		secHdr.Text = tierHeaderText
+		secHdr.TextColor3 = tierColor
+		secHdr.Font = Enum.Font.GothamBlack
+		secHdr.TextSize = 12
+		secHdr.TextXAlignment = Enum.TextXAlignment.Left
+		secHdr.Parent = dronePathPage
+		addTextStroke(secHdr, 1.4)
 
-	local gl = Instance.new("UIGridLayout")
-	gl.CellSize = UDim2.new(0, 258, 0, 136)
-	gl.CellPadding = UDim2.new(0, 10, 0, 10)
-	gl.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	gl.Parent = gridHolder
+		local gridHolder = Instance.new("Frame")
+		gridHolder.LayoutOrder = orderBase + 1
+		gridHolder.Size = UDim2.new(1, -12, 0, 140)
+		gridHolder.AutomaticSize = Enum.AutomaticSize.Y
+		gridHolder.BackgroundTransparency = 1
+		gridHolder.Parent = dronePathPage
 
-	local firstPathIds = PlanetConfig.FirstPathDroneOrder or { "RapidPulse", "HeavyCannon", "LongRangeScout", "SpreadShot", "StickyBomber" }
-	for _, cId in ipairs(firstPathIds) do
-		local cDef = PlanetConfig.Companions[cId]
-		if cDef then
-			local card = Instance.new("Frame")
-			card.BackgroundColor3 = Color3.fromRGB(16, 26, 52)
-			card.Parent = gridHolder
-			addCorner(card, 12)
-			addBorderStroke(card, cDef.Color, 2.0)
+		local gl = Instance.new("UIGridLayout")
+		gl.CellSize = UDim2.new(0, 258, 0, 136)
+		gl.CellPadding = UDim2.new(0, 10, 0, 10)
+		gl.HorizontalAlignment = Enum.HorizontalAlignment.Center
+		gl.Parent = gridHolder
 
-			local vp = Instance.new("ViewportFrame")
-			vp.Size = UDim2.new(0, 68, 0, 68)
-			vp.Position = UDim2.new(0, 8, 0, 8)
-			vp.BackgroundColor3 = Color3.fromRGB(10, 16, 34)
-			vp.Parent = card
-			addCorner(vp, 8)
-			populateDroneViewport(vp, cId, false, 1)
+		for _, cId in ipairs(idList) do
+			local cDef = PlanetConfig.Companions[cId]
+			if cDef then
+				local card = Instance.new("Frame")
+				card.BackgroundColor3 = Color3.fromRGB(16, 26, 52)
+				card.Parent = gridHolder
+				addCorner(card, 12)
+				addBorderStroke(card, cDef.Color, 2.0)
 
-			local badge = Instance.new("TextLabel")
-			badge.Size = UDim2.new(1, -86, 0, 15)
-			badge.Position = UDim2.new(0, 82, 0, 6)
-			badge.BackgroundTransparency = 1
-			badge.Text = cDef.RoleTag or cDef.Rarity
-			badge.TextColor3 = cDef.Color
-			badge.Font = Enum.Font.GothamBlack
-			badge.TextSize = 10
-			badge.TextXAlignment = Enum.TextXAlignment.Left
-			badge.Parent = card
+				local vp = Instance.new("ViewportFrame")
+				vp.Size = UDim2.new(0, 68, 0, 68)
+				vp.Position = UDim2.new(0, 8, 0, 8)
+				vp.BackgroundColor3 = Color3.fromRGB(10, 16, 34)
+				vp.Parent = card
+				addCorner(vp, 8)
+				populateDroneViewport(vp, cId, false, 1)
 
-			local tLbl = Instance.new("TextLabel")
-			tLbl.Size = UDim2.new(1, -86, 0, 20)
-			tLbl.Position = UDim2.new(0, 82, 0, 21)
-			tLbl.BackgroundTransparency = 1
-			tLbl.Text = cDef.Icon .. " " .. cDef.Name
-			tLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-			tLbl.Font = Enum.Font.GothamBlack
-			tLbl.TextSize = 13
-			tLbl.TextXAlignment = Enum.TextXAlignment.Left
-			tLbl.TextTruncate = Enum.TextTruncate.AtEnd
-			tLbl.Parent = card
-			addTextStroke(tLbl, 1.5)
+				local badge = Instance.new("TextLabel")
+				badge.Size = UDim2.new(1, -86, 0, 15)
+				badge.Position = UDim2.new(0, 82, 0, 6)
+				badge.BackgroundTransparency = 1
+				badge.Text = cDef.RoleTag or cDef.Rarity
+				badge.TextColor3 = cDef.Color
+				badge.Font = Enum.Font.GothamBlack
+				badge.TextSize = 10
+				badge.TextXAlignment = Enum.TextXAlignment.Left
+				badge.Parent = card
 
-			local descLbl = Instance.new("TextLabel")
-			descLbl.Size = UDim2.new(1, -86, 0, 36)
-			descLbl.Position = UDim2.new(0, 82, 0, 41)
-			descLbl.BackgroundTransparency = 1
-			descLbl.Text = cDef.Description
-			descLbl.TextColor3 = Color3.fromRGB(195, 214, 240)
-			descLbl.Font = Enum.Font.GothamMedium
-			descLbl.TextSize = 9
-			descLbl.TextWrapped = true
-			descLbl.TextXAlignment = Enum.TextXAlignment.Left
-			descLbl.Parent = card
+				local tLbl = Instance.new("TextLabel")
+				tLbl.Size = UDim2.new(1, -86, 0, 20)
+				tLbl.Position = UDim2.new(0, 82, 0, 21)
+				tLbl.BackgroundTransparency = 1
+				tLbl.Text = cDef.Icon .. " " .. cDef.Name
+				tLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+				tLbl.Font = Enum.Font.GothamBlack
+				tLbl.TextSize = 13
+				tLbl.TextXAlignment = Enum.TextXAlignment.Left
+				tLbl.TextTruncate = Enum.TextTruncate.AtEnd
+				tLbl.Parent = card
+				addTextStroke(tLbl, 1.5)
 
-			local subTreeHint = Instance.new("TextLabel")
-			subTreeHint.Size = UDim2.new(1, -16, 0, 14)
-			subTreeHint.Position = UDim2.new(0, 8, 1, -50)
-			subTreeHint.BackgroundTransparency = 1
-			subTreeHint.Text = "↳ Further Drone Branch Tree: Coming Soon"
-			subTreeHint.TextColor3 = Color3.fromRGB(145, 175, 225)
-			subTreeHint.Font = Enum.Font.GothamBold
-			subTreeHint.TextSize = 9
-			subTreeHint.TextXAlignment = Enum.TextXAlignment.Left
-			subTreeHint.Parent = card
+				local descLbl = Instance.new("TextLabel")
+				descLbl.Size = UDim2.new(1, -86, 0, 36)
+				descLbl.Position = UDim2.new(0, 82, 0, 41)
+				descLbl.BackgroundTransparency = 1
+				descLbl.Text = cDef.Description
+				descLbl.TextColor3 = Color3.fromRGB(195, 214, 240)
+				descLbl.Font = Enum.Font.GothamMedium
+				descLbl.TextSize = 9
+				descLbl.TextWrapped = true
+				descLbl.TextXAlignment = Enum.TextXAlignment.Left
+				descLbl.Parent = card
 
-			local evolveBtn = Instance.new("TextButton")
-			evolveBtn.Size = UDim2.new(1, -16, 0, 30)
-			evolveBtn.Position = UDim2.new(0, 8, 1, -34)
-			evolveBtn.BackgroundColor3 = Color3.fromRGB(72, 225, 58)
-			evolveBtn.Text = "🔒 UNLOCKS AT LV.5"
-			evolveBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-			evolveBtn.Font = Enum.Font.GothamBlack
-			evolveBtn.TextSize = 11
-			evolveBtn.Parent = card
-			addCorner(evolveBtn, 7)
-			addBorderStroke(evolveBtn, Color3.fromRGB(10, 14, 24), 1.8)
-			addTextStroke(evolveBtn, 1.4)
+				local parentDef = cDef.ParentId and PlanetConfig.Companions[cDef.ParentId]
+				local subTreeHint = Instance.new("TextLabel")
+				subTreeHint.Size = UDim2.new(1, -16, 0, 14)
+				subTreeHint.Position = UDim2.new(0, 8, 1, -50)
+				subTreeHint.BackgroundTransparency = 1
+				subTreeHint.Text = parentDef and ("From: " .. parentDef.Name) or "Starter Branch"
+				subTreeHint.TextColor3 = Color3.fromRGB(165, 195, 235)
+				subTreeHint.Font = Enum.Font.GothamBold
+				subTreeHint.TextSize = 9
+				subTreeHint.TextXAlignment = Enum.TextXAlignment.Left
+				subTreeHint.Parent = card
 
-			local cidCopy = cId
-			evolveBtn.MouseButton1Click:Connect(function()
-				playSFX(sfxEvolve, 0.45)
-				EvolveDronePathEvent:FireServer(cidCopy)
-			end)
+				local evolveBtn = Instance.new("TextButton")
+				evolveBtn.Size = UDim2.new(1, -16, 0, 30)
+				evolveBtn.Position = UDim2.new(0, 8, 1, -34)
+				evolveBtn.BackgroundColor3 = Color3.fromRGB(72, 225, 58)
+				evolveBtn.Text = "UNLOCKS @ LV." .. tostring(cDef.UnlockLevel or 5)
+				evolveBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+				evolveBtn.Font = Enum.Font.GothamBlack
+				evolveBtn.TextSize = 11
+				evolveBtn.Parent = card
+				addCorner(evolveBtn, 7)
+				addBorderStroke(evolveBtn, Color3.fromRGB(10, 14, 24), 1.8)
+				addTextStroke(evolveBtn, 1.4)
 
-			dronePathCardsUI[cId] = { Card = card, EvolveBtn = evolveBtn, Badge = badge }
+				local cidCopy = cId
+				evolveBtn.MouseButton1Click:Connect(function()
+					playSFX(sfxEvolve, 0.45)
+					EvolveDronePathEvent:FireServer(cidCopy)
+				end)
+
+				dronePathCardsUI[cId] = { Card = card, EvolveBtn = evolveBtn, Badge = badge }
+			end
 		end
 	end
+
+	buildTierSection(4, "TIER 1 (LV.5) — 5 CORE PLAYSTYLES", Color3.fromRGB(95, 235, 255), PlanetConfig.FirstPathDroneOrder or { "RapidPulse", "HeavyCannon", "LongRangeScout", "SpreadShot", "StickyBomber" })
+	buildTierSection(6, "TIER 2 (LV.15) — SPECIALIZED BRANCHES", Color3.fromRGB(255, 195, 68), PlanetConfig.Tier2DroneOrder or { "TwinDrone", "DestroyerDrone", "SniperDrone", "FlankDrone", "TrapperDrone" })
+	buildTierSection(8, "TIER 3 (LV.30) — APEX ENDGAME DRONES", Color3.fromRGB(247, 117, 214), PlanetConfig.Tier3DroneOrder or { "TripletDrone", "StreamlinerDrone", "AnnihilatorDrone", "HybridDrone", "RangerDrone", "StalkerDrone", "PentaShotDrone", "OctoDrone", "MegaC4Drone", "ClusterSapperDrone" })
 end
 
 -- ============================================================================
@@ -3933,28 +3132,221 @@ detonateBombsBtn.Name = "DetonateStickyBombsButton"
 detonateBombsBtn.Size = UDim2.new(0, 290, 0, 40)
 detonateBombsBtn.AnchorPoint = Vector2.new(0.5, 1)
 detonateBombsBtn.Position = UDim2.new(0.5, 0, 1, -104)
-detonateBombsBtn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 detonateBombsBtn.Text = "💥 DETONATE ALL [R] (0 BOMBS)"
-detonateBombsBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 detonateBombsBtn.Font = Enum.Font.GothamBlack
 detonateBombsBtn.TextSize = 14
 detonateBombsBtn.Visible = false
 detonateBombsBtn.ZIndex = 7
 detonateBombsBtn.Parent = inGameHUD
-addCorner(detonateBombsBtn, 11)
-addBorderStroke(detonateBombsBtn, Color3.fromRGB(14, 10, 10), 3.0)
-addGradient(detonateBombsBtn, Color3.fromRGB(255, 115, 38), Color3.fromRGB(215, 35, 35), 90)
-addTextStroke(detonateBombsBtn, 2.0)
+UITheme.StyleBevelButton(detonateBombsBtn, "Red", 11)
+addTextStroke(detonateBombsBtn, 1.8, UITheme.Outline)
+detonateBombsBtn.Position = UDim2.new(0.5, 0, 1, -138)
 
 detonateBombsBtn.MouseButton1Click:Connect(function()
-	playSFX(sfxEvolve, 0.45)
+	diepHUD.PlayKenneySFX("explosionCrunch_000.ogg", 0.45, 1.0)
 	DetonateStickyBombsEvent:FireServer()
 end)
+
+-- Build Planet HP Bar, Hub Launch Banner & Live Top-10 Diep.io Leaderboard inside isolated `do ... end`
+do
+	-- 1) Planet HP / Shield Bar (right above bottom drone slots!)
+	local hpFrame = Instance.new("Frame")
+	hpFrame.Name = "PlanetHPBarFrame"
+	hpFrame.Size = UDim2.new(0, 324, 0, 26)
+	hpFrame.AnchorPoint = Vector2.new(0.5, 1)
+	hpFrame.Position = UDim2.new(0.5, 0, 1, -104)
+	hpFrame.Visible = false
+	hpFrame.Parent = inGameHUD
+	UITheme.StyleSlatePanel(hpFrame, 9)
+
+	local hpBg = Instance.new("Frame")
+	hpBg.Size = UDim2.new(1, -10, 1, -10)
+	hpBg.Position = UDim2.new(0, 5, 0, 5)
+	hpBg.BackgroundColor3 = UITheme.InsetBg
+	hpBg.BorderSizePixel = 0
+	hpBg.Parent = hpFrame
+	addCorner(hpBg, 6)
+
+	local hpFill = Instance.new("Frame")
+	hpFill.Size = UDim2.fromScale(1, 1)
+	hpFill.BackgroundColor3 = Color3.fromRGB(68, 232, 138)
+	hpFill.BorderSizePixel = 0
+	hpFill.Parent = hpBg
+	addCorner(hpFill, 6)
+
+	local hpLbl = Instance.new("TextLabel")
+	hpLbl.Size = UDim2.fromScale(1, 1)
+	hpLbl.BackgroundTransparency = 1
+	hpLbl.Text = "HP: 120 / 120"
+	hpLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+	hpLbl.Font = Enum.Font.GothamBlack
+	hpLbl.TextSize = 12
+	hpLbl.ZIndex = 4
+	hpLbl.Parent = hpFrame
+	addTextStroke(hpLbl, 1.6, UITheme.Outline)
+
+	diepHUD.HPBarFrame = hpFrame
+	diepHUD.HPBarFill = hpFill
+	diepHUD.HPBarText = hpLbl
+
+	-- 1B) Auto-Fire [E] Toggle Pill beside HP Bar
+	local autoFireBtn = Instance.new("TextButton")
+	autoFireBtn.Name = "AutoFireToggleBtn"
+	autoFireBtn.Size = UDim2.new(0, 128, 0, 28)
+	autoFireBtn.AnchorPoint = Vector2.new(1, 1)
+	autoFireBtn.Position = UDim2.new(0.5, -172, 1, -104)
+	autoFireBtn.Text = "🎯 AUTO: OFF [E]"
+	autoFireBtn.Font = Enum.Font.GothamBlack
+	autoFireBtn.TextSize = 11
+	autoFireBtn.Visible = false
+	autoFireBtn.Parent = inGameHUD
+	UITheme.StyleBevelButton(autoFireBtn, "Teal", 9)
+
+	diepHUD.AutoFireBtn = autoFireBtn
+	diepHUD.UpdateAutoFireVisual = function()
+		local isOn = diepHUD.AutoFireEnabled == true
+		autoFireBtn.Text = isOn and "🎯 AUTO: ON [E]" or "🎯 AUTO: OFF [E]"
+		UITheme.StyleBevelButton(autoFireBtn, isOn and "Gold" or "Teal", 9)
+	end
+	autoFireBtn.MouseButton1Click:Connect(function()
+		playSFX(sfxClick, 0.25)
+		diepHUD.AutoFireEnabled = not (diepHUD.AutoFireEnabled == true)
+		diepHUD.UpdateAutoFireVisual()
+	end)
+
+	-- 2) Walkable Hub Launch Banner (top center below XP Bar while on Observation Deck)
+	local hubBanner = Instance.new("TextButton")
+	hubBanner.Name = "HubLaunchBannerBtn"
+	hubBanner.Size = UDim2.new(0, 340, 0, 46)
+	hubBanner.AnchorPoint = Vector2.new(0.5, 0)
+	hubBanner.Position = UDim2.new(0.5, 0, 0, 48)
+	hubBanner.Text = "🚀 ENTER SPACE ARENA"
+	hubBanner.Font = Enum.Font.GothamBlack
+	hubBanner.TextSize = 18
+	hubBanner.ZIndex = 10
+	hubBanner.Visible = true
+	hubBanner.Parent = inGameHUD
+	UITheme.StyleBevelButton(hubBanner, "Gold", 14)
+	hubBanner.MouseButton1Click:Connect(function()
+		diepHUD.PlayKenneySFX("doorOpen_000.ogg", 0.45, 1.0)
+		diepHUD.EnterSpaceArena:FireServer()
+	end)
+	diepHUD.HubLaunchBanner = hubBanner
+
+	-- 3) Live Top-10 Diep.io Leaderboard (Top-Right, safely below Roblox CoreGui Topbar)
+	local lbFrame = Instance.new("Frame")
+	lbFrame.Name = "Top10Leaderboard"
+	lbFrame.Size = UDim2.new(0, 224, 0, 228)
+	lbFrame.AnchorPoint = Vector2.new(1, 0)
+	lbFrame.Position = UDim2.new(1, -14, 0, 58)
+	lbFrame.ZIndex = 5
+	lbFrame.Parent = inGameHUD
+	UITheme.StyleSlatePanel(lbFrame, 14)
+
+	local _, lbHdrLbl = UITheme.BuildBlueHeaderBar(lbFrame, "TOP 10 PLANETS", 30, nil)
+	lbHdrLbl.TextSize = 12
+
+	local lbRowsHolder = Instance.new("Frame")
+	lbRowsHolder.Size = UDim2.new(1, -14, 1, -34)
+	lbRowsHolder.Position = UDim2.new(0, 7, 0, 28)
+	lbRowsHolder.BackgroundTransparency = 1
+	lbRowsHolder.ZIndex = 6
+	lbRowsHolder.Parent = lbFrame
+
+	local lbList = Instance.new("UIListLayout")
+	lbList.Padding = UDim.new(0, 2)
+	lbList.SortOrder = Enum.SortOrder.LayoutOrder
+	lbList.Parent = lbRowsHolder
+
+	local rows: { { Row: Frame, RankLbl: TextLabel, NameLbl: TextLabel, ScoreLbl: TextLabel } } = {}
+	for r = 1, 10 do
+		local row = Instance.new("Frame")
+		row.LayoutOrder = r
+		row.Size = UDim2.new(1, 0, 0, 17)
+		row.BackgroundColor3 = UITheme.InsetBg
+		row.BackgroundTransparency = 0.25
+		row.Visible = false
+		row.ZIndex = 7
+		row.Parent = lbRowsHolder
+		addCorner(row, 4)
+
+		local rankLbl = Instance.new("TextLabel")
+		rankLbl.Size = UDim2.new(0, 24, 1, 0)
+		rankLbl.Position = UDim2.new(0, 3, 0, 0)
+		rankLbl.BackgroundTransparency = 1
+		rankLbl.Text = "#" .. r
+		rankLbl.TextColor3 = Color3.fromRGB(255, 212, 75)
+		rankLbl.Font = Enum.Font.GothamBlack
+		rankLbl.TextSize = 10
+		rankLbl.TextXAlignment = Enum.TextXAlignment.Left
+		rankLbl.ZIndex = 8
+		rankLbl.Parent = row
+
+		local nLbl = Instance.new("TextLabel")
+		nLbl.Size = UDim2.new(1, -78, 1, 0)
+		nLbl.Position = UDim2.new(0, 26, 0, 0)
+		nLbl.BackgroundTransparency = 1
+		nLbl.Text = ""
+		nLbl.TextColor3 = Color3.fromRGB(235, 245, 255)
+		nLbl.Font = Enum.Font.GothamBold
+		nLbl.TextSize = 10
+		nLbl.TextTruncate = Enum.TextTruncate.AtEnd
+		nLbl.TextXAlignment = Enum.TextXAlignment.Left
+		nLbl.ZIndex = 8
+		nLbl.Parent = row
+
+		local sLbl = Instance.new("TextLabel")
+		sLbl.Size = UDim2.new(0, 50, 1, 0)
+		sLbl.Position = UDim2.new(1, -53, 0, 0)
+		sLbl.BackgroundTransparency = 1
+		sLbl.Text = ""
+		sLbl.TextColor3 = Color3.fromRGB(110, 245, 175)
+		sLbl.Font = Enum.Font.GothamBlack
+		sLbl.TextSize = 10
+		sLbl.TextXAlignment = Enum.TextXAlignment.Right
+		sLbl.ZIndex = 8
+		sLbl.Parent = row
+
+		rows[r] = { Row = row, RankLbl = rankLbl, NameLbl = nLbl, ScoreLbl = sLbl }
+	end
+
+	diepHUD.LeaderboardFrame = lbFrame
+	diepHUD.LeaderboardSync.OnClientEvent:Connect(function(topList: any)
+		if type(topList) ~= "table" then
+			return
+		end
+		for i = 1, 10 do
+			local rec = topList[i]
+			local rUI = rows[i]
+			if rec and rUI then
+				rUI.Row.Visible = true
+				local isMe = (rec.UserId == localPlayer.UserId)
+				rUI.Row.BackgroundColor3 = isMe and Color3.fromRGB(36, 72, 118) or UITheme.InsetBg
+				rUI.NameLbl.Text = string.format("%s (Lv.%d)", tostring(rec.Name or "Player"), tonumber(rec.Level) or 1)
+				rUI.NameLbl.TextColor3 = isMe and Color3.fromRGB(255, 232, 120) or Color3.fromRGB(235, 245, 255)
+				rUI.ScoreLbl.Text = PlanetConfig.FormatNumber(tonumber(rec.Score) or 0)
+			elseif rUI then
+				rUI.Row.Visible = false
+			end
+		end
+	end)
+end
 
 local nearestHubMachineId: string? = nil
 local nearestSpaceStationId: string? = nil
 
 local function triggerNearestMachineUI()
+	if nearestHubMachineId == "LaunchPortal" then
+		diepHUD.PlayKenneySFX("doorOpen_000.ogg", 0.45, 1.0)
+		diepHUD.EnterSpaceArena:FireServer()
+		return
+	elseif nearestHubMachineId == "HubCustomize" then
+		toggleTab("PlanetSkins", "PLANET SKINS")
+		return
+	elseif nearestHubMachineId == "HubDronePath" then
+		toggleTab("DronePath", "DIEP.IO DRONE PATH")
+		return
+	end
 	if nearestSpaceStationId then
 		for _, st in ipairs(PlanetConfig.SpaceStations) do
 			if st.Id == nearestSpaceStationId then
@@ -3975,32 +3367,31 @@ local function triggerNearestMachineUI()
 	if nearestHubMachineId == "WarpGate" then
 		toggleTab("WarpAscend", "STATIONS & WARP")
 	elseif nearestHubMachineId == "DroneBay" then
-		toggleTab("Drones", "DRONE SHOP")
+		toggleTab("DronePath", "DIEP.IO DRONE PATH")
 	else
-		openMachineModal(nearestHubMachineId)
+		toggleTab("Drones", "DRONE SHOP")
 	end
 end
 
 proximityPromptBtn.MouseButton1Click:Connect(triggerNearestMachineUI)
 
--- 8A. BOTTOM-CENTER 5 EQUIPPED DRONE SLOTS DOCK
+-- 8A. BOTTOM-CENTER 5 EQUIPPED DRONE SLOTS DOCK (Dark Gunmetal Slate Frame)
 local bottomDroneSlotsBar = Instance.new("Frame")
 bottomDroneSlotsBar.Name = "BottomEquippedDroneSlots"
 bottomDroneSlotsBar.Size = UDim2.new(0, 418, 0, 84)
 bottomDroneSlotsBar.AnchorPoint = Vector2.new(0.5, 1)
 bottomDroneSlotsBar.Position = UDim2.new(0.5, 0, 1, -12)
-bottomDroneSlotsBar.BackgroundColor3 = Color3.fromRGB(16, 24, 44)
-bottomDroneSlotsBar.BackgroundTransparency = 0.12
 bottomDroneSlotsBar.Parent = inGameHUD
-addCorner(bottomDroneSlotsBar, 14)
-addBorderStroke(bottomDroneSlotsBar, Color3.fromRGB(8, 12, 22), 3.0)
+UITheme.StyleSlatePanel(bottomDroneSlotsBar, 14)
 
-local bottomDroneSlotsLayout = Instance.new("UIListLayout")
-bottomDroneSlotsLayout.FillDirection = Enum.FillDirection.Horizontal
-bottomDroneSlotsLayout.Padding = UDim.new(0, 8)
-bottomDroneSlotsLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-bottomDroneSlotsLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-bottomDroneSlotsLayout.Parent = bottomDroneSlotsBar
+do
+	local bottomDroneSlotsLayout = Instance.new("UIListLayout")
+	bottomDroneSlotsLayout.FillDirection = Enum.FillDirection.Horizontal
+	bottomDroneSlotsLayout.Padding = UDim.new(0, 8)
+	bottomDroneSlotsLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	bottomDroneSlotsLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	bottomDroneSlotsLayout.Parent = bottomDroneSlotsBar
+end
 
 local bottomDroneSlotUIs: {
 	{
@@ -4018,12 +3409,12 @@ for slotIdx = 1, 5 do
 	local slotBtn = Instance.new("TextButton")
 	slotBtn.Name = "DroneSlot_" .. tostring(slotIdx)
 	slotBtn.Size = UDim2.new(0, 74, 0, 72)
-	slotBtn.BackgroundColor3 = Color3.fromRGB(22, 32, 60)
+	slotBtn.BackgroundColor3 = UITheme.InsetBg
 	slotBtn.Text = ""
 	slotBtn.AutoButtonColor = false
 	slotBtn.Parent = bottomDroneSlotsBar
 	addCorner(slotBtn, 10)
-	local slotStroke = addBorderStroke(slotBtn, Color3.fromRGB(48, 66, 104), 2.2)
+	local slotStroke = addBorderStroke(slotBtn, UITheme.Outline, 2.4)
 
 	local slotNumLbl = Instance.new("TextLabel")
 	slotNumLbl.Size = UDim2.new(0, 18, 0, 15)
@@ -4093,76 +3484,60 @@ for slotIdx = 1, 5 do
 	}
 end
 
--- 8B. [Q] SLIDE-OUT ATTACK UPGRADE POPUP MENU (2 Upgrade Slots: Player Damage & Drones' Damage)
+-- 8B. [Q] SLIDE-OUT ATTACK UPGRADE POPUP MENU (Bottom-Right Docked to avoid Leaderboard overlap!)
 local isQUpgradeOpen = false
-local qPopupClosedPos = UDim2.new(1, 350, 0.5, 0)
-local qPopupOpenPos = UDim2.new(1, -16, 0.5, 0)
+local qPopupClosedPos = UDim2.new(1, 360, 1, -16)
+local qPopupOpenPos = UDim2.new(1, -16, 1, -16)
 
 local qUpgradeToggleTab = Instance.new("TextButton")
 qUpgradeToggleTab.Name = "QUpgradeEdgeButton"
-qUpgradeToggleTab.Size = UDim2.new(0, 122, 0, 40)
-qUpgradeToggleTab.AnchorPoint = Vector2.new(1, 0.5)
-qUpgradeToggleTab.Position = UDim2.new(1, -14, 0.5, 0)
-qUpgradeToggleTab.BackgroundColor3 = Color3.fromRGB(27, 45, 88)
-qUpgradeToggleTab.Text = "⚔️ [Q] UPGRADES"
-qUpgradeToggleTab.TextColor3 = Color3.fromRGB(255, 255, 255)
+qUpgradeToggleTab.Size = UDim2.new(0, 134, 0, 40)
+qUpgradeToggleTab.AnchorPoint = Vector2.new(1, 1)
+qUpgradeToggleTab.Position = UDim2.new(1, -14, 1, -16)
+qUpgradeToggleTab.Text = "⚔️ [Q] STATS"
 qUpgradeToggleTab.Font = Enum.Font.GothamBlack
-qUpgradeToggleTab.TextSize = 11
+qUpgradeToggleTab.TextSize = 12
 qUpgradeToggleTab.Parent = inGameHUD
-addCorner(qUpgradeToggleTab, 10)
-addBorderStroke(qUpgradeToggleTab, Color3.fromRGB(8, 12, 22), 2.8)
-addGradient(qUpgradeToggleTab, Color3.fromRGB(58, 145, 245), Color3.fromRGB(28, 86, 192), 90)
-addTextStroke(qUpgradeToggleTab, 1.6)
+UITheme.StyleBevelButton(qUpgradeToggleTab, "Teal", 10)
 
 local qUpgradePopup = Instance.new("Frame")
 qUpgradePopup.Name = "QSlideUpgradePopup"
-qUpgradePopup.Size = UDim2.new(0, 320, 0, 336)
-qUpgradePopup.AnchorPoint = Vector2.new(1, 0.5)
+qUpgradePopup.Size = UDim2.new(0, 336, 0, 392)
+qUpgradePopup.AnchorPoint = Vector2.new(1, 1)
 qUpgradePopup.Position = qPopupClosedPos
-qUpgradePopup.BackgroundColor3 = Color3.fromRGB(238, 246, 255)
 qUpgradePopup.Visible = true
 qUpgradePopup.ZIndex = 6
 qUpgradePopup.Parent = inGameHUD
-addCorner(qUpgradePopup, 16)
-addBorderStroke(qUpgradePopup, Color3.fromRGB(10, 14, 26), 3.2)
+UITheme.StyleSlatePanel(qUpgradePopup, 16)
 
-local qInnerBody = Instance.new("Frame")
-qInnerBody.Size = UDim2.new(1, -12, 1, -12)
-qInnerBody.Position = UDim2.new(0, 6, 0, 6)
-qInnerBody.BackgroundColor3 = Color3.fromRGB(48, 132, 242)
-qInnerBody.ZIndex = 6
-qInnerBody.Parent = qUpgradePopup
-addCorner(qInnerBody, 12)
-addBorderStroke(qInnerBody, Color3.fromRGB(22, 68, 152), 2.0)
-addGradient(qInnerBody, Color3.fromRGB(64, 152, 255), Color3.fromRGB(30, 104, 218), 90)
+local qHeaderTitle: TextLabel
+local qInnerBody: Frame
+do
+	qInnerBody = Instance.new("Frame")
+	qInnerBody.Size = UDim2.new(1, -12, 1, -12)
+	qInnerBody.Position = UDim2.new(0, 6, 0, 6)
+	qInnerBody.BackgroundTransparency = 1
+	qInnerBody.ZIndex = 6
+	qInnerBody.Parent = qUpgradePopup
 
-local qHeaderTitle = Instance.new("TextLabel")
-qHeaderTitle.Size = UDim2.new(1, -56, 0, 32)
-qHeaderTitle.Position = UDim2.new(0, 14, 0, 8)
-qHeaderTitle.BackgroundTransparency = 1
-qHeaderTitle.Text = "⚔️ ATTACK UPGRADES [Q]"
-qHeaderTitle.TextColor3 = Color3.fromRGB(255, 255, 255)
-qHeaderTitle.Font = Enum.Font.GothamBlack
-qHeaderTitle.TextSize = 16
-qHeaderTitle.TextXAlignment = Enum.TextXAlignment.Left
-qHeaderTitle.ZIndex = 7
-qHeaderTitle.Parent = qInnerBody
-addTextStroke(qHeaderTitle, 2.0)
+	local qBlueHeader: Frame
+	qBlueHeader, qHeaderTitle = UITheme.BuildBlueHeaderBar(qUpgradePopup, "STAT BUILDS [Q]", 36, nil)
+	qHeaderTitle.TextSize = 14
 
-local qCloseBtn = Instance.new("TextButton")
-qCloseBtn.Size = UDim2.new(0, 32, 0, 32)
-qCloseBtn.Position = UDim2.new(1, -40, 0, 8)
-qCloseBtn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-qCloseBtn.Text = "X"
-qCloseBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-qCloseBtn.Font = Enum.Font.GothamBlack
-qCloseBtn.TextSize = 16
-qCloseBtn.ZIndex = 8
-qCloseBtn.Parent = qInnerBody
-addCorner(qCloseBtn, 8)
-addBorderStroke(qCloseBtn, Color3.fromRGB(10, 14, 24), 2.2)
-addGradient(qCloseBtn, Color3.fromRGB(255, 72, 68), Color3.fromRGB(204, 28, 28), 90)
-addTextStroke(qCloseBtn, 1.8)
+	local qCloseBtn = Instance.new("TextButton")
+	qCloseBtn.Size = UDim2.new(0, 26, 0, 26)
+	qCloseBtn.Position = UDim2.new(1, -34, 0.5, -13)
+	qCloseBtn.BackgroundColor3 = Color3.fromRGB(36, 78, 126)
+	qCloseBtn.Text = "✕"
+	qCloseBtn.TextColor3 = Color3.fromRGB(190, 224, 252)
+	qCloseBtn.Font = Enum.Font.GothamBlack
+	qCloseBtn.TextSize = 14
+	qCloseBtn.ZIndex = qBlueHeader.ZIndex + 3
+	qCloseBtn.Parent = qBlueHeader
+	addCorner(qCloseBtn, 7)
+	addBorderStroke(qCloseBtn, UITheme.Outline, 2.0)
+	diepHUD.QCloseBtn = qCloseBtn
+end
 
 local function toggleQUpgradePopup(forceState: boolean?)
 	if forceState ~= nil then
@@ -4179,9 +3554,11 @@ local function toggleQUpgradePopup(forceState: boolean?)
 	qUpgradeToggleTab.Visible = not isQUpgradeOpen
 end
 
-qCloseBtn.MouseButton1Click:Connect(function()
-	toggleQUpgradePopup(false)
-end)
+if diepHUD.QCloseBtn then
+	(diepHUD.QCloseBtn :: TextButton).MouseButton1Click:Connect(function()
+		toggleQUpgradePopup(false)
+	end)
+end
 qUpgradeToggleTab.MouseButton1Click:Connect(function()
 	toggleQUpgradePopup(true)
 end)
@@ -4191,133 +3568,128 @@ local qSlotCardsUI: {
 		LevelLabel: TextLabel,
 		StatLabel: TextLabel,
 		Button: TextButton,
-		BtnGradient: UIGradient,
+		BtnGradient: UIGradient?,
+		Pips: { Frame },
+		StatColor: Color3,
 	}
 } = {}
 
 do
-	local slotConfigs = {
-		{
-			Id = "DroneAttackDamage",
-			Y = 48,
-			Title = "🛸 DRONES' ATTACK DAMAGE",
-			Accent = Color3.fromRGB(85, 235, 255),
-			Desc = "Multiplies all equipped Drones' weapon damage.",
-		},
-		{
-			Id = "DroneReloadSpeed",
-			Y = 188,
-			Title = "⚡ DRONE RELOAD SPEED",
-			Accent = Color3.fromRGB(115, 255, 145),
-			Desc = "Decreases the shooting cooldown for your Drones.",
-		},
-	}
-
-	for _, sc in ipairs(slotConfigs) do
-		local card = Instance.new("Frame")
-		card.Size = UDim2.new(1, -20, 0, 130)
-		card.Position = UDim2.new(0, 10, 0, sc.Y)
-		card.BackgroundColor3 = Color3.fromRGB(18, 28, 54)
-		card.ZIndex = 7
-		card.Parent = qInnerBody
-		addCorner(card, 12)
-		addBorderStroke(card, sc.Accent, 2.2)
+	local statsList = PlanetConfig.DiepStats or {}
+	for idx, sDef in ipairs(statsList) do
+		local rowY = 36 + (idx - 1) * 41
+		local row = Instance.new("Frame")
+		row.Size = UDim2.new(1, -12, 0, 38)
+		row.Position = UDim2.new(0, 6, 0, rowY)
+		row.BackgroundColor3 = UITheme.InsetBg
+		row.ZIndex = 7
+		row.Parent = qInnerBody
+		addCorner(row, 8)
+		addBorderStroke(row, UITheme.Outline, 2.0)
 
 		local titleLbl = Instance.new("TextLabel")
-		titleLbl.Size = UDim2.new(1, -92, 0, 22)
-		titleLbl.Position = UDim2.new(0, 12, 0, 8)
+		titleLbl.Size = UDim2.new(1, -92, 0, 16)
+		titleLbl.Position = UDim2.new(0, 8, 0, 2)
 		titleLbl.BackgroundTransparency = 1
-		titleLbl.Text = sc.Title
-		titleLbl.TextColor3 = sc.Accent
+		titleLbl.Text = sDef.Name
+		titleLbl.TextColor3 = Color3.fromRGB(240, 248, 255)
 		titleLbl.Font = Enum.Font.GothamBlack
-		titleLbl.TextSize = 13
+		titleLbl.TextSize = 11
 		titleLbl.TextXAlignment = Enum.TextXAlignment.Left
 		titleLbl.ZIndex = 8
-		titleLbl.Parent = card
-		addTextStroke(titleLbl, 1.5)
+		titleLbl.Parent = row
+		addTextStroke(titleLbl, 1.3)
 
 		local lvlLbl = Instance.new("TextLabel")
-		lvlLbl.Size = UDim2.new(0, 78, 0, 20)
-		lvlLbl.Position = UDim2.new(1, -88, 0, 9)
+		lvlLbl.Size = UDim2.new(0, 42, 0, 16)
+		lvlLbl.Position = UDim2.new(1, -82, 0, 2)
 		lvlLbl.BackgroundTransparency = 1
-		lvlLbl.Text = "Lv. 0 / 100"
-		lvlLbl.TextColor3 = Color3.fromRGB(215, 235, 255)
+		lvlLbl.Text = "0/7"
+		lvlLbl.TextColor3 = sDef.Color
 		lvlLbl.Font = Enum.Font.GothamBlack
 		lvlLbl.TextSize = 11
 		lvlLbl.TextXAlignment = Enum.TextXAlignment.Right
 		lvlLbl.ZIndex = 8
-		lvlLbl.Parent = card
-		addTextStroke(lvlLbl, 1.3)
+		lvlLbl.Parent = row
 
-		local descLbl = Instance.new("TextLabel")
-		descLbl.Size = UDim2.new(1, -24, 0, 20)
-		descLbl.Position = UDim2.new(0, 12, 0, 32)
-		descLbl.BackgroundTransparency = 1
-		descLbl.Text = sc.Desc
-		descLbl.TextColor3 = Color3.fromRGB(195, 212, 240)
-		descLbl.Font = Enum.Font.GothamBold
-		descLbl.TextSize = 10
-		descLbl.TextXAlignment = Enum.TextXAlignment.Left
-		descLbl.ZIndex = 8
-		descLbl.Parent = card
+		local pipsHolder = Instance.new("Frame")
+		pipsHolder.Size = UDim2.new(1, -46, 0, 12)
+		pipsHolder.Position = UDim2.new(0, 8, 0, 21)
+		pipsHolder.BackgroundTransparency = 1
+		pipsHolder.ZIndex = 8
+		pipsHolder.Parent = row
 
-		local statLbl = Instance.new("TextLabel")
-		statLbl.Size = UDim2.new(1, -24, 0, 22)
-		statLbl.Position = UDim2.new(0, 12, 0, 52)
-		statLbl.BackgroundTransparency = 1
-		statLbl.Text = "Current: 7 DMG  ➔  Next: +25%"
-		statLbl.TextColor3 = Color3.fromRGB(115, 245, 175)
-		statLbl.Font = Enum.Font.GothamBlack
-		statLbl.TextSize = 12
-		statLbl.TextXAlignment = Enum.TextXAlignment.Left
-		statLbl.ZIndex = 8
-		statLbl.Parent = card
-		addTextStroke(statLbl, 1.3)
+		local pips: { Frame } = {}
+		local maxPips = sDef.MaxLevel or 7
+		for pIdx = 1, maxPips do
+			local pip = Instance.new("Frame")
+			pip.Size = UDim2.new(1 / maxPips, -3, 1, 0)
+			pip.Position = UDim2.new((pIdx - 1) / maxPips, 0, 0, 0)
+			pip.BackgroundColor3 = Color3.fromRGB(22, 30, 46)
+			pip.BorderSizePixel = 0
+			pip.ZIndex = 9
+			pip.Parent = pipsHolder
+			addCorner(pip, 3)
+			addBorderStroke(pip, Color3.fromRGB(10, 14, 24), 1.4)
+			pips[pIdx] = pip
+		end
 
-		local buyBtn = Instance.new("TextButton")
-		buyBtn.Size = UDim2.new(1, -24, 0, 40)
-		buyBtn.Position = UDim2.new(0, 12, 1, -48)
-		buyBtn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-		buyBtn.Text = "UPGRADE (10 💎)"
-		buyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-		buyBtn.Font = Enum.Font.GothamBlack
-		buyBtn.TextSize = 14
-		buyBtn.ZIndex = 8
-		buyBtn.Parent = card
-		addCorner(buyBtn, 9)
-		addBorderStroke(buyBtn, Color3.fromRGB(10, 16, 10), 2.4)
-		addTextStroke(buyBtn, 1.8)
+		local plusBtn = Instance.new("TextButton")
+		plusBtn.Size = UDim2.new(0, 30, 0, 30)
+		plusBtn.Position = UDim2.new(1, -34, 0.5, -15)
+		plusBtn.BackgroundColor3 = sDef.Color
+		plusBtn.Text = "+"
+		plusBtn.TextColor3 = Color3.fromRGB(16, 22, 34)
+		plusBtn.Font = Enum.Font.GothamBlack
+		plusBtn.TextSize = 18
+		plusBtn.ZIndex = 9
+		plusBtn.Parent = row
+		addCorner(plusBtn, 7)
+		addBorderStroke(plusBtn, UITheme.Outline, 2.0)
 
-		local btnGrad = Instance.new("UIGradient")
-		btnGrad.Rotation = 90
-		btnGrad.Color = ColorSequence.new(Color3.fromRGB(108, 248, 56), Color3.fromRGB(46, 188, 20))
-		btnGrad.Parent = buyBtn
+		local pGrad = Instance.new("UIGradient")
+		pGrad.Rotation = 90
+		pGrad.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(210, 218, 226))
+		pGrad.Parent = plusBtn
 
-		local idCopy = sc.Id
-		buyBtn.MouseButton1Click:Connect(function()
+		local idCopy = sDef.Id
+		plusBtn.MouseButton1Click:Connect(function()
 			playSFX(sfxUpgrade, 0.4)
 			UpgradePlanetValueEvent:FireServer(idCopy, false)
 		end)
 
-		qSlotCardsUI[sc.Id] = {
+		qSlotCardsUI[sDef.Id] = {
 			LevelLabel = lvlLbl,
-			StatLabel = statLbl,
-			Button = buyBtn,
-			BtnGradient = btnGrad,
+			StatLabel = titleLbl,
+			Button = plusBtn,
+			BtnGradient = pGrad,
+			Pips = pips,
+			StatColor = sDef.Color,
 		}
 	end
+
+	local hintLbl = Instance.new("TextLabel")
+	hintLbl.Size = UDim2.new(1, -12, 0, 16)
+	hintLbl.Position = UDim2.new(0, 6, 1, -18)
+	hintLbl.BackgroundTransparency = 1
+	hintLbl.Text = "Press Keys [1]-[8] or [+] to upgrade • Max 7 pts per stat (33 @ Lv.45)"
+	hintLbl.TextColor3 = Color3.fromRGB(185, 206, 238)
+	hintLbl.Font = Enum.Font.GothamBold
+	hintLbl.TextSize = 9
+	hintLbl.ZIndex = 7
+	hintLbl.Parent = qInnerBody
 end
 
 local bottomLeftDock = Instance.new("Frame")
 bottomLeftDock.Name = "LeftBeveledButtonGrid"
-bottomLeftDock.Size = UDim2.new(0, 212, 0, 238)
-bottomLeftDock.Position = UDim2.new(0, 16, 0, 146)
+bottomLeftDock.Size = UDim2.new(0, 218, 0, 246)
+bottomLeftDock.Position = UDim2.new(0, 16, 0, 154)
 bottomLeftDock.BackgroundTransparency = 1
 bottomLeftDock.Parent = inGameHUD
 
 do
 	local dockGrid = Instance.new("UIGridLayout")
-	dockGrid.CellSize = UDim2.new(0, 102, 0, 52)
+	dockGrid.CellSize = UDim2.new(0, 104, 0, 54)
 	dockGrid.CellPadding = UDim2.new(0, 8, 0, 8)
 	dockGrid.HorizontalAlignment = Enum.HorizontalAlignment.Left
 	dockGrid.VerticalAlignment = Enum.VerticalAlignment.Top
@@ -4326,225 +3698,96 @@ do
 
 	local dockBtnOrder = 0
 	local function makeSimulatorActionBtn(
-		fallbackEmoji: string,
+		paletteKey: string,
 		imageAsset: string,
 		label: string,
-		accentC: Color3,
 		onClick: () -> ()
-	)
+	): TextLabel
 		dockBtnOrder += 1
 		local btn = Instance.new("TextButton")
 		btn.LayoutOrder = dockBtnOrder
-		btn.BackgroundColor3 = Color3.fromRGB(27, 45, 88)
 		btn.Text = ""
 		btn.Parent = bottomLeftDock
-		addCorner(btn, 12)
-		local bStroke = addBorderStroke(btn, Color3.fromRGB(8, 12, 22), 3.0)
-		addGradient(btn, Color3.fromRGB(44, 72, 136), Color3.fromRGB(24, 38, 76), 90)
-
-		local topGloss = Instance.new("Frame")
-		topGloss.Size = UDim2.new(1, -10, 0.42, 0)
-		topGloss.Position = UDim2.new(0, 5, 0, 3)
-		topGloss.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-		topGloss.BackgroundTransparency = 0.88
-		topGloss.BorderSizePixel = 0
-		topGloss.Parent = btn
-		addCorner(topGloss, 8)
-
-		local emojiBg = Instance.new("TextLabel")
-		emojiBg.Size = UDim2.new(0, 36, 0, 36)
-		emojiBg.Position = UDim2.new(0, 5, 0.5, -18)
-		emojiBg.BackgroundTransparency = 1
-		emojiBg.Text = fallbackEmoji
-		emojiBg.TextSize = 22
-		emojiBg.Font = Enum.Font.GothamBlack
-		emojiBg.Parent = btn
+		local bStroke = UITheme.StyleBevelButton(btn, paletteKey, 12)
+		local pal = (UITheme.Palettes :: any)[paletteKey] or UITheme.Palettes.Gold
 
 		local iconImg = Instance.new("ImageLabel")
-		iconImg.Size = UDim2.new(0, 38, 0, 38)
-		iconImg.Position = UDim2.new(0, 4, 0.5, -19)
+		iconImg.Size = UDim2.new(0, 30, 0, 30)
+		iconImg.Position = UDim2.new(0, 7, 0.5, -16)
 		iconImg.BackgroundTransparency = 1
 		iconImg.Image = imageAsset
 		iconImg.ScaleType = Enum.ScaleType.Fit
-		iconImg.ZIndex = 2
+		iconImg.ZIndex = 3
 		iconImg.Parent = btn
-		addCorner(iconImg, 8)
 
 		local lb = Instance.new("TextLabel")
-		lb.Size = UDim2.new(1, -46, 1, 0)
-		lb.Position = UDim2.new(0, 44, 0, 0)
+		lb.Size = UDim2.new(1, -40, 1, -4)
+		lb.Position = UDim2.new(0, 39, 0, 0)
 		lb.BackgroundTransparency = 1
 		lb.Text = label
-		lb.TextColor3 = Color3.fromRGB(255, 255, 255)
+		lb.TextColor3 = pal.Ink
 		lb.Font = Enum.Font.GothamBlack
 		lb.TextSize = 11
 		lb.TextWrapped = true
 		lb.TextXAlignment = Enum.TextXAlignment.Left
+		lb.ZIndex = 3
 		lb.Parent = btn
-		addTextStroke(lb, 1.8)
 
 		btn.MouseEnter:Connect(function()
 			playSFX(sfxHover, 0.08, 0.06)
-			bStroke.Color = accentC
+			bStroke.Color = Color3.fromRGB(255, 255, 255)
 		end)
 		btn.MouseLeave:Connect(function()
-			bStroke.Color = Color3.fromRGB(8, 12, 22)
+			bStroke.Color = UITheme.Outline
 		end)
 		btn.MouseButton1Click:Connect(onClick)
+		return lb
 	end
 
-	makeSimulatorActionBtn("🛸", CUSTOM_UI_ICONS.Drones, "DRONES", Color3.fromRGB(88, 232, 44), function()
+	-- 4 Reference Glossy Palettes + @classicdivines Dark-Ink Vector Icons!
+	makeSimulatorActionBtn("Gold", CUSTOM_UI_ICONS.BoxDark, "DRONES", function()
 		toggleTab("Drones", "DRONE SHOP")
 	end)
 
-	makeSimulatorActionBtn("🛒", CUSTOM_UI_ICONS.Shop, "SHOP", Color3.fromRGB(255, 205, 55), function()
-		toggleTab("PlanetValue", "PLANET UPGRADES")
+	makeSimulatorActionBtn("Teal", CUSTOM_UI_ICONS.BasketDark, "ATTRIBUTES", function()
+		toggleTab("PlanetValue", "8-STAT ATTRIBUTES")
 	end)
 
-	makeSimulatorActionBtn("📜", CUSTOM_UI_ICONS.Quests, "QUESTS", Color3.fromRGB(255, 215, 75), function()
-		playSFX(sfxClick, 0.28)
-		topInfoPinned = not topInfoPinned
-		updateTopTelemetryVisibility()
-	end)
-
-	makeSimulatorActionBtn("🛰️", CUSTOM_UI_ICONS.Stations, "STATIONS", Color3.fromRGB(245, 105, 205), function()
-		toggleTab("WarpAscend", "STATIONS & WARP")
-	end)
-
-	makeSimulatorActionBtn("🧬", CUSTOM_UI_ICONS.Evolve, "EVOLVE", Color3.fromRGB(190, 110, 255), function()
-		toggleTab("Evolution", "EVOLUTION TREE")
-	end)
-
-	makeSimulatorActionBtn("🎨", CUSTOM_UI_ICONS.Customize, "CUSTOMIZE", Color3.fromRGB(110, 215, 255), function()
-		playSFX(sfxClick, 0.28)
-		modalFrame.Visible = false
-		activeTab = nil
-		isCustomizingOverlayOpen = true
-		switchMainMenuTab("Customize")
-		refreshUI()
-	end)
-
-	makeSimulatorActionBtn("🧬", CUSTOM_UI_ICONS.Evolve, "CLASS PATH", Color3.fromRGB(108, 248, 56), function()
+	makeSimulatorActionBtn("Ice", CUSTOM_UI_ICONS.RebirthDark, "CLASS PATH", function()
 		toggleTab("DronePath", "DIEP.IO DRONE PATH")
 	end)
 
-	makeSimulatorActionBtn("🌀", CUSTOM_UI_ICONS.Stations, "HUB WARP", Color3.fromRGB(120, 245, 205), function()
-		playSFX(sfxLaunch, 0.35)
-		localPlanetPos = HUB_SPAWN_POS
-		localVelocity = Vector3.zero
-		TeleportToHubEvent:FireServer()
+	makeSimulatorActionBtn("Pink", CUSTOM_UI_ICONS.GearDark, "SKINS", function()
+		toggleTab("PlanetSkins", "PLANET SKINS")
 	end)
-end
 
--- ============================================================================
--- 9. EVOLUTION TREE & 6-TRACK PLANET UPGRADES PAGES
--- ============================================================================
-local evoNodeButtons: { [string]: { Button: TextButton, Stroke: UIStroke } } = {}
-do
-	local evoList = Instance.new("UIListLayout")
-	evoList.Padding = UDim.new(0, 10)
-	evoList.Parent = evolutionPage
+	makeSimulatorActionBtn("Gold", CUSTOM_UI_ICONS.DiceDark, "SPIN", function()
+		toggleTab("SpinWheel", "LUCKY SPIN WHEEL")
+	end)
 
-for _, bInfo in ipairs(SpeciesConfig.BranchOrder) do
-	local branchRow = Instance.new("Frame")
-	branchRow.Size = UDim2.new(1, -12, 0, 132)
-	branchRow.BackgroundColor3 = Color3.fromRGB(14, 20, 36)
-	branchRow.Parent = evolutionPage
-	addCorner(branchRow, 10)
-	addBorderStroke(branchRow, bInfo.Color, 1.2)
+	makeSimulatorActionBtn("Teal", CUSTOM_UI_ICONS.GemDark, "CODES & GIFTS", function()
+		toggleTab("BoostsRewards", "CODES & REWARDS")
+	end)
 
-	local bHdr = Instance.new("TextLabel")
-	bHdr.Size = UDim2.new(0, 175, 1, -16)
-	bHdr.Position = UDim2.new(0, 12, 0, 8)
-	bHdr.BackgroundTransparency = 1
-	bHdr.Text = (bInfo.Title or bInfo.Name) .. "\n\n" .. (bInfo.Subtitle or "")
-	bHdr.TextColor3 = bInfo.Color
-	bHdr.Font = Enum.Font.GothamBlack
-	bHdr.TextSize = 12
-	bHdr.TextWrapped = true
-	bHdr.TextXAlignment = Enum.TextXAlignment.Left
-	bHdr.Parent = branchRow
+	makeSimulatorActionBtn("Ice", CUSTOM_UI_ICONS.HoverboardDark, "STATIONS", function()
+		toggleTab("WarpAscend", "STATIONS & WARP")
+	end)
 
-	local nContainer = Instance.new("Frame")
-	nContainer.Size = UDim2.new(1, -198, 1, -14)
-	nContainer.Position = UDim2.new(0, 192, 0, 7)
-	nContainer.BackgroundTransparency = 1
-	nContainer.Parent = branchRow
-
-	local nGrid = Instance.new("UIGridLayout")
-	nGrid.CellSize = UDim2.new(0, 148, 1, 0)
-	nGrid.CellPadding = UDim2.new(0, 10, 0, 0)
-	nGrid.Parent = nContainer
-
-	local branchNodes = {}
-	for _, node in pairs(SpeciesConfig.EvolutionNodes) do
-		if node.Branch == bInfo.Id then
-			table.insert(branchNodes, node)
+	diepHUD.HubModeBtnLbl = makeSimulatorActionBtn("Pink", CUSTOM_UI_ICONS.KeyDark, "LAUNCH SPACE", function()
+		if currentState.InSpaceArena then
+			playSFX(sfxLaunch, 0.35)
+			localVelocity = Vector3.zero
+			diepHUD.ReturnToHub:FireServer()
+		else
+			diepHUD.PlayKenneySFX("doorOpen_000.ogg", 0.45, 1.0)
+			diepHUD.EnterSpaceArena:FireServer()
 		end
-	end
-	table.sort(branchNodes, function(a, b)
-		return a.Tier < b.Tier
 	end)
-
-	for _, node in ipairs(branchNodes) do
-		local nCard = Instance.new("Frame")
-		nCard.BackgroundColor3 = Color3.fromRGB(10, 14, 26)
-		nCard.Parent = nContainer
-		addCorner(nCard, 8)
-		local nStroke = addBorderStroke(nCard, bInfo.Color, 1.2)
-
-		local nTitle = Instance.new("TextLabel")
-		nTitle.Size = UDim2.new(1, -10, 0, 20)
-		nTitle.Position = UDim2.new(0, 5, 0, 4)
-		nTitle.BackgroundTransparency = 1
-		nTitle.Text = string.format("T%d // %s", node.Tier, node.Name)
-		nTitle.TextColor3 = Color3.fromRGB(240, 246, 255)
-		nTitle.Font = Enum.Font.GothamBlack
-		nTitle.TextSize = 11
-		nTitle.TextWrapped = true
-		nTitle.Parent = nCard
-
-		local nPerk = Instance.new("TextLabel")
-		nPerk.Size = UDim2.new(1, -10, 0, 38)
-		nPerk.Position = UDim2.new(0, 5, 0, 25)
-		nPerk.BackgroundTransparency = 1
-		nPerk.Text = node.PerkSummary
-		nPerk.TextColor3 = Color3.fromRGB(120, 235, 185)
-		nPerk.Font = Enum.Font.GothamMedium
-		nPerk.TextSize = 10
-		nPerk.TextWrapped = true
-		nPerk.Parent = nCard
-
-		local nCost = Instance.new("TextLabel")
-		nCost.Size = UDim2.new(1, -10, 0, 16)
-		nCost.Position = UDim2.new(0, 5, 0, 64)
-		nCost.BackgroundTransparency = 1
-		nCost.Text = formatCost(node.Cost)
-		nCost.TextColor3 = Color3.fromRGB(255, 220, 95)
-		nCost.Font = Enum.Font.GothamBold
-		nCost.TextSize = 10
-		nCost.Parent = nCard
-
-		local nBtn = Instance.new("TextButton")
-		nBtn.Size = UDim2.new(1, -12, 0, 28)
-		nBtn.Position = UDim2.new(0, 6, 1, -33)
-		nBtn.BackgroundColor3 = bInfo.Color
-		nBtn.Text = "EVOLVE"
-		nBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-		nBtn.Font = Enum.Font.GothamBlack
-		nBtn.TextSize = 11
-		nBtn.Parent = nCard
-		addCorner(nBtn, 6)
-
-		nBtn.MouseButton1Click:Connect(function()
-			playSFX(sfxEvolve, 0.45)
-			UnlockEvolutionEvent:FireServer(node.Id)
-		end)
-
-		evoNodeButtons[node.Id] = { Button = nBtn, Stroke = nStroke }
-	end
 end
-end
+
+-- ============================================================================
+-- 9. DIEP.IO 8-STAT ATTRIBUTE UPGRADE CARDS (`PlanetValue`)
+-- ============================================================================
 
 -- Planet Value Upgrades Grid (6 Upgrade Tracks with +1 Level & BUY MAX!)
 local upgradeCardsUI: { [string]: { LevelLabel: TextLabel, CostLabel: TextLabel, BuyOneBtn: TextButton, BuyMaxBtn: TextButton } } = {}
@@ -4577,7 +3820,7 @@ for _, upg in ipairs(PlanetConfig.PlanetUpgrades) do
 	lvlLbl.Size = UDim2.new(0, 100, 0, 22)
 	lvlLbl.Position = UDim2.new(1, -112, 0, 9)
 	lvlLbl.BackgroundTransparency = 1
-	lvlLbl.Text = "Lv. 0 / 75"
+	lvlLbl.Text = string.format("0 / %d", upg.MaxLevel or 7)
 	lvlLbl.TextColor3 = Color3.fromRGB(85, 225, 250)
 	lvlLbl.Font = Enum.Font.GothamBlack
 	lvlLbl.TextSize = 12
@@ -4600,7 +3843,7 @@ for _, upg in ipairs(PlanetConfig.PlanetUpgrades) do
 	costLbl.Size = UDim2.new(1, -28, 0, 20)
 	costLbl.Position = UDim2.new(0, 14, 0, 76)
 	costLbl.BackgroundTransparency = 1
-	costLbl.Text = "Cost: ..."
+	costLbl.Text = "Cost: 1 Stat Point"
 	costLbl.TextColor3 = Color3.fromRGB(105, 240, 165)
 	costLbl.Font = Enum.Font.GothamBold
 	costLbl.TextSize = 12
@@ -4702,7 +3945,7 @@ end
 
 local function rebuildOrbitingDrones()
 	local owned = currentState.Companions or currentState.OwnedCompanions or {}
-	local sigParts = { tostring(is2DMenuActive()) }
+	local sigParts = { tostring(is2DMenuActive()), tostring(currentState.InSpaceArena == true) }
 	for _, entry in ipairs(owned) do
 		if entry.Equipped then
 			local isGold = (entry.IsGolden == true) or (entry.Golden == true)
@@ -4727,7 +3970,7 @@ local function rebuildOrbitingDrones()
 	end
 	table.clear(activeDroneModels)
 
-	if is2DMenuActive() then
+	if is2DMenuActive() or (not currentState.InSpaceArena) then
 		return
 	end
 
@@ -4946,7 +4189,7 @@ StickyBombFXEvent.OnClientEvent:Connect(function(action: string, ownerUserId: nu
 			end
 		end
 		if type(payload) == "table" then
-			playSFX(sfxEvolve, 0.42, 0.14)
+			diepHUD.PlayKenneySFX("explosionCrunch_00" .. tostring(math.random(0, 4)) .. ".ogg", 0.45, 1.0)
 			for _, blast in ipairs(payload) do
 				if typeof(blast.Pos) == "Vector3" then
 					spawnVoxelBlastFX(blast.Pos, blast.Radius or 32, blast.Color or Color3.fromRGB(255, 95, 45), blast.Damage)
@@ -4955,6 +4198,9 @@ StickyBombFXEvent.OnClientEvent:Connect(function(action: string, ownerUserId: nu
 		end
 		return
 	elseif action == "Attach" and type(payload) == "table" and payload.BombId then
+		if ownerUserId == localPlayer.UserId then
+			diepHUD.PlayKenneySFX("doorClose_000.ogg", 0.14, 1.45)
+		end
 		local bColor = payload.Color or Color3.fromRGB(255, 85, 45)
 		local bScale = payload.Scale or 1.0
 		local destPos = payload.WorldPos or localPlanetPos
@@ -5002,6 +4248,136 @@ StickyBombFXEvent.OnClientEvent:Connect(function(action: string, ownerUserId: nu
 	end
 end)
 
+-- ============================================================================
+-- 9B. HOMING 3D DIEP.IO PROJECTILES & HUB PROXIMITY PROMPTS
+-- ============================================================================
+do
+	ProximityPromptService.PromptTriggered:Connect(function(prompt: ProximityPrompt, triggerPlayer: Player)
+		if triggerPlayer ~= localPlayer then
+			return
+		end
+		local action = prompt:GetAttribute("HubAction")
+		if type(action) ~= "string" then
+			return
+		end
+		if action == "LaunchArena" then
+			diepHUD.PlayKenneySFX("doorOpen_000.ogg", 0.45, 1.0)
+			diepHUD.EnterSpaceArena:FireServer()
+		elseif action == "RollDrones" then
+			toggleTab("Drones", "DRONE SHOP")
+		elseif action == "SpinWheel" then
+			toggleTab("SpinWheel", "LUCKY SPIN WHEEL")
+		elseif action == "Codes" or action == "GroupRewards" then
+			toggleTab("BoostsRewards", "CODES & REWARDS")
+		elseif action == "PlanetSkins" then
+			toggleTab("PlanetSkins", "PLANET SKINS")
+		elseif action == "DronePath" then
+			toggleTab("DronePath", "DIEP.IO DRONE PATH")
+		end
+	end)
+
+	diepHUD.SpawnHomingBullet = function(
+		startPos: Vector3,
+		dir: Vector3,
+		hitPos: Vector3,
+		targetModel: Model?,
+		color: Color3,
+		radius: number?,
+		speed: number?,
+		_style: string?,
+		onImpact: ((Vector3) -> ())?
+	)
+		if (startPos - localPlanetPos).Magnitude > 1150 then
+			return
+		end
+		local diam = math.clamp((radius or 1.45) * 2.0, 1.5, 9.5)
+		local spd = math.clamp(speed or 250, 130, 520)
+		local initDir = (dir.Magnitude > 0.01) and dir.Unit or Vector3.new(0, 0, -1)
+
+		local orb = Instance.new("Part")
+		orb.Name = "DiepHomingBullet"
+		orb.Shape = Enum.PartType.Ball
+		orb.Anchored = true
+		orb.CanCollide = false
+		orb.CastShadow = false
+		orb.Material = Enum.Material.Neon
+		orb.Color = color
+		orb.Size = Vector3.new(diam, diam, diam)
+		orb.CFrame = CFrame.new(startPos)
+
+		local a0 = Instance.new("Attachment")
+		a0.Position = Vector3.new(0, diam * 0.36, 0)
+		a0.Parent = orb
+
+		local a1 = Instance.new("Attachment")
+		a1.Position = Vector3.new(0, -diam * 0.36, 0)
+		a1.Parent = orb
+
+		local tr = Instance.new("Trail")
+		tr.Attachment0 = a0
+		tr.Attachment1 = a1
+		tr.Lifetime = 0.16
+		tr.MinLength = 0.2
+		tr.LightEmission = 0.9
+		tr.Color = ColorSequence.new(color, Color3.fromRGB(255, 255, 255))
+		tr.Transparency = NumberSequence.new(0.15, 1.0)
+		tr.Parent = orb
+
+		orb.Parent = beamFXFolder
+
+		local dist = (hitPos - startPos).Magnitude
+		table.insert(diepHUD.ActiveProjectiles, {
+			Part = orb,
+			Pos = startPos,
+			Dir = initDir,
+			TargetPos = hitPos,
+			TargetModel = targetModel,
+			Speed = spd,
+			Elapsed = 0,
+			MaxTime = math.clamp((dist / spd) + 0.55, 0.28, 2.2),
+			OnImpact = onImpact,
+		})
+	end
+
+	diepHUD.StepProjectiles = function(dt: number)
+		local pool = diepHUD.ActiveProjectiles
+		local i = #pool
+		while i >= 1 do
+			local p = pool[i]
+			p.Elapsed += dt
+			if p.TargetModel and p.TargetModel.Parent then
+				local prim = p.TargetModel.PrimaryPart
+				if prim then
+					p.TargetPos = prim.Position
+				else
+					p.TargetPos = p.TargetModel:GetPivot().Position
+				end
+				local toTarget = p.TargetPos - p.Pos
+				if toTarget.Magnitude > 0.2 then
+					p.Dir = p.Dir:Lerp(toTarget.Unit, math.clamp(dt * 14, 0, 1)).Unit
+				end
+			end
+			p.Pos += p.Dir * (p.Speed * dt)
+			if p.Part and p.Part.Parent then
+				p.Part.CFrame = CFrame.new(p.Pos)
+			end
+			local remain = (p.TargetPos - p.Pos).Magnitude
+			if remain <= math.max(5.5, p.Speed * dt * 1.4) or p.Elapsed >= p.MaxTime or (not p.Part) or (not p.Part.Parent) then
+				if p.Part and p.Part.Parent then
+					p.Part:Destroy()
+				end
+				if p.OnImpact then
+					p.OnImpact(p.TargetModel and p.TargetPos or p.Pos)
+				end
+				local last = #pool
+				pool[i] = pool[last]
+				pool[last] = nil
+			end
+			i -= 1
+		end
+	end
+end
+
 DroneBeamFXEvent.OnClientEvent:Connect(function(
 	shooterUserId: number,
 	targetModel: Model?,
@@ -5020,54 +4396,80 @@ DroneBeamFXEvent.OnClientEvent:Connect(function(
 
 	local style = (type(fxData) == "table" and fxData.Style) or "Standard"
 	local beamColor = (type(fxData) == "table" and fxData.BeamColor) or Color3.fromRGB(115, 235, 255)
+	local bRadius = (type(fxData) == "table" and fxData.BulletRadius) or (style == "HeavySlug" and 2.7 or (style == "RapidBolt" and 1.1 or 1.45))
+	local bSpeed = (type(fxData) == "table" and fxData.BulletSpeed) or (style == "SniperBeam" and 390 or (style == "HeavySlug" and 215 or 265))
 
-	if shooterUserId == localPlayer.UserId then
+	local isLocal = (shooterUserId == localPlayer.UserId)
+	local originPos = localPlanetPos
+	local fxColor = isLocal and beamColor or Color3.fromRGB(255, 115, 95)
+
+	if isLocal then
 		if targetModel and targetModel.Parent and not destroyed then
 			activeDroneTarget = targetModel
 		elseif destroyed and activeDroneTarget == targetModel then
 			activeDroneTarget = nil
 		end
-
 		local dInfo = findActiveDroneByUid(type(fxData) == "table" and fxData.DroneUid or nil)
-		local startPos = getDroneMuzzlePos(dInfo)
-		local c = (type(fxData) == "table" and fxData.BeamColor) or (dInfo and dInfo.BeamColor) or beamColor
+		originPos = getDroneMuzzlePos(dInfo)
+		fxColor = (type(fxData) == "table" and fxData.BeamColor) or (dInfo and dInfo.BeamColor) or beamColor
 
-		if style == "SpreadPellet" and type(fxData) == "table" and type(fxData.PelletHits) == "table" then
-			for _, pt in ipairs(fxData.PelletHits) do
-				if typeof(pt) == "Vector3" then
-					spawnLaserBeamSegment(startPos, pt, c, 0.36, 0.16)
-				end
-			end
-		elseif style == "HeavySlug" then
-			spawnLaserBeamSegment(startPos, targetPos, c, 1.55, 0.30)
-			if type(fxData) == "table" and (fxData.BlastRadius or 0) > 0 then
-				spawnVoxelBlastFX(targetPos, math.min(22, fxData.BlastRadius), c, nil)
-			end
+		if style == "HeavySlug" then
+			diepHUD.PlayKenneySFX("laserLarge_00" .. tostring(math.random(0, 4)) .. ".ogg", 0.34, 0.85)
 		elseif style == "SniperBeam" then
-			spawnLaserBeamSegment(startPos, targetPos, c, 0.42, 0.32)
+			diepHUD.PlayKenneySFX("laserLarge_00" .. tostring(math.random(0, 4)) .. ".ogg", 0.30, 1.25)
 		elseif style == "RapidBolt" then
-			spawnLaserBeamSegment(startPos, targetPos, c, 0.32, 0.12)
+			diepHUD.PlayKenneySFX("laserSmall_00" .. tostring(math.random(0, 4)) .. ".ogg", 0.19, 1.25)
 		else
-			spawnLaserBeamSegment(startPos, targetPos, c, 0.58, 0.20)
+			diepHUD.PlayKenneySFX("laserSmall_00" .. tostring(math.random(0, 4)) .. ".ogg", 0.25, 1.02)
+		end
+		if destroyed then
+			diepHUD.PlayKenneySFX("explosionCrunch_00" .. tostring(math.random(0, 4)) .. ".ogg", 0.36, 1.1)
 		end
 	else
 		local pFolder = Workspace:FindFirstChild("PlayerPlanets")
 		if pFolder then
 			for _, pm in ipairs(pFolder:GetChildren()) do
 				if pm:IsA("Model") and pm:GetAttribute("OwnerUserId") == shooterUserId then
-					spawnLaserBeamSegment(pm:GetPivot().Position, targetPos, Color3.fromRGB(255, 115, 95), 0.65, 0.20)
+					originPos = pm:GetPivot().Position
 					break
 				end
 			end
 		end
 	end
 
-	-- Impact Spark & Floating Damage Callout (visible even for Long-Range Sniper hits!)
-	if totalDamage and totalDamage > 0 then
-		local initSz = destroyed and 6.0 or ((style == "HeavySlug") and 5.2 or 2.8)
-		local col = destroyed and Color3.fromRGB(255, 215, 75) or beamColor
-		local txt = (destroyed and "💥 -" or "-") .. PlanetConfig.FormatNumber(totalDamage)
-		spawnHitImpactFX(targetPos, col, initSz, txt, col, 0.32)
+	local function emitImpactFX(impPos: Vector3)
+		if totalDamage and totalDamage > 0 then
+			local initSz = destroyed and 6.0 or ((style == "HeavySlug") and 5.2 or 2.8)
+			local col = destroyed and Color3.fromRGB(255, 215, 75) or fxColor
+			local txt = (destroyed and "💥 -" or "-") .. PlanetConfig.FormatNumber(totalDamage)
+			spawnHitImpactFX(impPos, col, initSz, txt, col, 0.32)
+		end
+		if isLocal and style == "HeavySlug" and type(fxData) == "table" and (fxData.BlastRadius or 0) > 0 then
+			spawnVoxelBlastFX(impPos, math.min(22, fxData.BlastRadius), fxColor, nil)
+		end
+	end
+
+	local bullets = (type(fxData) == "table" and type(fxData.Bullets) == "table") and fxData.Bullets or nil
+	if bullets and #bullets > 0 then
+		for idx, b in ipairs(bullets) do
+			local bHit = (typeof(b.HitPos) == "Vector3") and b.HitPos or targetPos
+			local bDir = (typeof(b.Dir) == "Vector3" and b.Dir.Magnitude > 0.01) and b.Dir.Unit or (bHit - originPos).Unit
+			local bStart = (style == "Octo360" or style == "Flank") and (localPlanetPos + bDir * 9) or originPos
+			diepHUD.SpawnHomingBullet(
+				bStart,
+				bDir,
+				bHit,
+				b.TargetModel,
+				fxColor,
+				bRadius,
+				bSpeed,
+				style,
+				(idx == 1) and emitImpactFX or nil
+			)
+		end
+	else
+		local fallbackDir = (targetPos - originPos).Magnitude > 0.1 and (targetPos - originPos).Unit or Vector3.new(0, 0, -1)
+		diepHUD.SpawnHomingBullet(originPos, fallbackDir, targetPos, targetModel, fxColor, bRadius, bSpeed, style, emitImpactFX)
 	end
 end)
 
@@ -5115,6 +4517,8 @@ local function getMissionProgressLocal(goalType: string): number
 		return (currentState.Rates and currentState.Rates.DrillPower) or 1
 	elseif goalType == "PlanetValue" then
 		return currentState.PlanetValueScore or 0
+	elseif goalType == "LevelReached" then
+		return currentState.Level or 1
 	end
 	return 0
 end
@@ -5127,67 +4531,68 @@ local function formatSecondsMMSS(sec: number): string
 end
 
 refreshUI = function()
-	local menu2D = is2DMenuActive()
-	genesisContainer.Visible = menu2D
-	inGameHUD.Visible = not menu2D
-	launchBtn.Text = isCustomizingOverlayOpen and "🚀 APPLY & RETURN TO SPACE!" or "🚀 PLAY & SPAWN IN GALACTIC HUB!"
+	local inSpace = (currentState.InSpaceArena == true)
+	inGameHUD.Visible = true
+	bottomDroneSlotsBar.Visible = inSpace
+	if diepHUD.HPBarFrame then
+		diepHUD.HPBarFrame.Visible = inSpace
+	end
+	if diepHUD.AutoFireBtn then
+		diepHUD.AutoFireBtn.Visible = inSpace
+	end
+	if diepHUD.HubLaunchBanner then
+		diepHUD.HubLaunchBanner.Visible = (not inSpace) and (not modalFrame.Visible)
+	end
+	if diepHUD.LeaderboardFrame then
+		diepHUD.LeaderboardFrame.Visible = true
+	end
+	if diepHUD.HubModeBtnLbl then
+		diepHUD.HubModeBtnLbl.Text = inSpace and "RETURN HUB" or "LAUNCH SPACE"
+	end
 
 	pcall(function()
-		StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Chat, not menu2D)
+		StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Chat, true)
 	end)
 
 	refreshShowroomAndActivePlanetModels()
 	rebuildOrbitingDrones()
 
-	if menu2D then
-		local pt = PlanetConfig.PlanetTypes[currentState.Look.Biome] or PlanetConfig.PlanetTypes.Terrestrial
-		local sp = SpeciesConfig.Species[currentState.SpeciesId] or SpeciesConfig.Species.Terranauts
-		local covName = currentState.Look.LandCoverage or "MajorContinents"
-		for _, cDef in ipairs(PlanetConfig.LandCoverages) do
-			if cDef.Id == covName then
-				covName = cDef.Name
-				break
-			end
-		end
-		playSummaryLabel.Text = string.format(
-			"• Planet Name: %s\n• Planet Class: %s (%s)\n• Continent Coverage: %s\n• Land Material: %s\n• Water Material: %s\n• Surface Landmarks: %s\n• Founding Species: %s\n\n✅ Class Pros: %s",
-			tostring(currentState.Look.PlanetName),
-			pt.Name,
-			pt.Tagline,
-			covName,
-			tostring(currentState.Look.LandMaterial),
-			tostring(currentState.Look.WaterMaterial),
-			tostring(currentState.Look.SurfaceFeature),
-			sp.Name,
-			table.concat(pt.Advantages, ", ")
-		)
-
-		for lookKey, btnMap in pairs(lookOptionButtons) do
-			local activeVal = (currentState.Look :: any)[lookKey]
-			for id, ui in pairs(btnMap) do
-				if id == activeVal then
-					ui.Button.BackgroundColor3 = Color3.fromRGB(35, 160, 95)
-					ui.Stroke.Color = Color3.fromRGB(100, 250, 150)
-					ui.Stroke.Thickness = 2.2
-				else
-					ui.Button.BackgroundColor3 = Color3.fromRGB(38, 52, 92)
-					ui.Stroke.Color = Color3.fromRGB(255, 255, 255)
-					ui.Stroke.Thickness = 1.2
-				end
+	-- Sync Planet Skins picker, Lucky Spin Wheel & Join Group Chest states
+	do
+		local activeSkin = (currentState.Look and currentState.Look.PlanetType) or (currentState.Look and currentState.Look.Biome) or "Terrestrial"
+		if diepHUD.SkinEquipBtns then
+			for skinId, eqBtn in pairs(diepHUD.SkinEquipBtns) do
+				local isCur = (skinId == activeSkin)
+				eqBtn.Text = isCur and "★ EQUIPPED" or "EQUIP SKIN"
+				UITheme.StyleBevelButton(eqBtn, isCur and "Gold" or "Teal", 9)
 			end
 		end
 
-		for spId, ui in pairs(speciesSelectButtons) do
-			if spId == currentState.SpeciesId then
-				ui.Button.Text = "✓ SELECTED SPECIES"
-				ui.Button.BackgroundColor3 = Color3.fromRGB(45, 210, 115)
-				ui.Stroke.Thickness = 2.4
-			else
-				local sDef = SpeciesConfig.Species[spId]
-				ui.Button.Text = "SELECT SPECIES"
-				ui.Button.BackgroundColor3 = sDef.PrimaryColor
-				ui.Stroke.Thickness = 1.4
-			end
+		local freeSpins = currentState.FreeSpins or 0
+		local nextIn = math.max(0, math.floor(currentState.NextFreeSpinIn or 0))
+		if diepHUD.SpinStatusLbl then
+			diepHUD.SpinStatusLbl.Text = string.format(
+				"🎡 FREE SPINS: %d  |  NEXT FREE SPIN: %s",
+				freeSpins,
+				(freeSpins > 0 or nextIn <= 0) and "READY NOW!" or formatSecondsMMSS(nextIn)
+			)
+		end
+		if diepHUD.SpinFreeBtn then
+			diepHUD.SpinFreeBtn.Text = (freeSpins > 0)
+				and string.format("🎡 FREE SPIN (%d READY)", freeSpins)
+				or ("⏳ FREE IN " .. formatSecondsMMSS(nextIn))
+			UITheme.StyleBevelButton(diepHUD.SpinFreeBtn, (freeSpins > 0) and "Gold" or "Slate", 12)
+		end
+		if diepHUD.SpinGemsBtn then
+			local cost = PlanetConfig.SpinCostGems or 75
+			local hasGems = (currentState.Gems or 0) >= cost
+			UITheme.StyleBevelButton(diepHUD.SpinGemsBtn, hasGems and "Teal" or "Slate", 12)
+		end
+
+		if diepHUD.GroupChestBtn then
+			local claimed = (currentState.ClaimedGroupReward == true)
+			diepHUD.GroupChestBtn.Text = claimed and "CLAIMED ✓" or "CLAIM CHEST"
+			UITheme.StyleBevelButton(diepHUD.GroupChestBtn, claimed and "Slate" or "Gold", 10)
 		end
 	end
 
@@ -5220,14 +4625,9 @@ refreshUI = function()
 		PlanetConfig.FormatNumber(reqXP),
 		pathHint
 	)
-	topLeftLevelXPLbl.Text = string.format(
-		"⭐ LV.%d  •  %s / %s XP",
-		playerLvl,
-		PlanetConfig.FormatNumber(curXP),
-		PlanetConfig.FormatNumber(reqXP)
-	)
 
 	statCards.Minerals.ValueLabel.Text = PlanetConfig.FormatNumber(res.Minerals or 0)
+	statCards.Gems.ValueLabel.Text = PlanetConfig.FormatNumber(currentState.Gems or 0)
 
 	modalHeaderOreLbl.Text = "⛏ " .. PlanetConfig.FormatNumber(res.Minerals or 0)
 
@@ -5325,49 +4725,6 @@ refreshUI = function()
 		missionBarFill.Size = UDim2.new(1, 0, 1, 0)
 		missionBarText.Text = "COMPLETE"
 		missionRewardLbl.Text = "Ready for Planetary Ascension"
-	end
-
-	-- Update Hub Machine Cards UI
-	local mTiers = currentState.MachineTiers or {}
-	local machineBases: { [string]: { Base: number, Label: string } } = {
-		DysonReactor = { Base = 0.42, Label = "Flux & All-Yield Boost" },
-		TitanRefinery = { Base = 0.48, Label = "Ore & +🔨 Drill Power" },
-		GaiaBioVat = { Base = 0.45, Label = "Spores & Citizen Wave" },
-		AstralObservatory = { Base = 0.50, Label = "Alloy & Gem Discovery" },
-	}
-	for mId, ui in pairs(machineCardsUI) do
-		local mConfig = PlanetConfig.HubMachines[mId]
-		if mConfig and machineBases[mId] then
-			local tier = mTiers[mId] or 0
-			local bInfo = machineBases[mId]
-			ui.TierLabel.Text = string.format("Tier %d / %d", tier, mConfig.MaxTier)
-
-			local curMult = (1 + tier * bInfo.Base) * math.pow(1.35, math.floor(tier / 5))
-			local nxtMult = (1 + (tier + 1) * bInfo.Base) * math.pow(1.35, math.floor((tier + 1) / 5))
-			ui.EffectLabel.Text = string.format(
-				"Current: %sx %s  ➔  Next Tier: %sx",
-				PlanetConfig.FormatNumber(curMult),
-				bInfo.Label,
-				PlanetConfig.FormatNumber(nxtMult)
-			)
-
-			if tier >= mConfig.MaxTier then
-				ui.CostLabel.Text = "MAXIMUM OVERCLOCK TIER REACHED!"
-				ui.BuyOneBtn.Text = "✓ MAXED OUT"
-				ui.BuyMaxBtn.Text = "✓ MAX"
-			else
-				local mult = math.pow(mConfig.CostScale, tier)
-				local cTable = {
-					Minerals = mConfig.BaseCost.Minerals and math.floor(mConfig.BaseCost.Minerals * mult) or nil,
-					Biomass = mConfig.BaseCost.Biomass and math.floor(mConfig.BaseCost.Biomass * mult) or nil,
-					Energy = mConfig.BaseCost.Energy and math.floor(mConfig.BaseCost.Energy * mult) or nil,
-					Tech = mConfig.BaseCost.Tech and math.floor(mConfig.BaseCost.Tech * mult) or nil,
-				}
-				ui.CostLabel.Text = "Next Tier Cost: " .. formatCost(cTable)
-				ui.BuyOneBtn.Text = mConfig.ActionButtonText
-				ui.BuyMaxBtn.Text = "⚡ MAX OVERCLOCK"
-			end
-		end
 	end
 
 	-- Update Deep-Space Stations, Ascension & Cosmic Shard Shop UI
@@ -5610,32 +4967,6 @@ refreshUI = function()
 		end
 	end
 
-	-- Update Evolution Tree Buttons
-	for nodeId, ui in pairs(evoNodeButtons) do
-		local node = SpeciesConfig.EvolutionNodes[nodeId]
-		local isUnlocked = currentState.UnlockedEvolutions[nodeId] == true
-		local isActive = currentState.ActiveEvolutionId == nodeId
-		local parentUnlocked = (node.ParentId == nil) or (currentState.UnlockedEvolutions[node.ParentId] == true)
-
-		if isActive then
-			ui.Button.Text = "★ ACTIVE"
-			ui.Button.BackgroundColor3 = Color3.fromRGB(40, 195, 110)
-			ui.Stroke.Color = Color3.fromRGB(40, 195, 110)
-		elseif isUnlocked then
-			ui.Button.Text = "EQUIP FOCUS"
-			ui.Button.BackgroundColor3 = Color3.fromRGB(50, 135, 220)
-			ui.Stroke.Color = Color3.fromRGB(50, 135, 220)
-		elseif parentUnlocked then
-			ui.Button.Text = "EVOLVE"
-			ui.Button.BackgroundColor3 = node.VisualTrait.GlowColor
-			ui.Stroke.Color = node.VisualTrait.GlowColor
-		else
-			ui.Button.Text = "LOCKED"
-			ui.Button.BackgroundColor3 = Color3.fromRGB(42, 50, 74)
-			ui.Stroke.Color = Color3.fromRGB(36, 44, 64)
-		end
-	end
-
 	-- Update Planet Upgrades Grid (Uses Upgrade Points)
 	local upgPoints = currentState.UpgradePoints or 0
 	for _, upg in ipairs(PlanetConfig.PlanetUpgrades) do
@@ -5712,53 +5043,60 @@ refreshUI = function()
 		end
 	end
 
-	-- Update [Q] Slide-Out Attack Upgrade Popup Slots
-	qHeaderTitle.Text = string.format("⚔️ UPGRADES [Q] • %d PTS", upgPoints)
-	qUpgradeToggleTab.Text = (upgPoints > 0) and string.format("⚔️ [Q] UPGRADES (%d)", upgPoints) or "⚔️ [Q] UPGRADES"
+	-- Update Planet HP Bar & [Q] 8-Stat Build Popup
+	local upgPoints = currentState.UpgradePoints or 0
+	if diepHUD.HPBarFill and diepHUD.HPBarText then
+		local curHP = math.max(0, math.floor((currentState.HP or 120) + 0.5))
+		local maxHP = math.max(1, math.floor((currentState.MaxHP or 120) + 0.5))
+		local ratio = math.clamp(curHP / maxHP, 0, 1)
+		diepHUD.HPBarFill.Size = UDim2.fromScale(ratio, 1)
+		if currentState.ShieldActive then
+			diepHUD.HPBarFill.BackgroundColor3 = Color3.fromRGB(75, 225, 255)
+		elseif ratio > 0.55 then
+			diepHUD.HPBarFill.BackgroundColor3 = Color3.fromRGB(68, 232, 138)
+		elseif ratio > 0.25 then
+			diepHUD.HPBarFill.BackgroundColor3 = Color3.fromRGB(255, 206, 58)
+		else
+			diepHUD.HPBarFill.BackgroundColor3 = Color3.fromRGB(255, 85, 85)
+		end
+		local statusTag = currentState.ShieldActive and " [SHIELD]" or (currentState.IsCloaked and " [CLOAKED]" or "")
+		diepHUD.HPBarText.Text = string.format("HP: %s / %s%s", PlanetConfig.FormatNumber(curHP), PlanetConfig.FormatNumber(maxHP), statusTag)
+	end
 
-	local levelMult = 1 + (playerLvl - 1) * 0.12
-	local permValLvl = (currentState.ShardUpgrades and (currentState.ShardUpgrades.PermValue or currentState.ShardUpgrades.PermDrill)) or 0
-	for _, upg in ipairs(PlanetConfig.PlanetUpgrades) do
+	qHeaderTitle.Text = string.format("⚔️ STAT BUILDS [Q] • %d PTS", upgPoints)
+	qUpgradeToggleTab.Text = (upgPoints > 0) and string.format("⚔️ [Q] STATS (%d)", upgPoints) or "⚔️ [Q] STATS"
+
+	for _, upg in ipairs(PlanetConfig.DiepStats or PlanetConfig.PlanetUpgrades) do
 		local qUI = qSlotCardsUI[upg.Id]
 		if qUI then
 			local lvl = (currentState.PlanetUpgrades and currentState.PlanetUpgrades[upg.Id]) or 0
-			qUI.LevelLabel.Text = string.format("Lv. %d / %d", lvl, upg.MaxLevel)
+			local maxLv = upg.MaxLevel or 7
+			qUI.LevelLabel.Text = string.format("%d/%d", lvl, maxLv)
 
-			if upg.Id == "DroneAttackDamage" then
-				local nxtMult = (1 + (lvl + 1) * 0.30) * math.pow(1.20, math.floor((lvl + 1) / 5))
-				qUI.StatLabel.Text = string.format(
-					"Drone DMG: %.2fx (%s)  ➔  %.2fx",
-					droneDmgMult,
-					PlanetConfig.FormatNumber(droneDamage),
-					nxtMult
-				)
-			elseif upg.Id == "DroneReloadSpeed" then
-				local curCd = rates.FireCooldown or math.max(0.05, 0.45 / (1 + lvl * 0.18))
-				local nxtCd = math.max(0.05, 0.45 / (1 + (lvl + 1) * 0.18))
-				qUI.StatLabel.Text = string.format(
-					"Cooldown: %.2fs  ➔  Next: %.2fs",
-					curCd,
-					nxtCd
-				)
+			if qUI.Pips then
+				for pIdx, pip in ipairs(qUI.Pips) do
+					pip.BackgroundColor3 = (pIdx <= lvl) and (qUI.StatColor or Color3.fromRGB(85, 235, 255)) or Color3.fromRGB(22, 30, 46)
+				end
 			end
 
-			if lvl >= upg.MaxLevel then
-				qUI.Button.Text = "✓ MAXED OUT"
-				qUI.BtnGradient.Color = ColorSequence.new(Color3.fromRGB(70, 82, 105), Color3.fromRGB(50, 60, 82))
+			if lvl >= maxLv then
+				qUI.Button.Text = "✓"
+				qUI.Button.BackgroundColor3 = Color3.fromRGB(64, 82, 102)
+				qUI.Button.TextColor3 = Color3.fromRGB(205, 220, 238)
+			elseif upgPoints >= 1 then
+				qUI.Button.Text = "+"
+				qUI.Button.BackgroundColor3 = qUI.StatColor or Color3.fromRGB(47, 212, 168)
+				qUI.Button.TextColor3 = Color3.fromRGB(16, 22, 34)
 			else
-				local canAfford = upgPoints >= 1
-				qUI.Button.Text = "UPGRADE (1 PT)"
-				if canAfford then
-					qUI.BtnGradient.Color = ColorSequence.new(Color3.fromRGB(108, 248, 56), Color3.fromRGB(46, 188, 20))
-				else
-					qUI.BtnGradient.Color = ColorSequence.new(Color3.fromRGB(92, 102, 130), Color3.fromRGB(62, 70, 96))
-				end
+				qUI.Button.Text = "+"
+				qUI.Button.BackgroundColor3 = Color3.fromRGB(54, 68, 86)
+				qUI.Button.TextColor3 = Color3.fromRGB(160, 178, 200)
 			end
 		end
 	end
 
-	-- Update Sticky Bomb Detonate HUD Button
-	local bombCount = math.max(currentState.StickyBombCount or 0, countLocalStickyBombs())
+	-- Update Sticky Bomb Detonate HUD Button (Space Arena Only)
+	local bombCount = currentState.InSpaceArena and math.max(currentState.StickyBombCount or 0, countLocalStickyBombs()) or 0
 	if bombCount > 0 then
 		detonateBombsBtn.Visible = true
 		local comboPct = math.min(120, (bombCount - 1) * 8)
@@ -5769,15 +5107,16 @@ refreshUI = function()
 		detonateBombsBtn.Visible = false
 	end
 
-	-- Update Diep.io First-Path Tree Tab (`dronePathCardsUI`)
+	-- Update 3-Tier Diep.io Class Tree Tab (`dronePathCardsUI`)
 	do
 		local unlockTier1Lv = (PlanetConfig.DronePathUnlockLevels and PlanetConfig.DronePathUnlockLevels.Tier1) or 5
-		local basicDroneToEvolve: any = nil
 		local ownedClasses: { [string]: boolean } = {}
+		local canEvolveTo: { [string]: boolean } = {}
 		for _, entry in ipairs(ownedDrones) do
 			ownedClasses[entry.Id] = true
-			if entry.Id == "BasicDrone" and not basicDroneToEvolve then
-				basicDroneToEvolve = entry
+			local nextList = PlanetConfig.GetDroneEvolutionChoices(entry.Id, playerLvl)
+			for _, nxtId in ipairs(nextList) do
+				canEvolveTo[nxtId] = true
 			end
 		end
 
@@ -5785,11 +5124,10 @@ refreshUI = function()
 		local pathDef = PlanetConfig.Companions[pathClassId] or PlanetConfig.Companions.BasicDrone
 		if dronePathHeaderLbl then
 			dronePathHeaderLbl.Text = string.format(
-				"🧬 DIEP.IO FIRST PATH: %s (%s) • LEVEL %d  •  Unlocks @ Lv.%d!",
+				"🧬 DIEP.IO DRONE TREE: %s (%s) • LV.%d  •  T1 @ Lv.5  •  T2 @ Lv.15  •  T3 @ Lv.30",
 				string.upper(pathDef.Name),
 				pathDef.RoleTag or "STARTER",
-				playerLvl,
-				unlockTier1Lv
+				playerLvl
 			)
 		end
 
@@ -5801,15 +5139,20 @@ refreshUI = function()
 				if not unlocked then
 					pUI.EvolveBtn.Text = "🔒 REACH LV." .. tostring(reqLv)
 					pUI.EvolveBtn.BackgroundColor3 = Color3.fromRGB(52, 60, 88)
-				elseif basicDroneToEvolve ~= nil then
-					pUI.EvolveBtn.Text = "🧬 CHOOSE THIS PATH"
+					pUI.EvolveBtn.TextColor3 = Color3.fromRGB(220, 232, 248)
+				elseif canEvolveTo[cId] then
+					pUI.EvolveBtn.Text = "🧬 EVOLVE NOW!"
 					pUI.EvolveBtn.BackgroundColor3 = Color3.fromRGB(78, 228, 52)
+					pUI.EvolveBtn.TextColor3 = Color3.fromRGB(16, 28, 14)
 				elseif pathClassId == cId or ownedClasses[cId] then
-					pUI.EvolveBtn.Text = "✓ CHOSEN IN FLEET"
+					pUI.EvolveBtn.Text = "✓ ACTIVE IN FLEET"
 					pUI.EvolveBtn.BackgroundColor3 = Color3.fromRGB(48, 165, 195)
+					pUI.EvolveBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 				else
-					pUI.EvolveBtn.Text = "BUILD BASIC DRONE FIRST"
+					local pName = (cDef.ParentId and PlanetConfig.Companions[cDef.ParentId] and PlanetConfig.Companions[cDef.ParentId].Name) or "Previous"
+					pUI.EvolveBtn.Text = "EVOLVE " .. string.upper(pName) .. " FIRST"
 					pUI.EvolveBtn.BackgroundColor3 = Color3.fromRGB(48, 58, 92)
+					pUI.EvolveBtn.TextColor3 = Color3.fromRGB(190, 208, 235)
 				end
 			end
 		end
@@ -5823,36 +5166,39 @@ end
 
 updateDiepEvoBanner = function()
 	local playerLvl = currentState.Level or 1
-	local unlockTier1Lv = (PlanetConfig.DronePathUnlockLevels and PlanetConfig.DronePathUnlockLevels.Tier1) or 5
-	local equippedBasicEntry: any = nil
+	local evoCandidate: any = nil
+	local choices: { string } = {}
 	for _, entry in ipairs(currentState.Companions or {}) do
-		if entry.Equipped and entry.Id == "BasicDrone" then
-			equippedBasicEntry = entry
-			break
+		if entry.Equipped then
+			local list = PlanetConfig.GetDroneEvolutionChoices(entry.Id, playerLvl)
+			if #list > 0 then
+				evoCandidate = entry
+				choices = list
+				break
+			end
 		end
 	end
 
-	local choices = (equippedBasicEntry and playerLvl >= unlockTier1Lv)
-		and PlanetConfig.GetDroneEvolutionChoices("BasicDrone", playerLvl)
-		or {}
-
-	if (#choices == 0) or is2DMenuActive() or modalFrame.Visible then
+	if (#choices == 0) or is2DMenuActive() or modalFrame.Visible or (not currentState.InSpaceArena) then
 		diepEvoPanel.Visible = false
 		diepToggleBtn.Visible = false
 		return
 	end
 
+	local candDef = PlanetConfig.Companions[evoCandidate.Id]
+	local candName = candDef and candDef.Name or "Drone"
+
 	if isDiepBannerMinimized then
 		diepEvoPanel.Visible = false
 		diepToggleBtn.Visible = true
-		diepToggleBtn.Text = string.format("🧬 BASIC DRONE UPGRADE READY! (%d)", #choices)
+		diepToggleBtn.Text = string.format("🧬 %s UPGRADE READY! (%d)", string.upper(candName), #choices)
 		return
 	end
 
 	diepToggleBtn.Visible = false
 	diepEvoPanel.Visible = true
-	local basicUid = tostring(equippedBasicEntry.Uid)
-	local sig = basicUid .. ":" .. table.concat(choices, ",")
+	local candUid = tostring(evoCandidate.Uid)
+	local sig = candUid .. ":" .. tostring(evoCandidate.Id) .. ":" .. table.concat(choices, ",")
 	if sig == lastDiepSig then
 		return
 	end
@@ -5914,7 +5260,7 @@ updateDiepEvoBanner = function()
 			roleLbl.Parent = cardBtn
 
 			local idCopy = nextId
-			local uidCopy = basicUid
+			local uidCopy = candUid
 			cardBtn.MouseButton1Click:Connect(function()
 				playSFX(sfxEvolve, 0.45)
 				EvolveDronePathEvent:FireServer(idCopy, uidCopy)
@@ -5926,7 +5272,8 @@ end
 -- ============================================================================
 -- 11. 3D CAMERA, FLIGHT CONTROLS, CLICK-TO-TARGET DRONES & STATION DETECTOR
 -- ============================================================================
-(function()
+;(function()
+UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 local camCtrl = {
 	Yaw = 0,
 	Pitch = -0.18,
@@ -5951,6 +5298,15 @@ local moveKeys = {
 	LeftShift = false,
 	LeftControl = false,
 }
+
+function diepHUD.ResetCameraAndControls()
+	camCtrl.LeftDown = false
+	camCtrl.RightDown = false
+	for k, _ in pairs(moveKeys) do
+		moveKeys[k] = false
+	end
+	UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+end
 
 local function buildAimExcludeList(): { Instance }
 	local excludeList: { Instance } = { clientStarsFolder, beamFXFolder, stickyBombsFolder }
@@ -6075,15 +5431,17 @@ end
 
 UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
 	if input.UserInputType == Enum.UserInputType.MouseButton2 then
-		camCtrl.RightDown = true
-		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition
+		if currentState.InSpaceArena or is2DMenuActive() then
+			camCtrl.RightDown = true
+			UserInputService.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition
+		end
 	elseif input.UserInputType == Enum.UserInputType.MouseButton1 and not gameProcessed then
-		if not is2DMenuActive() and not modalFrame.Visible then
+		if currentState.InSpaceArena and (not is2DMenuActive()) and (not modalFrame.Visible) then
 			if not handleHubFoundryClick(Vector2.new(input.Position.X, input.Position.Y)) then
 				camCtrl.LeftDown = true
 				for _, dInfo in ipairs(activeDroneModels) do
 					local reloadLvl = (currentState.PlanetUpgrades and currentState.PlanetUpgrades.DroneReloadSpeed) or 0
-					local effCd = math.max(0.05, ((dInfo.Stats and dInfo.Stats.FireCooldown) or 0.45) / (1 + reloadLvl * 0.18))
+					local effCd = math.max(0.05, ((dInfo.Stats and dInfo.Stats.FireCooldown) or 0.45) / (1 + reloadLvl * 0.14))
 					dInfo.FireTimer = effCd
 				end
 			end
@@ -6108,17 +5466,45 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 			toggleQUpgradePopup()
 		end
 	elseif kc == Enum.KeyCode.R then
-		if not is2DMenuActive() then
-			playSFX(sfxEvolve, 0.45)
+		if currentState.InSpaceArena and (not is2DMenuActive()) then
+			diepHUD.PlayKenneySFX("explosionCrunch_000.ogg", 0.45, 1.0)
 			DetonateStickyBombsEvent:FireServer()
 		end
 	elseif kc == Enum.KeyCode.LeftControl then
 		moveKeys.Q = true
 	elseif kc == Enum.KeyCode.LeftShift then
 		moveKeys.LeftShift = true
-	elseif kc == Enum.KeyCode.E or kc == Enum.KeyCode.F then
+	elseif kc == Enum.KeyCode.E then
+		if currentState.InSpaceArena and (not is2DMenuActive()) and (not modalFrame.Visible) then
+			diepHUD.AutoFireEnabled = not (diepHUD.AutoFireEnabled == true)
+			if diepHUD.UpdateAutoFireVisual then
+				diepHUD.UpdateAutoFireVisual()
+			end
+			playSFX(sfxClick, 0.25)
+			showToast(
+				diepHUD.AutoFireEnabled and "🎯 AUTO-FIRE ON [E]" or "🎯 AUTO-FIRE OFF [E]",
+				diepHUD.AutoFireEnabled and Color3.fromRGB(255, 222, 90) or Color3.fromRGB(165, 210, 245)
+			)
+		end
+	elseif kc == Enum.KeyCode.F then
 		if (not is2DMenuActive()) and (nearestHubMachineId or nearestSpaceStationId) then
 			triggerNearestMachineUI()
+		end
+	elseif isQUpgradeOpen and (not is2DMenuActive()) then
+		local numKeyMap: { [Enum.KeyCode]: number } = {
+			[Enum.KeyCode.One] = 1,
+			[Enum.KeyCode.Two] = 2,
+			[Enum.KeyCode.Three] = 3,
+			[Enum.KeyCode.Four] = 4,
+			[Enum.KeyCode.Five] = 5,
+			[Enum.KeyCode.Six] = 6,
+			[Enum.KeyCode.Seven] = 7,
+			[Enum.KeyCode.Eight] = 8,
+		}
+		local idx = numKeyMap[kc]
+		if idx and PlanetConfig.DiepStats and PlanetConfig.DiepStats[idx] then
+			playSFX(sfxUpgrade, 0.35)
+			UpgradePlanetValueEvent:FireServer(PlanetConfig.DiepStats[idx].Id, false)
 		end
 	end
 end)
@@ -6153,14 +5539,14 @@ UserInputService.InputChanged:Connect(function(input: InputObject, gameProcessed
 		if is2DMenuActive() then
 			camCtrl.CreatorYaw -= input.Delta.X * 0.005
 			camCtrl.CreatorPitch = math.clamp(camCtrl.CreatorPitch - input.Delta.Y * 0.005, -1.1, 1.1)
-		else
+		elseif currentState.InSpaceArena then
 			camCtrl.Yaw -= input.Delta.X * 0.0045
 			camCtrl.Pitch = math.clamp(camCtrl.Pitch - input.Delta.Y * 0.0045, -1.25, 1.25)
 		end
 	elseif input.UserInputType == Enum.UserInputType.MouseWheel and not gameProcessed then
 		if is2DMenuActive() then
 			camCtrl.CreatorZoom = math.clamp(camCtrl.CreatorZoom - input.Position.Z * 5, 34, 95)
-		else
+		elseif currentState.InSpaceArena then
 			camCtrl.Dist = math.clamp(camCtrl.Dist - input.Position.Z * 8, 46, 260)
 		end
 	end
@@ -6171,10 +5557,12 @@ RunService.RenderStepped:Connect(function(dt: number)
 	if not camera then
 		return
 	end
-	camera.CameraType = Enum.CameraType.Scriptable
 
 	local rotSpeed = getRotationSpeedValue()
-	hideServerDuplicateOfMyPlanet(false)
+
+	if diepHUD.StepProjectiles then
+		diepHUD.StepProjectiles(dt)
+	end
 
 	-- Animate 3D Spotlight Model when Drone Shop modal is open
 	if modalFrame.Visible and activeTab == "Drones" and spotlightViewportModel and spotlightViewportModel.Parent then
@@ -6183,23 +5571,26 @@ RunService.RenderStepped:Connect(function(dt: number)
 		)
 	end
 
-	-- 2D MENU PHASE (Initial Setup OR In-Game Customize Planet Overlay): Animate 3D Planet & Species inside `mainViewport`
-	if is2DMenuActive() then
-		spinAngle += dt * rotSpeed * 1.35
-		if vpPlanetModel then
-			vpPlanetModel:PivotTo(CFrame.new(-7, 2, 0) * CFrame.Angles(0, spinAngle, math.rad(8)))
-		end
-		if vpSpeciesModel then
-			vpSpeciesModel:PivotTo(CFrame.new(18, -3, 4) * CFrame.Angles(0, -spinAngle * 0.55, 0))
-		end
-
-		local lookTarget = Vector3.new(2, 0, 0)
-		local orbitRot = CFrame.fromEulerAnglesYXZ(camCtrl.CreatorPitch, camCtrl.CreatorYaw, 0)
-		local vpCamPos = lookTarget + (orbitRot * Vector3.new(0, 4, camCtrl.CreatorZoom))
-		mainViewportCam.CFrame = CFrame.lookAt(vpCamPos, lookTarget)
+	-- HUB LOBBY AVATAR MODE (Normal Roblox Character Walking on Observation Deck!)
+	if not currentState.InSpaceArena then
+		camera.CameraType = Enum.CameraType.Custom
+		camera.FieldOfView = userSettings.BaseFOV
 		sfxThrusterLoop.Volume = 0
+		targetLockCard.Visible = false
+		nearestSpaceStationId = nil
+		nearestHubMachineId = nil
+		proximityPromptBtn.Visible = false
+
+		local char = localPlayer.Character
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		if hum and camera.CameraSubject ~= hum then
+			camera.CameraSubject = hum
+		end
 		return
 	end
+
+	camera.CameraType = Enum.CameraType.Scriptable
+	hideServerDuplicateOfMyPlanet(false)
 
 	-- ACTIVE THIRD-PERSON PLANET GAMEPLAY IN OPEN SPACE!
 	if not localActivePlanetModel or not localActivePlanetModel.Parent then
@@ -6246,6 +5637,15 @@ RunService.RenderStepped:Connect(function(dt: number)
 
 	local targetVel = moveDir * (baseSpeed * boostMult)
 	localVelocity = localVelocity:Lerp(targetVel, math.clamp(dt * 7.5, 0, 1))
+
+	-- Center Nest Black Hole Gravitational Pull (stronger near Event Horizon!)
+	local bhVec = Vector3.new(0, 48, 0) - localPlanetPos
+	local bhDist = bhVec.Magnitude
+	if bhDist > 2 and bhDist < 210 then
+		local pullRatio = 1 - (bhDist / 210)
+		localVelocity += bhVec.Unit * (pullRatio * 185 * dt)
+	end
+
 	local nextPos = localPlanetPos + localVelocity * dt
 	localPlanetPos = Vector3.new(
 		math.clamp(nextPos.X, -250000, 250000),
@@ -6274,7 +5674,47 @@ RunService.RenderStepped:Connect(function(dt: number)
 			local wake = rootPart:FindFirstChild("PlanetarySlipstreamVFX") :: ParticleEmitter?
 			if wake then
 				local spd = localVelocity.Magnitude
-				wake.Rate = (spd > 15) and math.floor(math.clamp(spd * 0.14, 6, 28)) or 0
+				wake.Rate = (spd > 15 and not currentState.IsCloaked) and math.floor(math.clamp(spd * 0.14, 6, 28)) or 0
+			end
+		end
+		-- Visual Stealth Cloak for StalkerDrone when stationary
+		local targetCloak = (currentState.IsCloaked == true)
+		if localActivePlanetModel:GetAttribute("_ClientCloak") ~= targetCloak then
+			localActivePlanetModel:SetAttribute("_ClientCloak", targetCloak)
+			for _, desc in ipairs(localActivePlanetModel:GetDescendants()) do
+				if desc:IsA("BasePart") then
+					if desc:GetAttribute("_OrigTrans") == nil then
+						desc:SetAttribute("_OrigTrans", desc.Transparency)
+					end
+					local orig = (desc:GetAttribute("_OrigTrans") :: number?) or 0
+					if orig < 0.99 then
+						desc.Transparency = targetCloak and math.max(orig, 0.84) or orig
+					end
+				end
+			end
+		end
+	end
+
+	-- Apply visual cloak state on rival PlayerPlanets too
+	local pFolder = Workspace:FindFirstChild("PlayerPlanets")
+	if pFolder then
+		for _, pm in ipairs(pFolder:GetChildren()) do
+			if pm:IsA("Model") and pm:GetAttribute("OwnerUserId") ~= localPlayer.UserId then
+				local rCloak = (pm:GetAttribute("IsCloaked") == true)
+				if pm:GetAttribute("_ClientCloak") ~= rCloak then
+					pm:SetAttribute("_ClientCloak", rCloak)
+					for _, desc in ipairs(pm:GetDescendants()) do
+						if desc:IsA("BasePart") then
+							if desc:GetAttribute("_OrigTrans") == nil then
+								desc:SetAttribute("_OrigTrans", desc.Transparency)
+							end
+							local orig = (desc:GetAttribute("_OrigTrans") :: number?) or 0
+							if orig < 0.99 then
+								desc.Transparency = rCloak and 0.94 or orig
+							end
+						end
+					end
+				end
 			end
 		end
 	end
@@ -6301,7 +5741,7 @@ RunService.RenderStepped:Connect(function(dt: number)
 
 			local desiredPos: Vector3
 			if leash > 0 and (aimedTarget ~= nil or camCtrl.LeftDown) then
-				-- Long-Range Scout / Sniper physically flies very far out toward target/cursor!
+				-- Long-Range Scout / Sniper / Ranger physically flies very far out toward target/cursor!
 				local focusPoint = aimedTarget and aimedTarget:GetPivot().Position or aimWorldPos
 				local offsetFromPlanet = focusPoint - localPlanetPos
 				local distToFocus = offsetFromPlanet.Magnitude
@@ -6316,39 +5756,54 @@ RunService.RenderStepped:Connect(function(dt: number)
 			dInfo.RecoilOffset = dInfo.RecoilOffset:Lerp(Vector3.zero, math.clamp(dt * 12, 0, 1))
 			dInfo.CurrentPos = dInfo.CurrentPos:Lerp(desiredPos + dInfo.RecoilOffset, math.clamp(dt * 9.5, 0, 1))
 			dInfo.Model:PivotTo(CFrame.lookAt(dInfo.CurrentPos, aimWorldPos))
+
+			local dCloak = (currentState.IsCloaked == true)
+			if dInfo.Model:GetAttribute("_ClientCloak") ~= dCloak then
+				dInfo.Model:SetAttribute("_ClientCloak", dCloak)
+				for _, desc in ipairs(dInfo.Model:GetDescendants()) do
+					if desc:IsA("BasePart") then
+						if desc:GetAttribute("_OrigTrans") == nil then
+							desc:SetAttribute("_OrigTrans", desc.Transparency)
+						end
+						local orig = (desc:GetAttribute("_OrigTrans") :: number?) or 0
+						if orig < 0.99 then
+							desc.Transparency = dCloak and math.max(orig, 0.84) or orig
+						end
+					end
+				end
+			end
 		end
 	end
 
-	if camCtrl.LeftDown and (#activeDroneModels > 0) and (not is2DMenuActive()) and (not modalFrame.Visible) then
+	local isFiring = camCtrl.LeftDown or (diepHUD.AutoFireEnabled == true)
+	if isFiring and (#activeDroneModels > 0) and (not is2DMenuActive()) and (not modalFrame.Visible) then
 		for _, dInfo in ipairs(activeDroneModels) do
 			if dInfo.Model and dInfo.Model.Parent then
 				local dStats = dInfo.Stats or PlanetConfig.GetDroneStats(dInfo.DroneId, 1, false)
-				local effCd = math.max(0.05, (dStats.FireCooldown or 0.45) / (1 + reloadLvl * 0.18))
+				local effCd = math.max(0.05, (dStats.FireCooldown or 0.45) / (1 + reloadLvl * 0.14))
 				dInfo.FireTimer += dt
 				if dInfo.FireTimer >= effCd then
 					dInfo.FireTimer = 0
 					local maxR = dStats.Range or 260
 					local style = dStats.ProjectileStyle or "Standard"
-					local startPos = getDroneMuzzlePos(dInfo)
 					local recoilMag = (style == "HeavySlug") and 4.2 or ((style == "RapidBolt") and 0.9 or 1.8)
 					dInfo.RecoilOffset = -aimDirUnit * recoilMag
 
-					local targetInRange = aimedTarget and ((aimedTarget:GetPivot().Position - localPlanetPos).Magnitude <= (maxR + 25))
-					if style == "StickyBomb" or style == "SpreadPellet" or targetInRange then
-						SetDroneTargetEvent:FireServer(targetInRange and aimedTarget or nil, aimWorldPos, dInfo.Uid, aimDirUnit)
-					else
-						-- Pure client-side open-space laser preview so every drone visibly fires toward cursor
-						local previewEnd = localPlanetPos + aimDirUnit * math.min(maxR, math.max(60, (aimWorldPos - localPlanetPos).Magnitude))
-						local width = (style == "HeavySlug" and 1.45) or (style == "RapidBolt" and 0.30) or (style == "SniperBeam" and 0.40) or 0.55
-						spawnLaserBeamSegment(startPos, previewEnd, dInfo.BeamColor, width, (style == "RapidBolt") and 0.11 or 0.18)
+					-- Physical Diep.io ship recoil impulse (symmetric 360 classes don't knock planet backwards)
+					if not dStats.FullCircle360 then
+						local pushRec = (dStats.RecoilImpulse or ((style == "HeavySlug" and 18) or (style == "RapidBolt" and 1.6) or (style == "SniperBeam" and 10) or 3.5))
+						localVelocity -= aimDirUnit * pushRec
 					end
+
+					local targetInRange = aimedTarget and ((aimedTarget:GetPivot().Position - localPlanetPos).Magnitude <= (maxR + 25))
+					SetDroneTargetEvent:FireServer(targetInRange and aimedTarget or nil, aimWorldPos, dInfo.Uid, aimDirUnit)
 				end
 			end
 		end
 	else
 		for _, dInfo in ipairs(activeDroneModels) do
 			local dStats = dInfo.Stats or PlanetConfig.GetDroneStats(dInfo.DroneId, 1, false)
-			local effCd = math.max(0.05, (dStats.FireCooldown or 0.45) / (1 + reloadLvl * 0.18))
+			local effCd = math.max(0.05, (dStats.FireCooldown or 0.45) / (1 + reloadLvl * 0.14))
 			dInfo.FireTimer = effCd
 		end
 	end
@@ -6378,10 +5833,15 @@ RunService.RenderStepped:Connect(function(dt: number)
 		end
 	end
 
-	-- Update Proximity Prompt Y position above Sticky Detonate button when active
-	proximityPromptBtn.Position = detonateBombsBtn.Visible and UDim2.new(0.5, 0, 1, -152) or UDim2.new(0.5, 0, 1, -104)
+	-- Update Proximity Prompt Y position cleanly above HPBar & Sticky Detonate button
+	proximityPromptBtn.Position = detonateBombsBtn.Visible and UDim2.new(0.5, 0, 1, -196) or UDim2.new(0.5, 0, 1, -144)
 
 	-- Authentic Low-Frequency Space Thruster Audio (Silent when stopped!)
+	if isBoosting and not diepHUD.WasBoosting and (os.clock() - (diepHUD.LastBoostSfx or 0)) > 0.6 then
+		diepHUD.LastBoostSfx = os.clock()
+		diepHUD.PlayKenneySFX("thrusterFire_001.ogg", 0.32, 1.0)
+	end
+	diepHUD.WasBoosting = isBoosting
 	local speedMag = localVelocity.Magnitude
 	local speedRatio = math.clamp(speedMag / (baseSpeed * 2.1), 0, 1)
 	if speedMag > 8 and userSettings.ThrusterHum > 0 and userSettings.SfxVolume > 0 then
@@ -6456,10 +5916,46 @@ end)() -- End Section 11 scope
 
 StateSyncEvent.OnClientEvent:Connect(function(newState: any)
 	local wasSetup = currentState.HasCompletedSetup
+	local wasInArena = (diepHUD.WasInSpaceArena == true)
+	local nowInArena = (newState.InSpaceArena == true)
 	currentState = newState
-	if newState.PlanetPosition and (not wasSetup or (newState.PlanetPosition - localPlanetPos).Magnitude > 85) then
+	diepHUD.WasInSpaceArena = nowInArena
+
+	if nowInArena ~= wasInArena then
+		lastDroneSignature = ""
+		if diepHUD.ResetCameraAndControls then
+			diepHUD.ResetCameraAndControls()
+		end
+	end
+
+	if nowInArena and (not wasInArena) then
+		-- Just launched into Space Arena from Walkable Hub!
+		localPlanetPos = newState.PlanetPosition or Vector3.new(0, 48, 480)
+		localVelocity = Vector3.zero
+		diepHUD.PlayKenneySFX("doorOpen_000.ogg", 0.45, 1.0)
+	elseif not nowInArena then
+		-- Walkable Hub Observation Deck: keep Roblox native camera & uncaptured mouse
+		localVelocity = Vector3.zero
+		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+		if camera then
+			camera.CameraType = Enum.CameraType.Custom
+			camera.FieldOfView = userSettings.BaseFOV
+		end
+	elseif newState.PlanetPosition and (not wasSetup or (newState.PlanetPosition - localPlanetPos).Magnitude > 85) then
 		localPlanetPos = newState.PlanetPosition
 	end
+
+	-- Auto-open [Q] Diep.io 8-Stat Upgrade bar when earning Upgrade Points in Space Arena
+	local upgPts = newState.UpgradePoints or 0
+	if upgPts <= 0 then
+		diepHUD.LastAutoOpenPts = 0
+	elseif nowInArena and upgPts > (diepHUD.LastAutoOpenPts or 0) then
+		diepHUD.LastAutoOpenPts = upgPts
+		if toggleQUpgradePopup then
+			toggleQUpgradePopup(true)
+		end
+	end
+
 	refreshUI()
 end)
 
@@ -6475,64 +5971,52 @@ end)
 
 	local adminToggleBtn = Instance.new("TextButton")
 	adminToggleBtn.Name = "DevAdminToggleBtn"
-	adminToggleBtn.Size = UDim2.new(0, 122, 0, 36)
-	adminToggleBtn.AnchorPoint = Vector2.new(1, 0.5)
-	adminToggleBtn.Position = UDim2.new(1, -14, 0.5, -48)
-	adminToggleBtn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	adminToggleBtn.Text = "🛠️ ADMIN [F2]"
-	adminToggleBtn.TextColor3 = Color3.fromRGB(22, 16, 8)
+	adminToggleBtn.Size = UDim2.new(0, 150, 0, 38)
+	adminToggleBtn.AnchorPoint = Vector2.new(1, 1)
+	adminToggleBtn.Position = UDim2.new(1, -14, 1, -64)
+	adminToggleBtn.Text = "ADMIN [F2]"
 	adminToggleBtn.Font = Enum.Font.GothamBlack
-	adminToggleBtn.TextSize = 11
+	adminToggleBtn.TextSize = 12
 	adminToggleBtn.ZIndex = 12
 	adminToggleBtn.Parent = inGameHUD
-	addCorner(adminToggleBtn, 10)
-	addBorderStroke(adminToggleBtn, Color3.fromRGB(16, 12, 8), 2.8)
-	addGradient(adminToggleBtn, Color3.fromRGB(255, 222, 72), Color3.fromRGB(232, 152, 22), 90)
+	UITheme.StyleBevelButton(adminToggleBtn, "Gold", 10)
+
+	local keyIcon = Instance.new("ImageLabel")
+	keyIcon.Size = UDim2.new(0, 20, 0, 20)
+	keyIcon.Position = UDim2.new(0, 8, 0.5, -11)
+	keyIcon.BackgroundTransparency = 1
+	keyIcon.Image = CUSTOM_UI_ICONS.KeyDark
+	keyIcon.ScaleType = Enum.ScaleType.Fit
+	keyIcon.ZIndex = 14
+	keyIcon.Parent = adminToggleBtn
+
+	adminToggleBtn.TextXAlignment = Enum.TextXAlignment.Center
+	local adminPad = Instance.new("UIPadding")
+	adminPad.PaddingLeft = UDim.new(0, 28)
+	adminPad.PaddingRight = UDim.new(0, 10)
+	adminPad.Parent = adminToggleBtn
 
 	local adminFrame = Instance.new("TextButton")
 	adminFrame.Name = "DevAdminConsoleFrame"
-	adminFrame.Size = UDim2.new(0, 480, 0, 396)
-	adminFrame.AnchorPoint = Vector2.new(1, 0.5)
-	adminFrame.Position = UDim2.new(1, -14, 0.5, -8)
-	adminFrame.BackgroundColor3 = Color3.fromRGB(16, 22, 42)
+	adminFrame.Size = UDim2.new(0, 480, 0, 404)
+	adminFrame.AnchorPoint = Vector2.new(1, 1)
+	adminFrame.Position = UDim2.new(1, -14, 1, -110)
 	adminFrame.Text = ""
 	adminFrame.AutoButtonColor = false
 	adminFrame.Active = true
 	adminFrame.Visible = false
 	adminFrame.ZIndex = 20
 	adminFrame.Parent = inGameHUD
-	addCorner(adminFrame, 16)
-	addBorderStroke(adminFrame, Color3.fromRGB(255, 205, 55), 3.0)
+	UITheme.StyleSlatePanel(adminFrame, 16)
 
-	local adminHeader = Instance.new("TextLabel")
-	adminHeader.Size = UDim2.new(1, -56, 0, 30)
-	adminHeader.Position = UDim2.new(0, 14, 0, 8)
-	adminHeader.BackgroundTransparency = 1
-	adminHeader.Text = "🛠️ DEV ADMIN TEST CONSOLE (FINTANFIRE & PIZQWE)"
-	adminHeader.TextColor3 = Color3.fromRGB(255, 220, 75)
-	adminHeader.Font = Enum.Font.GothamBlack
-	adminHeader.TextSize = 13
-	adminHeader.TextXAlignment = Enum.TextXAlignment.Left
-	adminHeader.ZIndex = 21
-	adminHeader.Parent = adminFrame
-	addTextStroke(adminHeader, 1.5)
-
-	local adminCloseBtn = Instance.new("TextButton")
-	adminCloseBtn.Size = UDim2.new(0, 30, 0, 30)
-	adminCloseBtn.Position = UDim2.new(1, -38, 0, 8)
-	adminCloseBtn.BackgroundColor3 = Color3.fromRGB(235, 58, 58)
-	adminCloseBtn.Text = "X"
-	adminCloseBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	adminCloseBtn.Font = Enum.Font.GothamBlack
-	adminCloseBtn.TextSize = 14
-	adminCloseBtn.ZIndex = 22
-	adminCloseBtn.Parent = adminFrame
-	addCorner(adminCloseBtn, 8)
-	addBorderStroke(adminCloseBtn, Color3.fromRGB(10, 14, 24), 2.0)
+	UITheme.BuildBlueHeaderBar(adminFrame, "DEV ADMIN (FINTANFIRE & PIZQWE)", 38, function()
+		playSFX(sfxClick, 0.25)
+		adminFrame.Visible = false
+	end)
 
 	local adminScroll = Instance.new("ScrollingFrame")
 	adminScroll.Size = UDim2.new(1, -20, 1, -48)
-	adminScroll.Position = UDim2.new(0, 10, 0, 42)
+	adminScroll.Position = UDim2.new(0, 10, 0, 38)
 	adminScroll.BackgroundTransparency = 1
 	adminScroll.BorderSizePixel = 0
 	adminScroll.ScrollBarThickness = 5
@@ -6546,18 +6030,19 @@ end)
 	sList.SortOrder = Enum.SortOrder.LayoutOrder
 	sList.Parent = adminScroll
 
-	local function addAdminSection(order: number, titleText: string, buttons: { { Label: string, Color: Color3, Action: () -> () } })
+	local function addAdminSection(order: number, titleText: string, buttons: { { Label: string, Palette: string, Action: () -> () } })
 		local hdr = Instance.new("TextLabel")
 		hdr.LayoutOrder = order
 		hdr.Size = UDim2.new(1, -8, 0, 18)
 		hdr.BackgroundTransparency = 1
 		hdr.Text = titleText
-		hdr.TextColor3 = Color3.fromRGB(135, 225, 255)
+		hdr.TextColor3 = Color3.fromRGB(205, 232, 255)
 		hdr.Font = Enum.Font.GothamBlack
 		hdr.TextSize = 11
 		hdr.TextXAlignment = Enum.TextXAlignment.Left
 		hdr.ZIndex = 22
 		hdr.Parent = adminScroll
+		addTextStroke(hdr, 1.4, UITheme.Outline)
 
 		local gridHolder = Instance.new("Frame")
 		gridHolder.LayoutOrder = order + 1
@@ -6568,24 +6053,20 @@ end)
 		gridHolder.Parent = adminScroll
 
 		local gl = Instance.new("UIGridLayout")
-		gl.CellSize = UDim2.new(0, 144, 0, 34)
+		gl.CellSize = UDim2.new(0, 144, 0, 36)
 		gl.CellPadding = UDim2.new(0, 6, 0, 6)
 		gl.HorizontalAlignment = Enum.HorizontalAlignment.Left
 		gl.Parent = gridHolder
 
 		for _, def in ipairs(buttons) do
 			local b = Instance.new("TextButton")
-			b.BackgroundColor3 = def.Color
 			b.Text = def.Label
-			b.TextColor3 = Color3.fromRGB(255, 255, 255)
 			b.Font = Enum.Font.GothamBlack
 			b.TextSize = 10
 			b.TextWrapped = true
 			b.ZIndex = 22
 			b.Parent = gridHolder
-			addCorner(b, 8)
-			addBorderStroke(b, Color3.fromRGB(10, 14, 24), 1.8)
-			addTextStroke(b, 1.3)
+			UITheme.StyleBevelButton(b, def.Palette, 8)
 			b.MouseButton1Click:Connect(function()
 				playSFX(sfxUpgrade, 0.35)
 				def.Action()
@@ -6593,48 +6074,45 @@ end)
 		end
 	end
 
-	addAdminSection(1, "1. INSTANT SWITCH MAIN DRONE (TEST EACH ARCHETYPE)", {
-		{ Label = "🛸 Basic Drone", Color = Color3.fromRGB(52, 138, 220), Action = function() AdminCommandEvent:FireServer("SetClass", "BasicDrone") end },
-		{ Label = "⚡ Rapid (Fast)", Color = Color3.fromRGB(28, 172, 205), Action = function() AdminCommandEvent:FireServer("SetClass", "RapidPulse") end },
-		{ Label = "💥 Heavy (Big)", Color = Color3.fromRGB(205, 58, 58), Action = function() AdminCommandEvent:FireServer("SetClass", "HeavyCannon") end },
-		{ Label = "🎯 Long-Range", Color = Color3.fromRGB(42, 178, 108), Action = function() AdminCommandEvent:FireServer("SetClass", "LongRangeScout") end },
-		{ Label = "🔸 Spread (5x)", Color = Color3.fromRGB(212, 142, 32), Action = function() AdminCommandEvent:FireServer("SetClass", "SpreadShot") end },
-		{ Label = "💣 Sticky Bomb", Color = Color3.fromRGB(218, 86, 36), Action = function() AdminCommandEvent:FireServer("SetClass", "StickyBomber") end },
+	addAdminSection(1, "1. SWITCH MAIN DRONE (ALL TIERS & ARCHETYPES)", {
+		{ Label = "Basic Drone", Palette = "Ice", Action = function() AdminCommandEvent:FireServer("SetClass", "BasicDrone") end },
+		{ Label = "T1 Rapid (Fast)", Palette = "Teal", Action = function() AdminCommandEvent:FireServer("SetClass", "RapidPulse") end },
+		{ Label = "T1 Heavy (Big)", Palette = "Gold", Action = function() AdminCommandEvent:FireServer("SetClass", "HeavyCannon") end },
+		{ Label = "T1 Long-Range", Palette = "Teal", Action = function() AdminCommandEvent:FireServer("SetClass", "LongRangeScout") end },
+		{ Label = "T1 Spread (5x)", Palette = "Pink", Action = function() AdminCommandEvent:FireServer("SetClass", "SpreadShot") end },
+		{ Label = "T1 Sticky Bomb", Palette = "Gold", Action = function() AdminCommandEvent:FireServer("SetClass", "StickyBomber") end },
+		{ Label = "T3 Triplet", Palette = "Teal", Action = function() AdminCommandEvent:FireServer("SetClass", "TripletDrone") end },
+		{ Label = "T3 Annihilator", Palette = "Gold", Action = function() AdminCommandEvent:FireServer("SetClass", "AnnihilatorDrone") end },
+		{ Label = "T3 Hybrid", Palette = "Red", Action = function() AdminCommandEvent:FireServer("SetClass", "HybridDrone") end },
+		{ Label = "T3 Stalker (Cloak)", Palette = "Slate", Action = function() AdminCommandEvent:FireServer("SetClass", "StalkerDrone") end },
+		{ Label = "T3 Octo (360)", Palette = "Pink", Action = function() AdminCommandEvent:FireServer("SetClass", "OctoDrone") end },
+		{ Label = "T3 Mega C4", Palette = "Gold", Action = function() AdminCommandEvent:FireServer("SetClass", "MegaC4Drone") end },
 	})
 
-	addAdminSection(3, "2. DIEP.IO PATH & FLEET TESTING", {
-		{
-			Label = "⭐ Lv.5 + Basic (Popup)",
-			Color = Color3.fromRGB(68, 188, 42),
-			Action = function()
-				modalFrame.Visible = false
-				isDiepBannerMinimized = false
-				AdminCommandEvent:FireServer("ResetBasicFleet")
-				AdminCommandEvent:FireServer("SetLevel", 5)
-			end,
-		},
-		{ Label = "🔄 Reset Lv.1 Basic", Color = Color3.fromRGB(92, 62, 138), Action = function() AdminCommandEvent:FireServer("ResetAllLv1") end },
-		{ Label = "🌟 Equip All 5 Paths", Color = Color3.fromRGB(165, 68, 215), Action = function() AdminCommandEvent:FireServer("EquipAll5Paths") end },
-		{ Label = "➕ Add Basic Drone", Color = Color3.fromRGB(42, 128, 198), Action = function() AdminCommandEvent:FireServer("AddBasicDrone") end },
-		{ Label = "⬆️ Drones +5 Lv", Color = Color3.fromRGB(38, 165, 135), Action = function() AdminCommandEvent:FireServer("LevelUpDrones", 5) end },
-		{ Label = "⭐ Player +5 Lv", Color = Color3.fromRGB(212, 155, 28), Action = function() AdminCommandEvent:FireServer("AddLevels", 5) end },
+	addAdminSection(3, "2. DIEP.IO LEVELS & FLEET PRESETS", {
+		{ Label = "Lv.5 (Tier 1)", Palette = "Teal", Action = function() AdminCommandEvent:FireServer("SetLevel", 5) end },
+		{ Label = "Lv.15 (Tier 2)", Palette = "Gold", Action = function() AdminCommandEvent:FireServer("SetLevel", 15) end },
+		{ Label = "Lv.30 (Tier 3)", Palette = "Pink", Action = function() AdminCommandEvent:FireServer("SetLevel", 30) end },
+		{ Label = "Lv.45 (33 Pts)", Palette = "Gold", Action = function() AdminCommandEvent:FireServer("SetLevel", 45) end },
+		{ Label = "Equip All 5 T1", Palette = "Teal", Action = function() AdminCommandEvent:FireServer("EquipAll5Paths") end },
+		{ Label = "Reset Lv.1 Basic", Palette = "Red", Action = function() AdminCommandEvent:FireServer("ResetAllLv1") end },
 	})
 
-	addAdminSection(5, "3. TARGET DUMMIES, COMBAT & ECONOMY", {
+	addAdminSection(5, "3. ARENA, SHAPES, STATS & ECONOMY", {
+		{ Label = "Enter Space", Palette = "Teal", Action = function() AdminCommandEvent:FireServer("EnterSpace") end },
+		{ Label = "Return Hub", Palette = "Ice", Action = function() AdminCommandEvent:FireServer("GoHub") end },
 		{
-			Label = "🪨 Spawn Test Asteroids",
-			Color = Color3.fromRGB(195, 118, 52),
+			Label = "Spawn Shapes + Boss",
+			Palette = "Gold",
 			Action = function()
 				local cam = Workspace.CurrentCamera
 				local fwd = cam and cam.CFrame.LookVector or Vector3.new(0, 0, -1)
-				AdminCommandEvent:FireServer("SpawnTestAsteroids", Vector3.new(fwd.X, 0, fwd.Z))
+				AdminCommandEvent:FireServer("SpawnRogueCore", Vector3.new(fwd.X, 0, fwd.Z))
 			end,
 		},
-		{ Label = "⚡ +10 [Q] Upgrade Pts", Color = Color3.fromRGB(48, 175, 88), Action = function() AdminCommandEvent:FireServer("AddUpgradePoints", 10) end },
-		{ Label = "🚀 Boost ATK & Reload", Color = Color3.fromRGB(225, 78, 78), Action = function() AdminCommandEvent:FireServer("BoostCombatStats") end },
-		{ Label = "🔄 Reset [Q] Stats", Color = Color3.fromRGB(78, 92, 128), Action = function() AdminCommandEvent:FireServer("ResetCombatStats") end },
-		{ Label = "⛏️ +10K Ore & Gems", Color = Color3.fromRGB(195, 152, 32), Action = function() AdminCommandEvent:FireServer("GiveResources") end },
-		{ Label = "🌀 Unlock Stations", Color = Color3.fromRGB(145, 72, 205), Action = function() AdminCommandEvent:FireServer("UnlockAllStations") end },
+		{ Label = "Max 8 Stats (7/7)", Palette = "Pink", Action = function() AdminCommandEvent:FireServer("BoostCombatStats") end },
+		{ Label = "Reset 8 Stats", Palette = "Slate", Action = function() AdminCommandEvent:FireServer("ResetCombatStats") end },
+		{ Label = "+10K Ore & Gems", Palette = "Gold", Action = function() AdminCommandEvent:FireServer("GiveResources") end },
 	})
 
 	local function toggleAdmin()
@@ -6643,10 +6121,6 @@ end)
 	end
 
 	adminToggleBtn.MouseButton1Click:Connect(toggleAdmin)
-	adminCloseBtn.MouseButton1Click:Connect(function()
-		playSFX(sfxClick, 0.25)
-		adminFrame.Visible = false
-	end)
 
 	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
 		if (not gameProcessed) and input.KeyCode == Enum.KeyCode.F2 then
@@ -6655,6 +6129,5 @@ end)
 	end)
 end)()
 
-switchMainMenuTab("Play")
 refreshUI()
 RequestInitialStateEvent:FireServer()

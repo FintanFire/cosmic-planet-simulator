@@ -1,0 +1,15 @@
+Cosmic Planet Simulator — Asset Credits & Attributions
+=======================================================
+
+1. Poly Pizza 3D Models (CC-BY 3.0)
+This project contains free models from Poly Pizza licenced under CC-BY.
+- Black Hole (`Planet_BlackHole`), International Space Station (`SpaceStation`), and deep-space props sourced via Poly Pizza.
+- Quaternius — Ultimate Space Kit (CC0 / Poly Pizza): Modular stylized planets (`Planet_1`, `Planet_4`, `Planet_7`, `Planet_10`).
+
+2. Kenney.nl Game Assets (CC0 1.0 Universal)
+- Space Kit (`craft_miner`, `craft_racer`, `craft_cargoA`, `craft_speederA`, `craft_speederD`, `meteor_detailed`, `rock_crystalsLargeA`, `gate_complex`, `hangar_roundGlass`)
+- Sci-Fi Sounds (`laserSmall`, `laserLarge`, `explosionCrunch`, `thrusterFire`, `forceField`)
+- Skyboxes Pack (`skybox-space`, `skybox-alien`, `skybox-night`)
+
+3. @classicdivines Vector Icons Pack
+- Game Pass & BONUS Vector Icons Pack by @classicdivines (`Basket`, `Box`, `Coin`, `Dice`, `Gear`, `Gem`, `Hoverboard`, `Key`, `Paw`, `Rebirth`).

@@ -10,6 +10,41 @@ local PlanetGenerator = require(Shared:WaitForChild("PlanetGenerator"))
 
 local SpaceWorldBuilder = {}
 
+SpaceWorldBuilder.HUB_ORIGIN = Vector3.new(0, 5000, 0)
+SpaceWorldBuilder.HUB_LOBBY_SPAWN = Vector3.new(0, 5006, 52)
+SpaceWorldBuilder.ARENA_LAUNCH_PAD_POS = Vector3.new(0, 5002.4, -72)
+SpaceWorldBuilder.CENTER_NEST_POS = Vector3.new(0, 48, 0)
+
+-- Optional Studio-imported 3D FBX world landmark helper (`ReplicatedStorage.CustomModels`)
+local function tryPlaceCustomLandmark(
+	modelName: string,
+	targetCF: CFrame,
+	targetMaxSize: number,
+	parent: Instance,
+	attrName: string?,
+	attrValue: string?
+): Model?
+	local cloned = PlanetGenerator.TryCloneCustomModel(modelName, targetMaxSize, nil, 0, false)
+	if not cloned then
+		return nil
+	end
+	cloned.Name = "CustomLandmark_" .. modelName
+	for _, desc in ipairs(cloned:GetDescendants()) do
+		if desc:IsA("BasePart") and attrName and attrValue then
+			desc:SetAttribute(attrName, attrValue)
+		end
+	end
+	if cloned.PrimaryPart then
+		cloned.PrimaryPart.Name = "LandmarkRoot"
+		if attrName and attrValue then
+			cloned.PrimaryPart:SetAttribute(attrName, attrValue)
+		end
+	end
+	cloned:PivotTo(targetCF)
+	cloned.Parent = parent
+	return cloned
+end
+
 -- Every structural part defaults to matte Slate with 0 reflectance (NO plastic/metallic glare!)
 local function makePart(props: { [string]: any }): Part
 	local p = Instance.new("Part")
@@ -192,6 +227,9 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		(Workspace :: any).StreamingEnabled = false
 	end)
 
+	-- Auto-harvest & normalize all Studio-imported FBX/OBJ models into ReplicatedStorage.CustomModels FIRST!
+	PlanetGenerator.EnsureCustomModelsRegistry(true)
+
 	local baseplate = Workspace:FindFirstChild("Baseplate")
 	if baseplate then
 		baseplate:Destroy()
@@ -281,15 +319,39 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 			coreSz = rng:NextNumber(2.0, 4.8) -- Tiny pinpoint star
 		end
 
-		local starPart = makePart({
-			Name = "Star_" .. i,
-			Shape = Enum.PartType.Ball,
-			Size = Vector3.new(coreSz, coreSz, coreSz),
-			CFrame = CFrame.new(pos),
-			Color = sColor,
-			Material = Enum.Material.Neon,
-			Parent = starsModel,
-		})
+		local starPart: BasePart
+		if roll == 0 then
+			local customStar = PlanetGenerator.TryCloneCustomModel("Star_CrystalCluster", coreSz * 1.35, sColor, 0.35, false)
+			if customStar and customStar.PrimaryPart then
+				customStar.Name = "MajorStar_" .. i
+				customStar:PivotTo(CFrame.new(pos) * CFrame.Angles(rng:NextNumber(0, 6), rng:NextNumber(0, 6), 0))
+				customStar.Parent = starsModel
+				starPart = customStar.PrimaryPart
+			else
+				if customStar then
+					customStar:Destroy()
+				end
+				starPart = makePart({
+					Name = "Star_" .. i,
+					Shape = Enum.PartType.Ball,
+					Size = Vector3.new(coreSz, coreSz, coreSz),
+					CFrame = CFrame.new(pos),
+					Color = sColor,
+					Material = Enum.Material.Neon,
+					Parent = starsModel,
+				})
+			end
+		else
+			starPart = makePart({
+				Name = "Star_" .. i,
+				Shape = Enum.PartType.Ball,
+				Size = Vector3.new(coreSz, coreSz, coreSz),
+				CFrame = CFrame.new(pos),
+				Color = sColor,
+				Material = Enum.Material.Neon,
+				Parent = starsModel,
+			})
+		end
 
 		if roll == 0 then
 			attachStarPngSprite(starPart, sColor, coreSz * 3.8, 22000)
@@ -298,188 +360,646 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		end
 	end
 
-	-- 4 Distant Stellar Suns in Deep Space (True Stars -> Neon + Corona)
+	-- 4 Distant Stellar Suns in Deep Space (3D Imported / Sculpted Corona Suns!)
 	local distantSuns = {
-		{ Name = "Hyperion Red Giant", Pos = Vector3.new(3200, 680, -3400), Size = 240, Color = Color3.fromRGB(255, 135, 55) },
-		{ Name = "Vega Blue Supergiant", Pos = Vector3.new(-3500, 520, -2900), Size = 210, Color = Color3.fromRGB(135, 210, 255) },
-		{ Name = "Antares Golden Star", Pos = Vector3.new(2600, 880, 3300), Size = 190, Color = Color3.fromRGB(255, 215, 115) },
-		{ Name = "Sirius Binary Sun", Pos = Vector3.new(-3100, -440, 3200), Size = 200, Color = Color3.fromRGB(185, 235, 255) },
+		{ Name = "Hyperion Red Giant", Variant = "Sun_RedGiant", Pos = Vector3.new(3200, 680, -3400), Size = 280, Color = Color3.fromRGB(255, 115, 45) },
+		{ Name = "Vega Blue Supergiant", Variant = "Sun_BlueSupergiant", Pos = Vector3.new(-3500, 520, -2900), Size = 250, Color = Color3.fromRGB(115, 205, 255) },
+		{ Name = "Antares Golden Star", Variant = "Sun_SolarCorona", Pos = Vector3.new(2600, 880, 3300), Size = 240, Color = Color3.fromRGB(255, 210, 85) },
+		{ Name = "Sirius Binary Sun", Variant = "Sun_BlueSupergiant", Pos = Vector3.new(-3100, -440, 3200), Size = 230, Color = Color3.fromRGB(165, 230, 255) },
 	}
 	for _, g in ipairs(distantSuns) do
-		local sun = makePart({
-			Name = g.Name,
-			Shape = Enum.PartType.Ball,
-			Size = Vector3.new(g.Size, g.Size, g.Size),
-			CFrame = CFrame.new(g.Pos),
-			Color = g.Color,
-			Material = Enum.Material.Neon,
-			Parent = starsModel,
-		})
-		attachStarPngSprite(sun, g.Color, g.Size * 3.0, 25000)
-	end
-
-	-- ========================================================================
-	-- 3. MASSIVE OPEN-SPACE GALACTIC NEXUS HUB (`Radius = 420`, Matte Stone & Alloy!)
-	-- ========================================================================
-	local hubModel = makePersistentModel("GalacticNexusHub", cosmos)
-	local hubRingRadius = 420
-
-	local BASALT_DARK = Color3.fromRGB(42, 46, 56)
-	local SLATE_MID = Color3.fromRGB(68, 74, 88)
-	local CONCRETE_LIGHT = Color3.fromRGB(132, 138, 152)
-	local SANDSTONE_TRIM = Color3.fromRGB(178, 154, 112)
-	local LIMESTONE_PALE = Color3.fromRGB(192, 188, 178)
-
-	-- A. CENTRAL MEGASTRUCTURE: THE DYSON STAR-REACTOR CITADEL (At 0, 0, 0)
-	-- Multi-tiered Matte Basalt, Slate & Concrete Citadel Foundation
-	makePart({
-		Name = "CitadelDeepKeel",
-		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(44, 104, 104),
-		CFrame = CFrame.new(0, -30, 0) * CFrame.Angles(0, 0, math.rad(90)),
-		Color = BASALT_DARK,
-		Material = Enum.Material.Basalt,
-		Parent = hubModel,
-	})
-	makePart({
-		Name = "CitadelLowerBasaltDeck",
-		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(14, 198, 198),
-		CFrame = CFrame.new(0, -9, 0) * CFrame.Angles(0, 0, math.rad(90)),
-		Color = BASALT_DARK,
-		Material = Enum.Material.Basalt,
-		Parent = hubModel,
-	})
-	makePart({
-		Name = "CitadelMainSlateDeck",
-		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(8, 176, 176),
-		CFrame = CFrame.new(0, -3, 0) * CFrame.Angles(0, 0, math.rad(90)),
-		Color = SLATE_MID,
-		Material = Enum.Material.Slate,
-		Parent = hubModel,
-	})
-	makePart({
-		Name = "CitadelUpperPlaza",
-		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(4, 144, 144),
-		CFrame = CFrame.new(0, 0, 0) * CFrame.Angles(0, 0, math.rad(90)),
-		Color = CONCRETE_LIGHT,
-		Material = Enum.Material.Cobblestone,
-		Parent = hubModel,
-	})
-	makePart({
-		Name = "CitadelReactorPedestal",
-		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(10, 74, 74),
-		CFrame = CFrame.new(0, 5, 0) * CFrame.Angles(0, 0, math.rad(90)),
-		Color = BASALT_DARK,
-		Material = Enum.Material.Basalt,
-		Parent = hubModel,
-	})
-	makePart({
-		Name = "CitadelSandstoneTrim",
-		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(3, 78, 78),
-		CFrame = CFrame.new(0, 9, 0) * CFrame.Angles(0, 0, math.rad(90)),
-		Color = SANDSTONE_TRIM,
-		Material = Enum.Material.Sandstone,
-		Parent = hubModel,
-	})
-
-	-- 8 Radial Stone Buttresses & 4 Angled Dyson Containment Pylons
-	local starPos = Vector3.new(0, 56, 0)
-	for i = 1, 8 do
-		local a = (i / 8) * math.pi * 2
-		makePart({
-			Name = "CitadelButtress_" .. i,
-			Size = Vector3.new(14, 10, 52),
-			CFrame = CFrame.Angles(0, a, 0) * CFrame.new(0, -3, -74),
-			Color = SLATE_MID,
-			Material = Enum.Material.Concrete,
-			Parent = hubModel,
-		})
-		makeWedge({
-			Name = "CitadelKeelFin_" .. i,
-			Size = Vector3.new(8, 36, 54),
-			CFrame = CFrame.Angles(0, a, 0) * CFrame.new(0, -24, -64) * CFrame.Angles(math.rad(180), 0, 0),
-			Color = BASALT_DARK,
-			Material = Enum.Material.Basalt,
-			Parent = hubModel,
-		})
-
-		if i % 2 == 0 then
-			local basePos = Vector3.new(math.cos(a) * 62, 4, math.sin(a) * 62)
-			local midPos = Vector3.new(math.cos(a) * 56, 36, math.sin(a) * 56)
-			local tipPos = Vector3.new(math.cos(a) * 40, 66, math.sin(a) * 40)
-
-			local len1 = (midPos - basePos).Magnitude
-			makePart({
-				Name = "DysonPylonLower_" .. i,
-				Size = Vector3.new(10, 10, len1),
-				CFrame = CFrame.lookAt((basePos + midPos) * 0.5, midPos),
-				Color = BASALT_DARK,
-				Material = Enum.Material.Basalt,
-				Parent = hubModel,
-			})
-			local len2 = (tipPos - midPos).Magnitude
-			makePart({
-				Name = "DysonPylonUpper_" .. i,
-				Size = Vector3.new(8, 8, len2),
-				CFrame = CFrame.lookAt((midPos + tipPos) * 0.5, tipPos),
-				Color = CONCRETE_LIGHT,
-				Material = Enum.Material.Concrete,
-				Parent = hubModel,
-			})
-			makePart({
-				Name = "DysonPylonJoint_" .. i,
-				Shape = Enum.PartType.Ball,
-				Size = Vector3.new(12, 12, 12),
-				CFrame = CFrame.new(midPos),
-				Color = SANDSTONE_TRIM,
-				Material = Enum.Material.Sandstone,
-				Parent = hubModel,
-			})
-			makePart({
-				Name = "DysonEmitterCap_" .. i,
-				Shape = Enum.PartType.Ball,
-				Size = Vector3.new(9, 9, 9),
-				CFrame = CFrame.new(tipPos),
-				Color = Color3.fromRGB(255, 205, 85),
-				Material = Enum.Material.Neon,
-				Parent = hubModel,
-			})
-			-- Thin plasma containment beam feeding the captured Dyson Star
-			local beamLen = (starPos - tipPos).Magnitude
-			makePart({
-				Name = "DysonStarBeam_" .. i,
-				Size = Vector3.new(1.4, 1.4, beamLen),
-				CFrame = CFrame.lookAt((tipPos + starPos) * 0.5, starPos),
-				Color = Color3.fromRGB(255, 215, 110),
-				Material = Enum.Material.Neon,
-				Transparency = 0.25,
-				Parent = hubModel,
-			})
+		local sunModel = PlanetGenerator.BuildCelestialSunModel(g.Variant, g.Size, g.Color)
+		sunModel.Name = g.Name
+		sunModel:PivotTo(CFrame.new(g.Pos))
+		sunModel.Parent = starsModel
+		if sunModel.PrimaryPart then
+			attachStarPngSprite(sunModel.PrimaryPart, g.Color, g.Size * 2.4, 25000)
 		end
 	end
 
-	-- The Captured Dyson Star Core (A real star -> legitimately Neon!)
-	local nexusCore = makePart({
-		Name = "CentralDysonStar",
-		Shape = Enum.PartType.Ball,
-		Size = Vector3.new(36, 36, 36),
-		CFrame = CFrame.new(starPos),
-		Color = Color3.fromRGB(255, 225, 115),
+	-- ========================================================================
+	-- 3A. WALKABLE SIMULATOR HUB PLAZA (Y = 5000, Normal Roblox Avatar Safe Zone!)
+	-- ========================================================================
+	local BASALT_DARK = Color3.fromRGB(42, 46, 56)
+	local SLATE_MID = Color3.fromRGB(64, 72, 88)
+	local CONCRETE_LIGHT = Color3.fromRGB(132, 138, 152)
+	local SANDSTONE_TRIM = Color3.fromRGB(178, 154, 112)
+
+	local hubLobby = makePersistentModel("WalkableHubLobby", cosmos)
+	local hubCenter = SpaceWorldBuilder.HUB_ORIGIN
+
+	-- Spacious 184x184 Collidable Hub Plaza Deck
+	makePart({
+		Name = "HubMainDeck",
+		Size = Vector3.new(184, 4, 184),
+		CFrame = CFrame.new(hubCenter),
+		CanCollide = true,
+		Color = SLATE_MID,
+		Material = Enum.Material.Slate,
+		Parent = hubLobby,
+	})
+	makePart({
+		Name = "HubDeckUnderbelly",
+		Size = Vector3.new(168, 8, 168),
+		CFrame = CFrame.new(hubCenter + Vector3.new(0, -6, 0)),
+		CanCollide = true,
+		Color = BASALT_DARK,
+		Material = Enum.Material.Basalt,
+		Parent = hubLobby,
+	})
+	-- Center Octagon Emblem + Crosswalk Boulevards guiding Players to Gate & NPCs
+	makePart({
+		Name = "HubCenterPlazaDisc",
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(0.45, 56, 56),
+		CFrame = CFrame.new(hubCenter + Vector3.new(0, 2.05, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+		CanCollide = true,
+		Color = BASALT_DARK,
+		Material = Enum.Material.Concrete,
+		Parent = hubLobby,
+	})
+	makePart({
+		Name = "HubCenterGlowRing",
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(0.4, 34, 34),
+		CFrame = CFrame.new(hubCenter + Vector3.new(0, 2.12, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+		CanCollide = false,
+		Color = Color3.fromRGB(56, 205, 255),
 		Material = Enum.Material.Neon,
+		Transparency = 0.45,
+		Parent = hubLobby,
+	})
+	makePart({
+		Name = "HubCentralWalkway",
+		Size = Vector3.new(20, 0.4, 134),
+		CFrame = CFrame.new(hubCenter + Vector3.new(0, 2.1, -6)),
+		CanCollide = true,
+		Color = CONCRETE_LIGHT,
+		Material = Enum.Material.Cobblestone,
+		Parent = hubLobby,
+	})
+	makePart({
+		Name = "HubCrossWalkwayNorth",
+		Size = Vector3.new(132, 0.38, 16),
+		CFrame = CFrame.new(hubCenter + Vector3.new(0, 2.08, -26)),
+		CanCollide = true,
+		Color = CONCRETE_LIGHT,
+		Material = Enum.Material.Cobblestone,
+		Parent = hubLobby,
+	})
+	makePart({
+		Name = "HubCrossWalkwaySouth",
+		Size = Vector3.new(132, 0.38, 16),
+		CFrame = CFrame.new(hubCenter + Vector3.new(0, 2.08, 26)),
+		CanCollide = true,
+		Color = CONCRETE_LIGHT,
+		Material = Enum.Material.Cobblestone,
+		Parent = hubLobby,
+	})
+	for _, xSide in ipairs({ -10.5, 10.5 }) do
+		makePart({
+			Name = "WalkwayNeonStrip_" .. tostring(xSide),
+			Size = Vector3.new(0.8, 0.45, 128),
+			CFrame = CFrame.new(hubCenter + Vector3.new(xSide, 2.15, -6)),
+			CanCollide = false,
+			Color = Color3.fromRGB(56, 205, 255),
+			Material = Enum.Material.Neon,
+			Parent = hubLobby,
+		})
+	end
+
+	-- Perimeter Glass Guardrails around 184x184 Deck
+	local railConfigs = {
+		{ Name = "RailSouth", Size = Vector3.new(184, 7, 1.5), Offset = Vector3.new(0, 5.5, 91.25) },
+		{ Name = "RailEast", Size = Vector3.new(1.5, 7, 184), Offset = Vector3.new(91.25, 5.5, 0) },
+		{ Name = "RailWest", Size = Vector3.new(1.5, 7, 184), Offset = Vector3.new(-91.25, 5.5, 0) },
+		{ Name = "RailNorth", Size = Vector3.new(184, 7, 1.5), Offset = Vector3.new(0, 5.5, -91.25) },
+	}
+	for _, rc in ipairs(railConfigs) do
+		makePart({
+			Name = rc.Name,
+			Size = rc.Size,
+			CFrame = CFrame.new(hubCenter + rc.Offset),
+			CanCollide = true,
+			Color = Color3.fromRGB(110, 195, 255),
+			Material = Enum.Material.Glass,
+			Transparency = 0.65,
+			Parent = hubLobby,
+		})
+	end
+
+	-- Official Roblox SpawnLocation (Normal Roblox Avatars Spawn & Walk Freely!)
+	local lobbySpawn = Instance.new("SpawnLocation")
+	lobbySpawn.Name = "HubSpawnLocation"
+	lobbySpawn.Anchored = true
+	lobbySpawn.CanCollide = true
+	lobbySpawn.Neutral = true
+	lobbySpawn.Duration = 0
+	lobbySpawn.Enabled = true
+	lobbySpawn.Size = Vector3.new(16, 1, 16)
+	lobbySpawn.CFrame = CFrame.new(hubCenter + Vector3.new(0, 2.4, 52))
+	lobbySpawn.Color = Color3.fromRGB(48, 130, 225)
+	lobbySpawn.Material = Enum.Material.SmoothPlastic
+	lobbySpawn.Parent = hubLobby
+
+	makePart({
+		Name = "SpawnPlatformRing",
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(0.6, 22, 22),
+		CFrame = CFrame.new(hubCenter + Vector3.new(0, 2.2, 52)) * CFrame.Angles(0, 0, math.rad(90)),
+		CanCollide = false,
+		Color = Color3.fromRGB(56, 215, 255),
+		Material = Enum.Material.Neon,
+		Parent = hubLobby,
+	})
+
+	-- Corner & Mid-Plaza Lighting Pylons
+	for _, offset in ipairs({
+		Vector3.new(-82, 2, -82),
+		Vector3.new(82, 2, -82),
+		Vector3.new(-82, 2, 82),
+		Vector3.new(82, 2, 82),
+		Vector3.new(-42, 2, 0),
+		Vector3.new(42, 2, 0),
+	}) do
+		local pylonPos = hubCenter + offset
+		makePart({
+			Name = "HubCornerPylon",
+			Size = Vector3.new(3.2, 16, 3.2),
+			CFrame = CFrame.new(pylonPos + Vector3.new(0, 8, 0)),
+			CanCollide = true,
+			Color = BASALT_DARK,
+			Material = Enum.Material.Basalt,
+			Parent = hubLobby,
+		})
+		local lamp = makePart({
+			Name = "HubCornerLamp",
+			Shape = Enum.PartType.Ball,
+			Size = Vector3.new(4.2, 4.2, 4.2),
+			CFrame = CFrame.new(pylonPos + Vector3.new(0, 17, 0)),
+			CanCollide = false,
+			Color = Color3.fromRGB(185, 232, 255),
+			Material = Enum.Material.Neon,
+			Parent = hubLobby,
+		})
+		local hubLight = Instance.new("PointLight")
+		hubLight.Color = Color3.fromRGB(220, 240, 255)
+		hubLight.Brightness = 1.4
+		hubLight.Range = 110
+		hubLight.Shadows = false
+		hubLight.Parent = lamp
+	end
+
+	-- Scenic Outer Vista Around Hub (Imported Suns, Planets & Space Station overlooking the Plaza!)
+	local hubSun = PlanetGenerator.BuildCelestialSunModel("Sun_SolarCorona", 150, Color3.fromRGB(255, 195, 65))
+	hubSun:PivotTo(CFrame.new(hubCenter + Vector3.new(280, 115, -340)))
+	hubSun.Parent = hubLobby
+
+	local hubBlueSun = PlanetGenerator.BuildCelestialSunModel("Sun_BlueSupergiant", 120, Color3.fromRGB(115, 215, 255))
+	hubBlueSun:PivotTo(CFrame.new(hubCenter + Vector3.new(-310, 95, -290)))
+	hubBlueSun.Parent = hubLobby
+
+	local vistaPlanets: { { Model: Model, BasePos: Vector3, Speed: number } } = {}
+	for _, vpSpec in ipairs({
+		{ Biome = "Terrestrial", Offset = Vector3.new(-195, 28, -175), Scale = 1.6, Speed = 0.25 },
+		{ Biome = "GasGiant", Offset = Vector3.new(205, 36, -165), Scale = 1.85, Speed = -0.20 },
+		{ Biome = "Volcanic", Offset = Vector3.new(-215, 18, 120), Scale = 1.35, Speed = 0.30 },
+		{ Biome = "CryoGlacial", Offset = Vector3.new(210, 22, 130), Scale = 1.4, Speed = -0.28 },
+	}) do
+		local pm = PlanetGenerator.BuildPlanetModel("Vista_" .. vpSpec.Biome, { Biome = vpSpec.Biome }, nil, nil, vpSpec.Scale, true)
+		local bPos = hubCenter + vpSpec.Offset
+		pm:PivotTo(CFrame.new(bPos))
+		pm.Parent = hubLobby
+		table.insert(vistaPlanets, { Model = pm, BasePos = bPos, Speed = vpSpec.Speed })
+	end
+	tryPlaceCustomLandmark("SpaceStation", CFrame.new(hubCenter + Vector3.new(0, 75, -245)) * CFrame.Angles(0, math.rad(28), math.rad(8)), 135, hubLobby, nil, nil)
+
+	-- ========================================================================
+	-- HUB ZONE 1 (NORTH -72Z): SPACE ARENA LAUNCH GATE
+	-- ========================================================================
+	local launchPadPos = SpaceWorldBuilder.ARENA_LAUNCH_PAD_POS
+	makePart({
+		Name = "LaunchGatePedestal",
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(1.5, 28, 28),
+		CFrame = CFrame.new(launchPadPos + Vector3.new(0, -0.6, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+		CanCollide = true,
+		Color = BASALT_DARK,
+		Material = Enum.Material.Basalt,
+		Parent = hubLobby,
+	})
+	local launchPad = makePart({
+		Name = "SpaceArenaLaunchPad",
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(0.9, 20, 20),
+		CFrame = CFrame.new(launchPadPos + Vector3.new(0, 0.1, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+		CanCollide = true,
+		Color = Color3.fromRGB(56, 235, 195),
+		Material = Enum.Material.Neon,
+		Parent = hubLobby,
+	})
+	launchPad:SetAttribute("IsArenaLaunchPad", true)
+
+	local launchPrompt = Instance.new("ProximityPrompt")
+	launchPrompt.Name = "LaunchArenaPrompt"
+	launchPrompt.ActionText = "LAUNCH INTO SPACE"
+	launchPrompt.ObjectText = "Space Arena Warp Gate"
+	launchPrompt.KeyboardKeyCode = Enum.KeyCode.E
+	launchPrompt.HoldDuration = 0
+	launchPrompt.MaxActivationDistance = 18
+	launchPrompt.RequiresLineOfSight = false
+	launchPrompt:SetAttribute("HubAction", "LaunchArena")
+	launchPrompt.Parent = launchPad
+
+	local portalDisc = makePart({
+		Name = "LaunchPortalEnergyDisc",
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(0.8, 22, 22),
+		CFrame = CFrame.new(launchPadPos + Vector3.new(0, 12, 0)) * CFrame.Angles(0, math.rad(90), 0),
+		CanCollide = false,
+		Transparency = 0.52,
+		Color = Color3.fromRGB(56, 245, 210),
+		Material = Enum.Material.Neon,
+		Parent = hubLobby,
+	})
+	local portalLight = Instance.new("PointLight")
+	portalLight.Color = Color3.fromRGB(56, 245, 210)
+	portalLight.Brightness = 1.6
+	portalLight.Range = 55
+	portalLight.Parent = portalDisc
+
+	local customHubGate = tryPlaceCustomLandmark(
+		"Hub_WarpGate",
+		CFrame.new(launchPadPos + Vector3.new(0, 12, 0)),
+		34,
+		hubLobby,
+		"IsArenaLaunchPad",
+		"true"
+	)
+	if not customHubGate then
+		local portalRadius = 13
+		local pSegs = 20
+		local pSegLen = (2 * math.pi * portalRadius) / pSegs * 1.12
+		for ps = 1, pSegs do
+			local a = (ps / pSegs) * math.pi * 2
+			makePart({
+				Name = "LaunchArchSeg_" .. ps,
+				Size = Vector3.new(pSegLen, 2.8, 2.8),
+				CFrame = CFrame.new(launchPadPos + Vector3.new(0, 12, 0)) * CFrame.Angles(0, 0, a) * CFrame.new(0, portalRadius, 0),
+				CanCollide = false,
+				Color = (ps % 2 == 0) and BASALT_DARK or Color3.fromRGB(56, 215, 255),
+				Material = (ps % 2 == 0) and Enum.Material.Basalt or Enum.Material.Neon,
+				Parent = hubLobby,
+			})
+		end
+	end
+	makeMachineBillboard(
+		launchPad,
+		"SPACE ARENA LAUNCH GATE",
+		"WALK INTO PORTAL OR PRESS [E] TO PLAY!",
+		Color3.fromRGB(56, 255, 195),
+		22,
+		220
+	)
+
+	-- Helper for Hub NPC Pad Rings
+	local function buildHubPad(name: string, pos: Vector3, diam: number, color: Color3, actionKey: string): Part
+		makePart({
+			Name = name .. "_Base",
+			Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(1.0, diam, diam),
+			CFrame = CFrame.new(pos) * CFrame.Angles(0, 0, math.rad(90)),
+			CanCollide = true,
+			Color = BASALT_DARK,
+			Material = Enum.Material.Basalt,
+			Parent = hubLobby,
+		})
+		local ring = makePart({
+			Name = name .. "_Glow",
+			Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(0.45, diam + 2.5, diam + 2.5),
+			CFrame = CFrame.new(pos + Vector3.new(0, -0.2, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+			CanCollide = false,
+			Transparency = 0.35,
+			Color = color,
+			Material = Enum.Material.Neon,
+			Parent = hubLobby,
+		})
+		ring:SetAttribute("HubAction", actionKey)
+		return ring
+	end
+
+	-- ========================================================================
+	-- HUB ZONE 2 (EAST -26Z): ROLL DRONES FOUNDRY & ENGINEER AXEL NPC
+	-- ========================================================================
+	local rollPadPos = hubCenter + Vector3.new(62, 2.3, -26)
+	buildHubPad("RollDronesPad", rollPadPos, 18, Color3.fromRGB(255, 195, 58), "RollDrones")
+	tryPlaceCustomLandmark("Hub_DroneHangar", CFrame.new(rollPadPos + Vector3.new(12, 8, -4)) * CFrame.Angles(0, math.rad(-90), 0), 28, hubLobby, nil, nil)
+	local podColors = {
+		Color3.fromRGB(95, 205, 255),
+		Color3.fromRGB(75, 235, 155),
+		Color3.fromRGB(185, 105, 255),
+		Color3.fromRGB(255, 195, 55),
+	}
+	for pIdx, pCol in ipairs(podColors) do
+		local zOff = (pIdx - 2.5) * 4.4
+		makePart({
+			Name = "HubRollPod_" .. pIdx,
+			Shape = Enum.PartType.Ball,
+			Size = Vector3.new(3.2, 4.2, 3.2),
+			CFrame = CFrame.new(rollPadPos + Vector3.new(7, 3.2, zOff)),
+			CanCollide = true,
+			Color = pCol,
+			Material = Enum.Material.Neon,
+			Transparency = 0.25,
+			Parent = hubLobby,
+		})
+	end
+	local rollNPC = PlanetGenerator.BuildHubNPCRig({
+		Id = "RollDrones",
+		Name = "Engineer Axel",
+		RoleTag = "🛸 ROLL DRONES",
+		Subtitle = "Hatch & Upgrade Drones!",
+		PromptActionText = "OPEN DRONE SHOP",
+		ActionKey = "RollDrones",
+		Position = rollPadPos + Vector3.new(-3, 0.5, 0),
+		FacingPos = hubCenter + Vector3.new(0, 5003, 0),
+		ArmorColor = Color3.fromRGB(235, 165, 38),
+		VisorColor = Color3.fromRGB(255, 215, 72),
+	})
+	rollNPC.Parent = hubLobby
+
+	-- ========================================================================
+	-- HUB ZONE 3 (WEST -26Z): LUCKY SPIN WHEEL & LADY FORTUNA NPC
+	-- ========================================================================
+	local spinPadPos = hubCenter + Vector3.new(-62, 2.3, -26)
+	buildHubPad("SpinWheelPad", spinPadPos, 18, Color3.fromRGB(247, 117, 214), "SpinWheel")
+	-- Standing 3D 8-Slice Spin Wheel Prop
+	local spinWheelModel = makePersistentModel("Hub3DSpinWheel", hubLobby)
+	local wheelCenter = spinPadPos + Vector3.new(-7, 9.5, 0)
+	local wheelPivot = makePart({
+		Name = "WheelPivot",
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(1.6, 2.8, 2.8),
+		CFrame = CFrame.new(wheelCenter) * CFrame.Angles(0, math.rad(90), 0),
+		Color = Color3.fromRGB(255, 215, 75),
+		Material = Enum.Material.Neon,
+		Parent = spinWheelModel,
+	})
+	spinWheelModel.PrimaryPart = wheelPivot
+	makePart({
+		Name = "WheelStand",
+		Size = Vector3.new(2.0, 9.5, 2.0),
+		CFrame = CFrame.new(spinPadPos + Vector3.new(-7, 4.75, 0)),
+		CanCollide = true,
+		Color = BASALT_DARK,
+		Material = Enum.Material.Basalt,
+		Parent = hubLobby,
+	})
+	for sIdx, prize in ipairs(PlanetConfig.SpinWheelPrizes or {}) do
+		local a = ((sIdx - 1) / 8) * math.pi * 2
+		makePart({
+			Name = "WheelSlice_" .. sIdx,
+			Size = Vector3.new(0.8, 5.2, 2.6),
+			CFrame = CFrame.new(wheelCenter) * CFrame.Angles(a, 0, 0) * CFrame.new(0, 3.4, 0),
+			Color = prize.Color,
+			Material = Enum.Material.Neon,
+			Parent = spinWheelModel,
+		})
+	end
+	local spinNPC = PlanetGenerator.BuildHubNPCRig({
+		Id = "SpinWheel",
+		Name = "Lady Fortuna",
+		RoleTag = "🎡 LUCKY SPIN",
+		Subtitle = "Free Spin Every 5 Mins!",
+		PromptActionText = "SPIN THE WHEEL",
+		ActionKey = "SpinWheel",
+		Position = spinPadPos + Vector3.new(3, 0.5, 0),
+		FacingPos = hubCenter + Vector3.new(0, 5003, 0),
+		ArmorColor = Color3.fromRGB(195, 58, 175),
+		VisorColor = Color3.fromRGB(255, 130, 228),
+		HasCrown = true,
+	})
+	spinNPC.Parent = hubLobby
+
+	-- ========================================================================
+	-- HUB ZONE 4 (WEST +26Z): CODES & FREE BOOSTS ("Commander Nova")
+	-- ========================================================================
+	local codesPadPos = hubCenter + Vector3.new(-62, 2.3, 26)
+	buildHubPad("CodesPad", codesPadPos, 16, Color3.fromRGB(56, 215, 255), "Codes")
+	makePart({
+		Name = "CodesHoloPillar",
+		Size = Vector3.new(3.2, 4.5, 3.2),
+		CFrame = CFrame.new(codesPadPos + Vector3.new(-6, 2.25, 0)),
+		CanCollide = true,
+		Color = BASALT_DARK,
+		Material = Enum.Material.Basalt,
+		Parent = hubLobby,
+	})
+	makePart({
+		Name = "CodesHoloScreen",
+		Size = Vector3.new(0.4, 3.6, 5.4),
+		CFrame = CFrame.new(codesPadPos + Vector3.new(-5.5, 6.2, 0)) * CFrame.Angles(0, math.rad(15), 0),
+		Color = Color3.fromRGB(56, 225, 255),
+		Material = Enum.Material.Neon,
+		Transparency = 0.25,
+		Parent = hubLobby,
+	})
+	local codesNPC = PlanetGenerator.BuildHubNPCRig({
+		Id = "Codes",
+		Name = "Commander Nova",
+		RoleTag = "🎁 PROMO CODES",
+		Subtitle = "Try Code: DIEPIO!",
+		PromptActionText = "REDEEM CODES",
+		ActionKey = "Codes",
+		Position = codesPadPos + Vector3.new(3, 0.5, 0),
+		FacingPos = hubCenter + Vector3.new(0, 5003, 52),
+		ArmorColor = Color3.fromRGB(36, 132, 215),
+		VisorColor = Color3.fromRGB(85, 228, 255),
+	})
+	codesNPC.Parent = hubLobby
+
+	-- ========================================================================
+	-- HUB ZONE 5 (EAST +26Z): JOIN GROUP CHEST & PLAYTIME GIFTS ("Captain Orion")
+	-- ========================================================================
+	local groupPadPos = hubCenter + Vector3.new(62, 2.3, 26)
+	buildHubPad("GroupChestPad", groupPadPos, 16, Color3.fromRGB(72, 235, 138), "GroupRewards")
+	-- Golden Group Treasure Chest Prop
+	makePart({
+		Name = "GroupChestBase",
+		Size = Vector3.new(4.8, 2.6, 3.4),
+		CFrame = CFrame.new(groupPadPos + Vector3.new(6, 1.5, 0)),
+		CanCollide = true,
+		Color = Color3.fromRGB(255, 185, 38),
+		Material = Enum.Material.SmoothPlastic,
+		Parent = hubLobby,
+	})
+	makePart({
+		Name = "GroupChestLid",
+		Size = Vector3.new(5.0, 1.4, 3.6),
+		CFrame = CFrame.new(groupPadPos + Vector3.new(6, 3.3, 0)),
+		Color = Color3.fromRGB(48, 232, 138),
+		Material = Enum.Material.Neon,
+		Parent = hubLobby,
+	})
+	local groupNPC = PlanetGenerator.BuildHubNPCRig({
+		Id = "GroupRewards",
+		Name = "Captain Orion",
+		RoleTag = "⭐ GROUP & GIFTS",
+		Subtitle = "+250 Gems & Free Spin!",
+		PromptActionText = "CLAIM GROUP CHEST & GIFTS",
+		ActionKey = "GroupRewards",
+		Position = groupPadPos + Vector3.new(-3, 0.5, 0),
+		FacingPos = hubCenter + Vector3.new(0, 5003, 52),
+		ArmorColor = Color3.fromRGB(32, 168, 108),
+		VisorColor = Color3.fromRGB(88, 248, 165),
+		HasCrown = true,
+	})
+	groupNPC.Parent = hubLobby
+
+	-- ========================================================================
+	-- HUB ZONE 6 (NORTH-WEST -54Z): PLANET SKINS MERCHANT ("Astro Tailor")
+	-- ========================================================================
+	local skinPadPos = hubCenter + Vector3.new(-34, 2.3, -54)
+	buildHubPad("PlanetSkinsPad", skinPadPos, 14, Color3.fromRGB(85, 175, 255), "PlanetSkins")
+	local previewPlanet = PlanetGenerator.BuildPlanetModel("HubPreviewPlanet", { Biome = "Terrestrial" }, nil, nil, 0.36, true)
+	previewPlanet:PivotTo(CFrame.new(skinPadPos + Vector3.new(-5, 9.5, 0)))
+	previewPlanet.Parent = hubLobby
+	local skinNPC = PlanetGenerator.BuildHubNPCRig({
+		Id = "PlanetSkins",
+		Name = "Astro Tailor",
+		RoleTag = "🪐 PLANET SKINS",
+		Subtitle = "9 Imported Planet Worlds!",
+		PromptActionText = "CHOOSE PLANET SKIN",
+		ActionKey = "PlanetSkins",
+		Position = skinPadPos + Vector3.new(2, 0.5, 2),
+		FacingPos = hubCenter + Vector3.new(0, 5003, 0),
+		ArmorColor = Color3.fromRGB(68, 118, 215),
+		VisorColor = Color3.fromRGB(115, 215, 255),
+	})
+	skinNPC.Parent = hubLobby
+
+	-- ========================================================================
+	-- HUB ZONE 7 (NORTH-EAST -54Z): DIEP.IO DRONE CLASS TREE ("Master Diep")
+	-- ========================================================================
+	local classPadPos = hubCenter + Vector3.new(34, 2.3, -54)
+	buildHubPad("ClassTreePad", classPadPos, 14, Color3.fromRGB(255, 105, 85), "DronePath")
+	local previewDrone = PlanetGenerator.BuildCompanionDroneModel("OctoDrone", false, 6)
+	previewDrone:PivotTo(CFrame.new(classPadPos + Vector3.new(5, 9.0, 0)))
+	previewDrone.Parent = hubLobby
+	local classNPC = PlanetGenerator.BuildHubNPCRig({
+		Id = "DronePath",
+		Name = "Master Diep",
+		RoleTag = "🧬 DRONE TREE",
+		Subtitle = "Lv.5 -> Lv.15 -> Lv.30 Paths",
+		PromptActionText = "OPEN DRONE CLASS TREE",
+		ActionKey = "DronePath",
+		Position = classPadPos + Vector3.new(-2, 0.5, 2),
+		FacingPos = hubCenter + Vector3.new(0, 5003, 0),
+		ArmorColor = Color3.fromRGB(195, 58, 58),
+		VisorColor = Color3.fromRGB(255, 118, 92),
+	})
+	classNPC.Parent = hubLobby
+
+	-- ========================================================================
+	-- HUB ZONE 8: PHYSICAL TOP-10 LEADERBOARD MONUMENT (Right of Spawn)
+	-- ========================================================================
+	local lbPos = hubCenter + Vector3.new(26, 2.3, 62)
+	local lbBoard = makePart({
+		Name = "HubLeaderboardBoard",
+		Size = Vector3.new(16, 12, 1.5),
+		CFrame = CFrame.lookAt(lbPos + Vector3.new(0, 7.2, 0), hubCenter + Vector3.new(0, 5008, 42)),
+		CanCollide = true,
+		Color = BASALT_DARK,
+		Material = Enum.Material.Basalt,
+		Parent = hubLobby,
+	})
+	makePart({
+		Name = "HubLeaderboardFrame",
+		Size = Vector3.new(17.2, 13.2, 0.8),
+		CFrame = lbBoard.CFrame * CFrame.new(0, 0, -0.45),
+		Color = Color3.fromRGB(56, 205, 255),
+		Material = Enum.Material.Neon,
+		Transparency = 0.55,
+		Parent = hubLobby,
+	})
+	local lbSurf = Instance.new("SurfaceGui")
+	lbSurf.Name = "HubLeaderboardSurfaceGui"
+	lbSurf.Face = Enum.NormalId.Front
+	lbSurf.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	lbSurf.PixelsPerStud = 36
+	lbSurf.Parent = lbBoard
+	local lbBg = Instance.new("Frame")
+	lbBg.Size = UDim2.fromScale(1, 1)
+	lbBg.BackgroundColor3 = Color3.fromRGB(12, 18, 34)
+	lbBg.Parent = lbSurf
+	local lbTitle = Instance.new("TextLabel")
+	lbTitle.Name = "Top10Title"
+	lbTitle.Size = UDim2.new(1, 0, 0, 44)
+	lbTitle.BackgroundColor3 = Color3.fromRGB(42, 95, 165)
+	lbTitle.Text = "🏆 TOP PLANETS (LIVE ARENA)"
+	lbTitle.TextColor3 = Color3.fromRGB(255, 228, 92)
+	lbTitle.Font = Enum.Font.GothamBlack
+	lbTitle.TextSize = 24
+	lbTitle.Parent = lbBg
+	for r = 1, 8 do
+		local rowLbl = Instance.new("TextLabel")
+		rowLbl.Name = "Row_" .. r
+		rowLbl.Size = UDim2.new(1, -24, 0, 38)
+		rowLbl.Position = UDim2.new(0, 12, 0, 50 + (r - 1) * 44)
+		rowLbl.BackgroundColor3 = Color3.fromRGB(22, 32, 56)
+		rowLbl.Text = (r == 1) and "  Launch into Space to claim #1!" or ""
+		rowLbl.TextColor3 = Color3.fromRGB(240, 246, 255)
+		rowLbl.Font = Enum.Font.GothamBold
+		rowLbl.TextSize = 18
+		rowLbl.TextXAlignment = Enum.TextXAlignment.Left
+		rowLbl.Visible = (r == 1)
+		rowLbl.Parent = lbBg
+	end
+
+	-- ========================================================================
+	-- 3B. CENTER BLACK HOLE / ROGUE CORE NEST IN SPACE ARENA (At 0, 48, 0)
+	-- ========================================================================
+	local hubModel = makePersistentModel("CenterBlackHoleNest", cosmos)
+	local hubRingRadius = 420
+	local starPos = SpaceWorldBuilder.CENTER_NEST_POS
+
+	local nexusCore = makePart({
+		Name = "CenterBlackHoleCore",
+		Shape = Enum.PartType.Ball,
+		Size = Vector3.new(42, 42, 42),
+		CFrame = CFrame.new(starPos),
+		Color = Color3.fromRGB(8, 8, 16),
+		Material = Enum.Material.SmoothPlastic,
+		Parent = hubModel,
+	})
+	-- Inner glowing magenta/crimson event horizon aura around the singularity
+	makePart({
+		Name = "CenterEventHorizon",
+		Shape = Enum.PartType.Ball,
+		Size = Vector3.new(50, 50, 50),
+		CFrame = CFrame.new(starPos),
+		Color = Color3.fromRGB(195, 55, 235),
+		Material = Enum.Material.Neon,
+		Transparency = 0.55,
 		Parent = hubModel,
 	})
 	local coreLight = Instance.new("PointLight")
-	coreLight.Color = Color3.fromRGB(255, 230, 170)
-	coreLight.Brightness = 1.8
-	coreLight.Range = 220
+	coreLight.Color = Color3.fromRGB(220, 110, 255)
+	coreLight.Brightness = 2.0
+	coreLight.Range = 280
 	coreLight.Parent = nexusCore
 
-	-- 2 Counter-Rotating Matte Basalt & Slate Gyroscopic Rings around the Dyson Star
+	makeMachineBillboard(
+		nexusCore,
+		"CENTER BLACK HOLE NEST",
+		"HIGH-XP ROGUE CORES & NEBULA GEODES • PVP DANGER ZONE!",
+		Color3.fromRGB(255, 95, 210),
+		38,
+		900
+	)
+
+	-- 2 Counter-Rotating Accretion Rings around the Center Black Hole Nest
 	local function buildGyroRing(name: string, radius: number, mat: Enum.Material, col: Color3): Model
 		local rm = makePersistentModel(name, hubModel)
 		local pRoot = makePart({
@@ -496,7 +1016,7 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 			local a = (s / segs) * math.pi * 2
 			makePart({
 				Name = "GyroSeg_" .. s,
-				Size = Vector3.new(3.5, 3.0, segLen),
+				Size = Vector3.new(3.5, 2.2, segLen),
 				CFrame = CFrame.new(starPos) * CFrame.Angles(0, a, 0) * CFrame.new(radius, 0, 0),
 				Color = col,
 				Material = mat,
@@ -506,324 +1026,53 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		return rm
 	end
 
-	local gyroRing1 = buildGyroRing("DysonGyroRingOuter", 44, Enum.Material.Basalt, BASALT_DARK)
-	local gyroRing2 = buildGyroRing("DysonGyroRingInner", 34, Enum.Material.Sandstone, SANDSTONE_TRIM)
+	local gyroRing1 = buildGyroRing("BlackHoleAccretionOuter", 54, Enum.Material.Neon, Color3.fromRGB(215, 65, 255))
+	local gyroRing2 = buildGyroRing("BlackHoleAccretionInner", 44, Enum.Material.Neon, Color3.fromRGB(255, 85, 130))
 
-	-- B. GRAND ORBITAL CONCOURSE RING (`Radius = 420` Studs) & 4 RADIAL STONE BRIDGES
-	local ringSegments = 64
-	local ringSegLen = (2 * math.pi * hubRingRadius) / ringSegments * 1.04
-	for i = 1, ringSegments do
-		local a = (i / ringSegments) * math.pi * 2
-		local segCF = CFrame.Angles(0, a, 0) * CFrame.new(hubRingRadius, -4, 0)
-		makePart({
-			Name = "ConcourseDeck_" .. i,
-			Size = Vector3.new(34, 5, ringSegLen),
-			CFrame = segCF,
-			Color = SLATE_MID,
-			Material = Enum.Material.Slate,
-			Parent = hubModel,
-		})
-		makePart({
-			Name = "ConcoursePaving_" .. i,
-			Size = Vector3.new(20, 1.2, ringSegLen),
-			CFrame = segCF * CFrame.new(0, 2.5, 0),
-			Color = CONCRETE_LIGHT,
-			Material = Enum.Material.Cobblestone,
-			Parent = hubModel,
-		})
-		makePart({
-			Name = "ConcourseCurbOuter_" .. i,
-			Size = Vector3.new(2.5, 2.5, ringSegLen),
-			CFrame = segCF * CFrame.new(16, 2.5, 0),
-			Color = BASALT_DARK,
-			Material = Enum.Material.Basalt,
-			Parent = hubModel,
-		})
-		makePart({
-			Name = "ConcourseCurbInner_" .. i,
-			Size = Vector3.new(2.5, 2.5, ringSegLen),
-			CFrame = segCF * CFrame.new(-16, 2.5, 0),
-			Color = BASALT_DARK,
-			Material = Enum.Material.Basalt,
-			Parent = hubModel,
-		})
-	end
-
-	-- 4 Radial Causeway Bridges connecting the Central Citadel (`95` studs) to the Orbital Concourse (`420` studs)
-	local bridgeAngles = { 0, math.pi * 0.5, math.pi, math.pi * 1.5 }
-	for bIdx, bAngle in ipairs(bridgeAngles) do
-		local bridgeLen = 250
-		local midDist = 220
-		local bridgeCF = CFrame.Angles(0, bAngle, 0) * CFrame.new(0, -4, -midDist)
-		makePart({
-			Name = "RadialCauseway_" .. bIdx,
-			Size = Vector3.new(28, 5, bridgeLen),
-			CFrame = bridgeCF,
-			Color = SLATE_MID,
-			Material = Enum.Material.Slate,
-			Parent = hubModel,
-		})
-		makePart({
-			Name = "CausewayStoneRoad_" .. bIdx,
-			Size = Vector3.new(16, 1.2, bridgeLen),
-			CFrame = bridgeCF * CFrame.new(0, 2.5, 0),
-			Color = LIMESTONE_PALE,
-			Material = Enum.Material.Cobblestone,
-			Parent = hubModel,
-		})
-		-- Stone Archways along each bridge
-		for arch = -2, 2 do
-			local archZ = arch * 46
-			for _, side in ipairs({ -1, 1 }) do
-				makePart({
-					Name = string.format("BridgePillar_%d_%d_%d", bIdx, arch, side),
-					Size = Vector3.new(3.5, 24, 3.5),
-					CFrame = bridgeCF * CFrame.new(side * 12.5, 14, archZ),
-					Color = BASALT_DARK,
-					Material = Enum.Material.Basalt,
-					Parent = hubModel,
-				})
-			end
-			makePart({
-				Name = string.format("BridgeArchTop_%d_%d", bIdx, arch),
-				Size = Vector3.new(29, 3.5, 4.0),
-				CFrame = bridgeCF * CFrame.new(0, 26, archZ),
-				Color = SANDSTONE_TRIM,
-				Material = Enum.Material.Sandstone,
-				Parent = hubModel,
-			})
-		end
-	end
-
-	-- ========================================================================
-	-- C. STARFARER WARP GATE & ASCENSION MONOLITH ON THE ORBITAL CONCOURSE
-	-- ========================================================================
-
-	-- Helper to build a Machine Plaza Platform
-	local function buildMachinePlaza(name: string, center: Vector3, topMat: Enum.Material, topColor: Color3)
-		makePart({
-			Name = name .. "_Foundation",
-			Shape = Enum.PartType.Cylinder,
-			Size = Vector3.new(16, 136, 136),
-			CFrame = CFrame.new(center + Vector3.new(0, -10, 0)) * CFrame.Angles(0, 0, math.rad(90)),
-			Color = BASALT_DARK,
-			Material = Enum.Material.Basalt,
-			Parent = hubModel,
-		})
-		makePart({
-			Name = name .. "_Rim",
-			Shape = Enum.PartType.Cylinder,
-			Size = Vector3.new(5, 142, 142),
-			CFrame = CFrame.new(center + Vector3.new(0, -3.5, 0)) * CFrame.Angles(0, 0, math.rad(90)),
-			Color = SANDSTONE_TRIM,
-			Material = Enum.Material.Sandstone,
-			Parent = hubModel,
-		})
-		makePart({
-			Name = name .. "_Surface",
-			Shape = Enum.PartType.Cylinder,
-			Size = Vector3.new(3, 126, 126),
-			CFrame = CFrame.new(center + Vector3.new(0, -1, 0)) * CFrame.Angles(0, 0, math.rad(90)),
-			Color = topColor,
-			Material = topMat,
-			Parent = hubModel,
-		})
-	end
-
-	-- WEST PLAZA (`-420, 0, 0`): 🌀 STARFARER WARP GATE & ASCENSION MONOLITH (Carved Basalt & Sandstone)
+	-- Clean Outer Arena Beacons at West (-420, 0, 0) & East (+420, 0, 0) so space center stays open for Diep.io flight
 	local westPos = Vector3.new(-hubRingRadius, 0, 0)
-	buildMachinePlaza("WarpGatePlaza", westPos, Enum.Material.Cobblestone, SLATE_MID)
-
-	-- Colossal 28-Segment Carved Basalt & Sandstone Stargate Ring (`Radius = 46`)
-	local gateCenter = westPos + Vector3.new(0, 48, 0)
-	local gateSegs = 28
-	local gateRadius = 44
-	local gateSegLen = (2 * math.pi * gateRadius) / gateSegs * 1.08
-	for s = 1, gateSegs do
-		local a = (s / gateSegs) * math.pi * 2
-		local segCF = CFrame.new(gateCenter) * CFrame.Angles(a, 0, 0) * CFrame.new(0, gateRadius, 0)
-		makePart({
-			Name = "StargateStoneArch_" .. s,
-			Size = Vector3.new(10, 8, gateSegLen),
-			CFrame = segCF,
-			Color = (s % 2 == 0) and BASALT_DARK or SANDSTONE_TRIM,
-			Material = (s % 2 == 0) and Enum.Material.Basalt or Enum.Material.Sandstone,
-			Parent = hubModel,
-		})
-	end
-	-- 2 Massive Flanking Stone Obelisks supporting the Stargate
-	for _, zOff in ipairs({ -48, 48 }) do
-		makePart({
-			Name = "WarpObelisk_" .. zOff,
-			Size = Vector3.new(16, 68, 16),
-			CFrame = CFrame.new(westPos + Vector3.new(0, 34, zOff)),
-			Color = BASALT_DARK,
-			Material = Enum.Material.Basalt,
-			Parent = hubModel,
-		})
-		makeWedge({
-			Name = "WarpObeliskCap_" .. zOff,
-			Size = Vector3.new(16, 14, 16),
-			CFrame = CFrame.new(westPos + Vector3.new(0, 75, zOff)),
-			Color = SANDSTONE_TRIM,
-			Material = Enum.Material.Sandstone,
-			Parent = hubModel,
-		})
-	end
-	local warpPortal = makePart({
+	local warpBeacon = makePart({
 		Name = "WarpEventHorizon",
-		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(2.5, 78, 78),
-		CFrame = CFrame.new(gateCenter),
+		Shape = Enum.PartType.Ball,
+		Size = Vector3.new(20, 20, 20),
+		CFrame = CFrame.new(westPos + Vector3.new(0, 28, 0)),
 		Color = Color3.fromRGB(155, 85, 235),
 		Material = Enum.Material.Neon,
-		Transparency = 0.45,
+		Transparency = 0.25,
 		Parent = hubModel,
 	})
-	warpPortal:SetAttribute("HubMachineId", "WarpGate")
+	warpBeacon:SetAttribute("HubMachineId", "WarpGate")
 	makeMachineBillboard(
-		warpPortal,
-		"STARFARER WARP & ASCENSION GATE",
-		"PRESS [E] OR CLICK [STATIONS] TO TELEPORT OR ASCEND",
+		warpBeacon,
+		"DEEP SPACE WARP & RETURN BEACON",
+		"PRESS [E] TO OPEN STATIONS / RETURN TO HUB",
 		Color3.fromRGB(205, 135, 255),
-		46,
-		420
+		28,
+		340
 	)
 
-	-- ========================================================================
-	-- D. EAST PLAZA (`420, 0, 0`): ORBITAL DRONE FOUNDRY & ROLL BAY
-	-- ========================================================================
 	local eastPos = Vector3.new(hubRingRadius, 0, 0)
-	buildMachinePlaza("DroneFoundryPlaza", eastPos, Enum.Material.Concrete, SLATE_MID)
-
-	-- Central Foundry Reactor Pedestal & Gantry Ring
-	makePart({
-		Name = "FoundryCentralBase",
-		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(10, 56, 56),
-		CFrame = CFrame.new(eastPos + Vector3.new(0, 5, 0)) * CFrame.Angles(0, 0, math.rad(90)),
-		Color = BASALT_DARK,
-		Material = Enum.Material.Basalt,
-		Parent = hubModel,
-	})
-	makePart({
-		Name = "FoundryTrimRing",
-		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(3, 60, 60),
-		CFrame = CFrame.new(eastPos + Vector3.new(0, 10, 0)) * CFrame.Angles(0, 0, math.rad(90)),
-		Color = Color3.fromRGB(56, 215, 255),
-		Material = Enum.Material.Neon,
-		Parent = hubModel,
-	})
-
-	-- 4 Angled Robotic Gantry Arms converging above the Foundry Core
-	local foundryCorePos = eastPos + Vector3.new(0, 38, 0)
-	for g = 1, 4 do
-		local ga = (g / 4) * math.pi * 2 + math.pi * 0.25
-		local gBase = eastPos + Vector3.new(math.cos(ga) * 44, 4, math.sin(ga) * 44)
-		local gTop = eastPos + Vector3.new(math.cos(ga) * 24, 54, math.sin(ga) * 24)
-		local gLen = (gTop - gBase).Magnitude
-		makePart({
-			Name = "FoundryGantryArm_" .. g,
-			Size = Vector3.new(7, 7, gLen),
-			CFrame = CFrame.lookAt((gBase + gTop) * 0.5, gTop),
-			Color = BASALT_DARK,
-			Material = Enum.Material.Basalt,
-			Parent = hubModel,
-		})
-		makePart({
-			Name = "FoundryGantryEmitter_" .. g,
-			Shape = Enum.PartType.Ball,
-			Size = Vector3.new(8, 8, 8),
-			CFrame = CFrame.new(gTop),
-			Color = Color3.fromRGB(56, 215, 255),
-			Material = Enum.Material.Neon,
-			Parent = hubModel,
-		})
-	end
-
-	local droneFoundryCore = makePart({
+	local foundryBeacon = makePart({
 		Name = "DroneFoundryCore",
 		Shape = Enum.PartType.Ball,
-		Size = Vector3.new(24, 24, 24),
-		CFrame = CFrame.new(foundryCorePos),
+		Size = Vector3.new(20, 20, 20),
+		CFrame = CFrame.new(eastPos + Vector3.new(0, 28, 0)),
 		Color = Color3.fromRGB(56, 215, 255),
 		Material = Enum.Material.Neon,
-		Transparency = 0.2,
+		Transparency = 0.25,
 		Parent = hubModel,
 	})
-	droneFoundryCore:SetAttribute("HubMachineId", "DroneBay")
+	foundryBeacon:SetAttribute("HubMachineId", "DroneBay")
 	makeMachineBillboard(
-		droneFoundryCore,
-		"ORBITAL DRONE FOUNDRY & ROLL BAY",
-		"PRESS [E] OR CLICK TO ROLL DRONES WITH RESOURCES & UPGRADE SLOTS",
+		foundryBeacon,
+		"DRONE CLASS TREE & HANGAR",
+		"PRESS [E] TO EVOLVE OR EQUIP DRONES",
 		Color3.fromRGB(56, 215, 255),
-		34,
-		460
+		28,
+		340
 	)
 
-	-- 4 Physical Tiered Drone Roll Pods around the East Plaza (Display 3D Basic Voxel Drones inside!)
-	local podShowcaseDrones = { "BasicDrone", "BasicDrone", "BasicDrone", "BasicDrone" }
-	for pIdx, podDef in ipairs(PlanetConfig.CompanionPods) do
-		local pa = ((pIdx - 2.5) * 0.52) + math.pi -- Arc facing inward toward the Hub bridge (-X)
-		local podPos = eastPos + Vector3.new(math.cos(pa) * 46, 0, math.sin(pa) * 46)
-		makePart({
-			Name = "DronePodPedestal_" .. podDef.Id,
-			Shape = Enum.PartType.Cylinder,
-			Size = Vector3.new(6, 18, 18),
-			CFrame = CFrame.new(podPos + Vector3.new(0, 3, 0)) * CFrame.Angles(0, 0, math.rad(90)),
-			Color = BASALT_DARK,
-			Material = Enum.Material.Basalt,
-			Parent = hubModel,
-		})
-		local podChamber = makePart({
-			Name = "DronePodChamber_" .. podDef.Id,
-			Shape = Enum.PartType.Cylinder,
-			Size = Vector3.new(22, 14, 14),
-			CFrame = CFrame.new(podPos + Vector3.new(0, 16, 0)) * CFrame.Angles(0, 0, math.rad(90)),
-			Color = podDef.Color,
-			Material = Enum.Material.Neon,
-			Transparency = 0.68,
-			Parent = hubModel,
-		})
-		podChamber:SetAttribute("HubMachineId", "DroneBay")
-		podChamber:SetAttribute("DronePodId", podDef.Id)
-		makePart({
-			Name = "DronePodCap_" .. podDef.Id,
-			Shape = Enum.PartType.Cylinder,
-			Size = Vector3.new(4, 18, 18),
-			CFrame = CFrame.new(podPos + Vector3.new(0, 28, 0)) * CFrame.Angles(0, 0, math.rad(90)),
-			Color = SLATE_MID,
-			Material = Enum.Material.Concrete,
-			Parent = hubModel,
-		})
-
-		-- Place a 3D Hologram Drone inside each Roll Pod
-		local sampleDroneId = podShowcaseDrones[pIdx] or "BasicDrone"
-		local sampleModel = PlanetGenerator.BuildCompanionDroneModel(sampleDroneId, pIdx == 4, pIdx * 5)
-		sampleModel.Name = "PodDisplayDrone_" .. podDef.Id
-		sampleModel:PivotTo(CFrame.new(podPos + Vector3.new(0, 16, 0)) * CFrame.Angles(0, pa, 0))
-		sampleModel.Parent = hubModel
-
-		local costParts = {}
-		if type(podDef.Cost) == "table" then
-			for rKey, rAmt in pairs(podDef.Cost) do
-				local rMeta = PlanetConfig.ResourceMeta and PlanetConfig.ResourceMeta[rKey]
-				local shortName = rMeta and rMeta.ShortName or rKey
-				table.insert(costParts, string.format("%s %s", PlanetConfig.FormatNumber(rAmt), shortName))
-			end
-		end
-		makeMachineBillboard(
-			podChamber,
-			podDef.Name,
-			"COST: " .. table.concat(costParts, " + "),
-			podDef.Color,
-			22,
-			220
-		)
-	end
-
-	-- Animate the Central Dyson Star, Gyroscopic Rings & Drone Foundry Core
+	-- Animate the Center Black Hole accretion rings, Hub 3D Spin Wheel & Vista Planets
 	task.spawn(function()
 		local t = 0
 		while hubModel.Parent do
@@ -835,9 +1084,21 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 			if gyroRing2.PrimaryPart then
 				gyroRing2:PivotTo(CFrame.new(starPos) * CFrame.Angles(-t * 0.58, -t * 0.36, math.rad(-48)))
 			end
-			nexusCore.CFrame = CFrame.new(starPos + Vector3.new(0, math.sin(t * 1.2) * 2, 0))
-			droneFoundryCore.CFrame = CFrame.new(foundryCorePos + Vector3.new(0, math.sin(t * 1.8) * 1.5, 0))
-				* CFrame.Angles(0, t * 0.6, 0)
+			nexusCore.CFrame = CFrame.new(starPos + Vector3.new(0, math.sin(t * 1.2) * 1.5, 0))
+			if previewPlanet.PrimaryPart then
+				previewPlanet:PivotTo(CFrame.new(skinPadPos + Vector3.new(-5, 9.5 + math.sin(t * 1.8) * 0.6, 0)) * CFrame.Angles(0, t * 0.7, 0))
+			end
+			if previewDrone.PrimaryPart then
+				previewDrone:PivotTo(CFrame.new(classPadPos + Vector3.new(5, 9.0 + math.cos(t * 2.0) * 0.6, 0)) * CFrame.Angles(0, -t * 0.9, 0))
+			end
+			if spinWheelModel.PrimaryPart then
+				spinWheelModel:PivotTo(CFrame.new(wheelCenter) * CFrame.Angles(t * 0.85, math.rad(90), 0))
+			end
+			for _, vp in ipairs(vistaPlanets) do
+				if vp.Model.PrimaryPart then
+					vp.Model:PivotTo(CFrame.new(vp.BasePos + Vector3.new(0, math.sin(t * 0.6 + vp.Speed * 4) * 2.0, 0)) * CFrame.Angles(0, t * vp.Speed, 0))
+				end
+			end
 		end
 	end)
 
@@ -932,35 +1193,45 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 				end
 			end
 
-			-- 3. Station Command Citadel & High-Altitude Beacon Spire (Rear of Deck)
+			-- 3. Station Command Citadel / Imported ISS Space Station Model (Rear of Deck)
 			local towerPos = center + Vector3.new(0, 22, -36)
-			makePart({
-				Name = "StationCommandTower",
-				Shape = Enum.PartType.Cylinder,
-				Size = Vector3.new(42, 34, 34),
-				CFrame = CFrame.new(towerPos) * CFrame.Angles(0, 0, math.rad(90)),
-				Color = SLATE_MID,
-				Material = Enum.Material.Concrete,
-				Parent = stRoot,
-			})
-			makePart({
-				Name = "StationCommandDome",
-				Shape = Enum.PartType.Ball,
-				Size = Vector3.new(32, 22, 32),
-				CFrame = CFrame.new(towerPos + Vector3.new(0, 20, 0)),
-				Color = SANDSTONE_TRIM,
-				Material = Enum.Material.Sandstone,
-				Parent = stRoot,
-			})
-			makePart({
-				Name = "StationBeaconSpire",
-				Shape = Enum.PartType.Cylinder,
-				Size = Vector3.new(48, 3.5, 3.5),
-				CFrame = CFrame.new(towerPos + Vector3.new(0, 48, 0)) * CFrame.Angles(0, 0, math.rad(90)),
-				Color = BASALT_DARK,
-				Material = Enum.Material.Basalt,
-				Parent = stRoot,
-			})
+			local customStation = tryPlaceCustomLandmark(
+				"SpaceStation",
+				CFrame.new(center + Vector3.new(0, 34, -26)) * CFrame.Angles(0, math.rad(25), 0),
+				120,
+				stRoot,
+				nil,
+				nil
+			)
+			if not customStation then
+				makePart({
+					Name = "StationCommandTower",
+					Shape = Enum.PartType.Cylinder,
+					Size = Vector3.new(42, 34, 34),
+					CFrame = CFrame.new(towerPos) * CFrame.Angles(0, 0, math.rad(90)),
+					Color = SLATE_MID,
+					Material = Enum.Material.Concrete,
+					Parent = stRoot,
+				})
+				makePart({
+					Name = "StationCommandDome",
+					Shape = Enum.PartType.Ball,
+					Size = Vector3.new(32, 22, 32),
+					CFrame = CFrame.new(towerPos + Vector3.new(0, 20, 0)),
+					Color = SANDSTONE_TRIM,
+					Material = Enum.Material.Sandstone,
+					Parent = stRoot,
+				})
+				makePart({
+					Name = "StationBeaconSpire",
+					Shape = Enum.PartType.Cylinder,
+					Size = Vector3.new(48, 3.5, 3.5),
+					CFrame = CFrame.new(towerPos + Vector3.new(0, 48, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+					Color = BASALT_DARK,
+					Material = Enum.Material.Basalt,
+					Parent = stRoot,
+				})
+			end
 			local beaconOrb = makePart({
 				Name = "StationBeaconTop",
 				Shape = Enum.PartType.Ball,
@@ -1012,22 +1283,27 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 	end
 
 	-- ========================================================================
-	-- 5. INFINITE PROCEDURAL SPACE COLLECTIBLES & STAR CHUNKS CONTAINER
+	-- 5. INFINITE PROCEDURAL SPACE SHAPES & CENTER NEST CONTAINER
 	-- ========================================================================
 	local nodesModel = makePersistentModel("CosmicResourceNodes", cosmos)
 	nodesContainer = nodesModel
 
-	-- Seed initial chunks around the Hub
-	SpaceWorldBuilder.UpdateProceduralChunks({ Vector3.new(0, 48, 215) })
+	-- Seed Center Nest & starter arena chunks
+	SpaceWorldBuilder.EnsureCenterNest()
+	SpaceWorldBuilder.UpdateProceduralChunks({ Vector3.new(0, 48, 480), Vector3.new(480, 48, 0) })
 
 	return cosmos
 end
 
 -- ============================================================================
--- 6. DISTANCE-TIERED PROCEDURAL SPACE CHUNK GENERATOR (HP-Scaled Materials & Enemies!)
+-- 6. DISTANCE-TIERED DIEP.IO SPACE SHAPES & CENTER NEST SPAWNER
 -- ============================================================================
 local CHUNK_SIZE = 550
 local COLLECTIBLE_COLORS: { [string]: Color3 } = {
+	Meteorite = Color3.fromRGB(255, 206, 68),
+	CrystalComet = Color3.fromRGB(255, 76, 86),
+	NebulaGeode = Color3.fromRGB(118, 128, 255),
+	RogueCore = Color3.fromRGB(255, 65, 195),
 	Aluminum = Color3.fromRGB(190, 202, 218),
 	Iron = Color3.fromRGB(185, 118, 82),
 	Copper = Color3.fromRGB(232, 132, 68),
@@ -1050,13 +1326,12 @@ local function getChunkKey(cx: number, cy: number, cz: number): string
 end
 
 local function isTooCloseToHubOrStation(pos: Vector3): boolean
-	-- Keep central Dyson Star Citadel (r < 140) and East/West Plazas clear,
-	-- while allowing starter asteroids around the Sanctuary Orbit!
+	-- Keep Center Black Hole core (r < 72) and Deep Space Stations clear
 	local flatDist = Vector2.new(pos.X, pos.Z).Magnitude
-	if flatDist < 145 and math.abs(pos.Y) < 95 then
+	if flatDist < 72 and math.abs(pos.Y - 48) < 75 then
 		return true
 	end
-	if (pos - Vector3.new(420, 18, 0)).Magnitude < 95 or (pos - Vector3.new(-420, 18, 0)).Magnitude < 95 then
+	if math.abs(pos.Y - SpaceWorldBuilder.HUB_ORIGIN.Y) < 400 then
 		return true
 	end
 	for _, st in ipairs(PlanetConfig.SpaceStations) do
@@ -1067,23 +1342,26 @@ local function isTooCloseToHubOrStation(pos: Vector3): boolean
 	return false
 end
 
-local function attachNodeAttributes(colModel: Model, resType: string, zoneDef: any, rng: Random)
+local function attachNodeAttributes(colModel: Model, resType: string, zoneDef: any, rng: Random, isRadiantGreen: boolean?)
 	local matDef = (PlanetConfig.MaterialNodes and PlanetConfig.MaterialNodes[resType])
+		or (PlanetConfig.MaterialNodes and PlanetConfig.MaterialNodes.Meteorite)
 		or PlanetConfig.MaterialNodes.Iron
 	local hpMult = matDef.HPMult or 1.0
 	local drillMult = matDef.DrillReqMult or 1.0
 	local valMult = matDef.ValueMult or 1.0
 
-	local baseHP = zoneDef.BaseHP or 35
-	local maxHP = math.max(15, math.floor(baseHP * hpMult * rng:NextNumber(0.92, 1.12) + 0.5))
+	local baseHP = matDef.BaseHP or zoneDef.BaseHP or 35
+	local greenBoost = isRadiantGreen and 1.35 or 1.0
+	local maxHP = math.max(15, math.floor(baseHP * (zoneDef.ScaleMod or 1.0) * greenBoost * rng:NextNumber(0.92, 1.12) + 0.5))
 	local reqDrill = math.max(1, math.floor((zoneDef.ReqDrill or 1) * drillMult + 0.5))
-	local nodeTitle = matDef.BaseTitle or (resType .. " Asteroid")
-	local xpMult = math.max(1, math.pow(zoneDef.YieldMultiplier or 1, 0.55))
-	local xpReward = math.max(5, math.floor((matDef.BaseXP or 20) * xpMult + 0.5))
+	local nodeTitle = (isRadiantGreen and "Green 10x " or "") .. (matDef.BaseTitle or (resType .. " Shape"))
+	local xpMult = (1 + (math.max(1, zoneDef.Tier or 1) - 1) * 0.15) * (isRadiantGreen and 10 or 1)
+	local xpReward = math.max(8, math.floor((matDef.BaseXP or 10) * xpMult + 0.5))
 
 	colModel:SetAttribute("IsSpaceCollectible", true)
 	colModel:SetAttribute("NodeType", resType)
 	colModel:SetAttribute("ResourceType", resType)
+	colModel:SetAttribute("IsRadiantGreen", isRadiantGreen == true)
 	colModel:SetAttribute("NodeTitle", nodeTitle)
 	colModel:SetAttribute("ZoneTier", zoneDef.Tier)
 	colModel:SetAttribute("XPReward", xpReward)
@@ -1097,6 +1375,7 @@ local function attachNodeAttributes(colModel: Model, resType: string, zoneDef: a
 		rootPart:SetAttribute("IsSpaceCollectible", true)
 		rootPart:SetAttribute("NodeType", resType)
 		rootPart:SetAttribute("ResourceType", resType)
+		rootPart:SetAttribute("IsRadiantGreen", isRadiantGreen == true)
 		rootPart:SetAttribute("NodeTitle", nodeTitle)
 		rootPart:SetAttribute("ZoneTier", zoneDef.Tier)
 		rootPart:SetAttribute("XPReward", xpReward)
@@ -1104,10 +1383,10 @@ local function attachNodeAttributes(colModel: Model, resType: string, zoneDef: a
 		rootPart:SetAttribute("HP", maxHP)
 		rootPart:SetAttribute("ReqDrill", reqDrill)
 		rootPart:SetAttribute("BaseNodeValue", math.floor((zoneDef.BaseNodeValue or 18) * valMult))
-		rootPart:SetAttribute("BaseResourceYield", math.floor((zoneDef.BaseResourceYield or 14) * valMult))
+		rootPart:SetAttribute("BaseResourceYield", math.floor((zoneDef.BaseResourceYield or 14) * valMult * (isRadiantGreen and 5 or 1)))
 		rootPart:SetAttribute("YieldMultiplier", zoneDef.YieldMultiplier or 1.0)
-		rootPart:SetAttribute("GemMin", math.max(1, math.floor(zoneDef.GemRange[1] * (matDef.GemMult or 1.0))))
-		rootPart:SetAttribute("GemMax", math.max(2, math.floor(zoneDef.GemRange[2] * (matDef.GemMult or 1.0))))
+		rootPart:SetAttribute("GemMin", isRadiantGreen and 25 or math.max(1, math.floor(zoneDef.GemRange[1] * (matDef.GemMult or 1.0))))
+		rootPart:SetAttribute("GemMax", isRadiantGreen and 45 or math.max(2, math.floor(zoneDef.GemRange[2] * (matDef.GemMult or 1.0))))
 		rootPart:SetAttribute("Available", true)
 	end
 end
@@ -1115,69 +1394,80 @@ end
 local function pickMineralTypeForZone(zoneTier: number, rng: Random): string
 	local roll = rng:NextInteger(1, 100)
 	if zoneTier <= 1 then
-		if roll <= 34 then
-			return "Aluminum"
-		elseif roll <= 66 then
-			return "Iron"
-		elseif roll <= 86 then
-			return "Copper"
-		elseif roll <= 95 then
-			return "Silver"
-		else
-			return "Gold"
-		end
-	elseif zoneTier == 2 then
-		if roll <= 18 then
-			return "Aluminum"
-		elseif roll <= 44 then
-			return "Iron"
-		elseif roll <= 70 then
-			return "Copper"
+		if roll <= 56 then
+			return "Meteorite"
 		elseif roll <= 88 then
-			return "Silver"
-		elseif roll <= 97 then
-			return "Gold"
+			return "CrystalComet"
 		else
-			return "Platinum"
+			return "NebulaGeode"
 		end
-	elseif zoneTier == 3 then
-		if roll <= 20 then
-			return "Iron"
-		elseif roll <= 45 then
-			return "Copper"
-		elseif roll <= 72 then
-			return "Silver"
-		elseif roll <= 90 then
-			return "Gold"
-		elseif roll <= 97 then
-			return "Platinum"
+	elseif zoneTier <= 3 then
+		if roll <= 35 then
+			return "Meteorite"
+		elseif roll <= 74 then
+			return "CrystalComet"
+		elseif roll <= 96 then
+			return "NebulaGeode"
 		else
-			return "Titanium"
-		end
-	elseif zoneTier == 4 then
-		if roll <= 18 then
-			return "Copper"
-		elseif roll <= 42 then
-			return "Silver"
-		elseif roll <= 70 then
-			return "Gold"
-		elseif roll <= 90 then
-			return "Platinum"
-		else
-			return "Titanium"
+			return "RogueCore"
 		end
 	else
-		if roll <= 15 then
-			return "Silver"
-		elseif roll <= 38 then
-			return "Gold"
-		elseif roll <= 65 then
-			return "Platinum"
+		if roll <= 20 then
+			return "Meteorite"
+		elseif roll <= 52 then
+			return "CrystalComet"
 		elseif roll <= 88 then
-			return "Titanium"
+			return "NebulaGeode"
 		else
-			return "Diamond"
+			return "RogueCore"
 		end
+	end
+end
+
+function SpaceWorldBuilder.EnsureCenterNest()
+	if not nodesContainer then
+		return
+	end
+	local existing = nodesContainer:FindFirstChild("SpaceChunk_CenterNest")
+	local availableCount = 0
+	if existing then
+		for _, ch in ipairs(existing:GetChildren()) do
+			if ch:IsA("Model") and ch:GetAttribute("Available") ~= false then
+				availableCount += 1
+			end
+		end
+		if availableCount >= 8 then
+			return
+		end
+		existing:Destroy()
+	end
+
+	local nestModel = makePersistentModel("SpaceChunk_CenterNest", nodesContainer)
+	local rng = Random.new(os.clock() * 1000)
+	local zNest = PlanetConfig.DeepSpaceZones[4] or PlanetConfig.DeepSpaceZones[2] or PlanetConfig.DeepSpaceZones[1]
+
+	-- 6 Giant Rogue Cores orbiting close around the Center Black Hole Nest
+	for i = 1, 6 do
+		local ang = (i / 6) * math.pi * 2
+		local rDist = 126
+		local pos = Vector3.new(math.cos(ang) * rDist, 48 + ((i % 2 == 0) and 14 or -14), math.sin(ang) * rDist)
+		local matDef = PlanetConfig.MaterialNodes.RogueCore
+		local baseCol = COLLECTIBLE_COLORS.RogueCore
+		local colModel = PlanetGenerator.BuildSpaceCollectibleModel("RogueCore", pos, matDef.BaseTitle, baseCol, zNest.Tier)
+		attachNodeAttributes(colModel, "RogueCore", zNest, rng)
+		colModel.Parent = nestModel
+	end
+
+	-- 10 Nebula Geodes guarding the Center Nest Perimeter
+	for i = 1, 10 do
+		local ang = (i / 10) * math.pi * 2 + 0.28
+		local rDist = 188 + (i % 3) * 26
+		local pos = Vector3.new(math.cos(ang) * rDist, 48 + rng:NextNumber(-18, 18), math.sin(ang) * rDist)
+		local matDef = PlanetConfig.MaterialNodes.NebulaGeode
+		local baseCol = COLLECTIBLE_COLORS.NebulaGeode
+		local colModel = PlanetGenerator.BuildSpaceCollectibleModel("NebulaGeode", pos, matDef.BaseTitle, baseCol, 2)
+		attachNodeAttributes(colModel, "NebulaGeode", PlanetConfig.DeepSpaceZones[2] or zNest, rng)
+		colModel.Parent = nestModel
 	end
 end
 
@@ -1197,18 +1487,21 @@ local function spawnProceduralChunk(cx: number, cy: number, cz: number)
 
 	local chunkOrigin = Vector3.new(cx * CHUNK_SIZE, cy * 320, cz * CHUNK_SIZE)
 
-	-- Special Starter Ring in the central chunk (0, 0, 0) with Aluminum, Iron, Copper & Gold asteroids!
+	-- Starter perimeter ring of Meteorites & Crystal Comets right outside the Center Nest!
 	if cx == 0 and cy == 0 and cz == 0 then
 		local z1 = PlanetConfig.DeepSpaceZones[1]
-		local starterTypes = { "Aluminum", "Iron", "Aluminum", "Iron", "Copper", "Iron", "Gold", "Aluminum", "Copper", "Iron" }
+		local starterTypes = {
+			"Meteorite", "CrystalComet", "Meteorite", "Meteorite", "CrystalComet", "Meteorite", "NebulaGeode",
+			"Meteorite", "CrystalComet", "Meteorite", "Meteorite", "CrystalComet", "Meteorite", "CrystalComet",
+		}
 		for idx, sType in ipairs(starterTypes) do
-			local angle = (idx / #starterTypes) * math.pi * 2 + 0.35
-			local rDist = 250 + (idx % 3) * 45
-			local sPos = Vector3.new(math.cos(angle) * rDist, 32 + ((idx % 2 == 0) and 18 or -12), math.sin(angle) * rDist)
+			local angle = (idx / #starterTypes) * math.pi * 2 + 0.25
+			local rDist = 375 + (idx % 3) * 58
+			local sPos = Vector3.new(math.cos(angle) * rDist, 42 + ((idx % 2 == 0) and 16 or -14), math.sin(angle) * rDist)
 			if not isTooCloseToHubOrStation(sPos) then
 				local baseCol = COLLECTIBLE_COLORS[sType] or z1.ThemeColor
-				local matDef = PlanetConfig.MaterialNodes[sType] or PlanetConfig.MaterialNodes.Iron
-				local nodeTitle = matDef.BaseTitle or (sType .. " Asteroid")
+				local matDef = PlanetConfig.MaterialNodes[sType] or PlanetConfig.MaterialNodes.Meteorite
+				local nodeTitle = matDef.BaseTitle or sType
 				local colModel = PlanetGenerator.BuildSpaceCollectibleModel(sType, sPos, nodeTitle, baseCol, 1)
 				attachNodeAttributes(colModel, sType, z1, rng)
 				colModel.Parent = chunkModel
@@ -1216,12 +1509,12 @@ local function spawnProceduralChunk(cx: number, cy: number, cz: number)
 		end
 	end
 
-	-- Spawn 6 to 8 mineral element asteroids per chunk scaled to zone distance
-	local itemCount = rng:NextInteger(6, 8)
+	-- Spawn 7 to 9 Diep.io space shapes per chunk scaled to distance
+	local itemCount = rng:NextInteger(7, 9)
 	for _ = 1, itemCount do
 		local pos = chunkOrigin + Vector3.new(
 			rng:NextNumber(-CHUNK_SIZE * 0.45, CHUNK_SIZE * 0.45),
-			rng:NextNumber(-115, 115),
+			rng:NextNumber(-105, 105),
 			rng:NextNumber(-CHUNK_SIZE * 0.45, CHUNK_SIZE * 0.45)
 		)
 
@@ -1230,8 +1523,9 @@ local function spawnProceduralChunk(cx: number, cy: number, cz: number)
 			local zoneDef = PlanetConfig.GetZoneForDistance(dist)
 
 			local resType = pickMineralTypeForZone(zoneDef.Tier, rng)
-			local matDef = PlanetConfig.MaterialNodes[resType] or PlanetConfig.MaterialNodes.Iron
-			local nodeTitle = matDef.BaseTitle or (resType .. " Asteroid")
+			local isGreen = (resType ~= "RogueCore") and (rng:NextInteger(1, 100) <= 2)
+			local matDef = PlanetConfig.MaterialNodes[resType] or PlanetConfig.MaterialNodes.Meteorite
+			local nodeTitle = matDef.BaseTitle or resType
 			local baseCol = COLLECTIBLE_COLORS[resType] or zoneDef.ThemeColor
 
 			local colModel = PlanetGenerator.BuildSpaceCollectibleModel(
@@ -1239,14 +1533,15 @@ local function spawnProceduralChunk(cx: number, cy: number, cz: number)
 				pos,
 				nodeTitle,
 				baseCol,
-				zoneDef.Tier
+				zoneDef.Tier,
+				isGreen
 			)
-			attachNodeAttributes(colModel, resType, zoneDef, rng)
+			attachNodeAttributes(colModel, resType, zoneDef, rng, isGreen)
 			colModel.Parent = chunkModel
 		end
 	end
 
-	-- Optimized: 4 distant stars per chunk (reduced from 16 to eliminate instance bloat!)
+	-- Optimized: 4 distant stars per chunk
 	for s = 1, 4 do
 		local sPos = chunkOrigin + Vector3.new(
 			rng:NextNumber(-CHUNK_SIZE * 0.48, CHUNK_SIZE * 0.48),
@@ -1280,6 +1575,7 @@ end
 
 function SpaceWorldBuilder.UpdateProceduralChunks(playerPositions: { Vector3 })
 	local now = os.clock()
+	SpaceWorldBuilder.EnsureCenterNest()
 	for _, pos in ipairs(playerPositions) do
 		local cx = math.floor((pos.X + CHUNK_SIZE * 0.5) / CHUNK_SIZE)
 		local cy = math.floor((pos.Y + 160) / 320)
@@ -1326,23 +1622,20 @@ function SpaceWorldBuilder.SpawnAdminTestAsteroids(originPos: Vector3, forwardDi
 
 	local z1 = PlanetConfig.DeepSpaceZones[1]
 	local targets = {
-		-- Close spread row (85 studs ahead): fast & spread shots
-		{ Type = "Aluminum", Fwd = 85, Right = -28, Up = 0 },
-		{ Type = "Iron", Fwd = 85, Right = 0, Up = 0 },
-		{ Type = "Copper", Fwd = 85, Right = 28, Up = 0 },
-		-- Tight mid cluster (165 studs ahead): heavy splash & sticky bomb stacking
-		{ Type = "Silver", Fwd = 165, Right = -14, Up = 0 },
-		{ Type = "Gold", Fwd = 165, Right = 0, Up = 0 },
-		{ Type = "Platinum", Fwd = 165, Right = 14, Up = 0 },
-		-- Far sniper target (520 studs ahead): Long-Range Drone flight & sniping
-		{ Type = "Diamond", Fwd = 520, Right = 0, Up = 0 },
+		{ Type = "Meteorite", Fwd = 85, Right = -28, Up = 0 },
+		{ Type = "Meteorite", Fwd = 85, Right = 0, Up = 0 },
+		{ Type = "CrystalComet", Fwd = 85, Right = 28, Up = 0 },
+		{ Type = "CrystalComet", Fwd = 165, Right = -16, Up = 0 },
+		{ Type = "NebulaGeode", Fwd = 165, Right = 0, Up = 0 },
+		{ Type = "NebulaGeode", Fwd = 165, Right = 16, Up = 0 },
+		{ Type = "RogueCore", Fwd = 340, Right = 0, Up = 0 },
 	}
 
 	for _, t in ipairs(targets) do
 		local pos = originPos + fwd * t.Fwd + right * t.Right + Vector3.new(0, t.Up, 0)
-		local matDef = PlanetConfig.MaterialNodes[t.Type] or PlanetConfig.MaterialNodes.Iron
+		local matDef = PlanetConfig.MaterialNodes[t.Type] or PlanetConfig.MaterialNodes.Meteorite
 		local baseCol = COLLECTIBLE_COLORS[t.Type] or z1.ThemeColor
-		local colModel = PlanetGenerator.BuildSpaceCollectibleModel(t.Type, pos, matDef.BaseTitle or (t.Type .. " Asteroid"), baseCol, 1)
+		local colModel = PlanetGenerator.BuildSpaceCollectibleModel(t.Type, pos, matDef.BaseTitle or t.Type, baseCol, 1)
 		attachNodeAttributes(colModel, t.Type, z1, rng)
 		colModel.Parent = chunkModel
 	end

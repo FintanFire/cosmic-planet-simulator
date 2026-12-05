@@ -45,6 +45,13 @@ local RedeemPromoCodeEvent = makeRemoteEvent("RedeemPromoCode")
 local BuyShardUpgradeEvent = makeRemoteEvent("BuyShardUpgrade")
 local AscendPlanetEvent = makeRemoteEvent("AscendPlanet")
 local TeleportToHubEvent = makeRemoteEvent("TeleportToHub")
+local EnterSpaceArenaEvent = makeRemoteEvent("EnterSpaceArena")
+local ReturnToHubEvent = makeRemoteEvent("ReturnToHub")
+local LeaderboardSyncEvent = makeRemoteEvent("LeaderboardSync")
+local SpinWheelEvent = makeRemoteEvent("SpinWheel")
+local SpinResultEvent = makeRemoteEvent("SpinResult")
+local ClaimGroupRewardEvent = makeRemoteEvent("ClaimGroupReward")
+local SelectPlanetSkinEvent = makeRemoteEvent("SelectPlanetSkin")
 local FlightSyncEvent = makeRemoteEvent("FlightSync")
 local RequestInitialStateEvent = makeRemoteEvent("RequestInitialState")
 local StateSyncEvent = makeRemoteEvent("StateSync")
@@ -52,11 +59,10 @@ local NotificationEvent = makeRemoteEvent("Notification")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local PlanetConfig = require(Shared:WaitForChild("PlanetConfig"))
-local SpeciesConfig = require(Shared:WaitForChild("SpeciesConfig"))
 local PlanetGenerator = require(Shared:WaitForChild("PlanetGenerator"))
 local SpaceWorldBuilder = require(script.Parent:WaitForChild("SpaceWorldBuilder"))
 
--- 2. Build Open Deep Space Environment, Galactic Nexus Hub & 6 Deep-Space Outpost Stations
+-- 2. Build Open Deep Space Environment, Walkable Hub Deck, Center Black Hole Nest & Outpost Stations
 local cosmosModel = SpaceWorldBuilder.BuildCosmos()
 local nodesFolder = cosmosModel:WaitForChild("CosmicResourceNodes")
 
@@ -71,7 +77,14 @@ if not planetsFolder then
 	planetsFolder = pf
 end
 
-local HUB_SPAWN_POS = Vector3.new(0, 48, 215)
+local HUB_LOBBY_SPAWN = SpaceWorldBuilder.HUB_LOBBY_SPAWN
+local HUB_SPAWN_POS = HUB_LOBBY_SPAWN
+
+local function getArenaSpawnPos(): Vector3
+	local ang = math.random() * math.pi * 2
+	local rDist = math.random(465, 535)
+	return Vector3.new(math.cos(ang) * rDist, 48, math.sin(ang) * rDist)
+end
 
 export type CompanionInstance = {
 	Uid: string,
@@ -123,6 +136,10 @@ type PlayerState = {
 	ClaimedPlaytimeGifts: { [number]: boolean },
 	RedeemedCodes: { [string]: boolean },
 	UnlockedStations: { [string]: boolean },
+	UnlockedPlanetSkins: { [string]: boolean },
+	FreeSpins: number,
+	LastFreeSpinTime: number,
+	ClaimedGroupReward: boolean,
 	ActiveBoosters: { [string]: number }, -- Remaining seconds
 	ShardUpgrades: { [string]: number },
 	Companions: { CompanionInstance },
@@ -145,6 +162,11 @@ type PlayerState = {
 		DroneDamageMult: number,
 		FireCooldown: number,
 		DrillSpeed: number,
+		MaxHP: number,
+		HealthRegenRate: number,
+		BodyDamage: number,
+		BulletSpeedMult: number,
+		PenetrationMult: number,
 		GlobalYieldMult: number,
 		GemMultiplier: number,
 		CompanionMult: number,
@@ -154,6 +176,17 @@ type PlayerState = {
 		CurrentZoneTier: number,
 		CurrentZoneReqDrill: number,
 	},
+	InSpaceArena: boolean,
+	HP: number,
+	MaxHP: number,
+	ShieldUntil: number,
+	LastDamageTime: number,
+	Kills: number,
+	Killstreak: number,
+	TotalScore: number,
+	IsCloaked: boolean,
+	LastMoveTime: number,
+	LastRamTime: number,
 	PlanetPosition: Vector3,
 	PlanetModel: Model?,
 	LockedTarget: Model?,
@@ -217,6 +250,8 @@ local function computeCurrentMissionProgress(state: PlayerState, goalType: strin
 		return getTotalUpgradeLevels(state)
 	elseif goalType == "OrbsHarvested" then
 		return state.OrbsHarvested
+	elseif goalType == "LevelReached" then
+		return state.Level or 1
 	elseif goalType == "UnlockedEvolutions" then
 		return getUnlockedEvolutionCount(state)
 	elseif goalType == "PlanetValue" then
@@ -278,66 +313,36 @@ end
 
 local function recalculateRates(player: Player, state: PlayerState)
 	local pType = PlanetConfig.PlanetTypes[state.Look.Biome] or PlanetConfig.PlanetTypes.Terrestrial
-	local species = SpeciesConfig.Species[state.SpeciesId] or SpeciesConfig.Species.Terranauts
 
-	-- Logarithmic population factor so citizen growth rewards you without breaking the economy
-	local popFactor = 1 + math.log10(math.max(10, state.Population)) * 0.45
-
-	local minMult = pType.Multipliers.Minerals * species.BaseMultipliers.Minerals
-	local bioMult = pType.Multipliers.Biomass * species.BaseMultipliers.Biomass
-	local engMult = pType.Multipliers.Energy * species.BaseMultipliers.Energy
-	local techMult = pType.Multipliers.Tech * species.BaseMultipliers.Tech
-	local speedMult = pType.Multipliers.FlightSpeed * species.BaseMultipliers.FlightSpeed
+	local minMult = pType.Multipliers.Minerals
+	local bioMult = pType.Multipliers.Biomass
+	local engMult = pType.Multipliers.Energy
+	local techMult = pType.Multipliers.Tech
+	local speedMult = pType.Multipliers.FlightSpeed
 	local valMult = pType.Multipliers.PlanetValue or 1.0
 	local gemMult = 1.0
 
-	local feat = state.Look.SurfaceFeature
-	if feat == "Forests" then
-		bioMult *= 1.15
-	elseif feat == "Crystals" then
-		engMult *= 1.15
-	elseif feat == "Volcanoes" then
-		minMult *= 1.15
-	elseif feat == "Citadels" then
-		techMult *= 1.15
-	elseif feat == "CoralReefs" then
-		bioMult *= 1.10
-		engMult *= 1.10
-	elseif feat == "FloatingIsles" then
-		minMult *= 1.10
-		bioMult *= 1.10
-		engMult *= 1.10
-		techMult *= 1.10
-	end
-
-	-- Layer 1: Planet Upgrade Tracks (Balanced milestone curve)
+	-- Layer 1: Full 8-Stat Diep.io Upgrade Tracks (Capped at 7 per stat, 33 total points by Lv.45)
+	local regenLvl = state.PlanetUpgrades.HealthRegen or 0
+	local maxHpLvl = state.PlanetUpgrades.MaxHealth or 0
+	local bodyDmgLvl = state.PlanetUpgrades.BodyDamage or 0
+	local bSpeedLvl = state.PlanetUpgrades.BulletSpeed or 0
+	local bPenLvl = state.PlanetUpgrades.BulletPenetration or 0
 	local droneAtkLvl = state.PlanetUpgrades.DroneAttackDamage or 0
 	local reloadLvl = state.PlanetUpgrades.DroneReloadSpeed or 0
-	local coreLvl = state.PlanetUpgrades.CoreDensity or 0
-	local bioLvl = state.PlanetUpgrades.BiosphereFertility or 0
-	local magLvl = state.PlanetUpgrades.MagnetosphereDynamo or 0
-	local orbLvl = state.PlanetUpgrades.OrbitalInfrastructure or 0
-	local metroLvl = state.PlanetUpgrades.CivilizationMetropolis or 0
-	local harvLvl = state.PlanetUpgrades.AnomalyHarvester or 0
+	local moveSpdLvl = state.PlanetUpgrades.MovementSpeed or 0
 
-	local metroBonus = calcTrackMultiplier(metroLvl, 0.25, 1.20)
-	valMult *= calcTrackMultiplier(coreLvl, 0.25, 1.18) * calcTrackMultiplier(orbLvl, 0.25, 1.18) * metroBonus
-	speedMult *= (1 + magLvl * 0.035)
-	gemMult *= (1 + harvLvl * 0.12) * (1 + metroLvl * 0.06)
+	local computedMaxHP = 150 + (maxHpLvl * 55) + math.max(0, (state.Level or 1) - 1) * 5
+	state.MaxHP = computedMaxHP
+	state.HP = math.min(state.HP or computedMaxHP, computedMaxHP)
+	state.Rates.MaxHP = computedMaxHP
+	state.Rates.HealthRegenRate = 5 + regenLvl * 7.0
+	state.Rates.BodyDamage = math.floor(24 + bodyDmgLvl * 26)
+	state.Rates.BulletSpeedMult = 1 + bSpeedLvl * 0.16
+	state.Rates.PenetrationMult = 1 + bPenLvl * 0.22
 
-	-- Layer 3: Species Evolution Multipliers
-	local activeNode = SpeciesConfig.EvolutionNodes[state.ActiveEvolutionId] or SpeciesConfig.EvolutionNodes.Awakening
-	local nodeAvgMult = (
-		activeNode.Multipliers.Minerals
-		+ activeNode.Multipliers.Biomass
-		+ activeNode.Multipliers.Energy
-		+ activeNode.Multipliers.Tech
-	) / 4
-	gemMult *= nodeAvgMult
-	speedMult *= activeNode.Multipliers.FlightSpeed
-
-	local unlockedCount = getUnlockedEvolutionCount(state)
-	local masteryBonus = math.pow(1.10, unlockedCount - 1)
+	local unlockedCount = math.max(1, getUnlockedEvolutionCount(state))
+	local masteryBonus = 1.0
 
 	-- Layer 4: Unlocked Space Stations Passive Network Perks
 	if state.UnlockedStations["Station_Belt"] then
@@ -407,9 +412,9 @@ local function recalculateRates(player: Player, state: PlayerState)
 	local boosterSpeedMult = ((state.ActiveBoosters.SpeedBoost or 0) > 0) and 1.6 or 1.0
 	local boosterDrillSpeed = ((state.ActiveBoosters.SpeedBoost or 0) > 0) and 1.25 or 1.0
 
-	local droneAtkMult = (1 + droneAtkLvl * 0.30) * math.pow(1.20, math.floor(droneAtkLvl / 5))
+	local droneAtkMult = (1 + droneAtkLvl * 0.24) * math.pow(1.15, math.floor(droneAtkLvl / 4))
 	state.Rates.DroneDamageMult = tonumber(string.format("%.2f", droneAtkMult)) or 1.0
-	state.Rates.FireCooldown = math.max(0.05, tonumber(string.format("%.2f", 0.45 / (1 + reloadLvl * 0.18))) or 0.45)
+	state.Rates.FireCooldown = math.max(0.05, tonumber(string.format("%.2f", 0.45 / (1 + reloadLvl * 0.15))) or 0.45)
 
 	if equippedCount > 0 then
 		state.Rates.DrillPower = math.max(1, math.floor(totalDrillPower * shardFleetMult * math.pow(1.4, state.Ascensions)))
@@ -425,23 +430,25 @@ local function recalculateRates(player: Player, state: PlayerState)
 	gemMult *= companionGemMult * boosterGemMult
 	speedMult *= (1 + companionSpeedAdd) * boosterSpeedMult
 
-	-- Check Open-Space Hub & Deep-Space Station Sanctuary Proximity
+	-- Check Hub Safe Zone vs Deep Space Arena vs Center Nest
 	local pos = state.PlanetPosition
 	local distFromOrigin = pos.Magnitude
-	local inSanctuary = (distFromOrigin <= 560)
+	local inSanctuary = not state.InSpaceArena
 	local hubBonus = inSanctuary and 1.25 or 1.0
 	local districtName = ""
 
-	if distFromOrigin <= 560 then
+	if not state.InSpaceArena then
+		districtName = "SIMULATOR HUB PLAZA (Walk to NPCs or Launch Gate!)"
+	elseif distFromOrigin <= 260 then
+		districtName = "CENTER BLACK HOLE NEST (High-XP Rogue Cores & PvP!)"
+	elseif distFromOrigin <= 560 then
 		local HM = PlanetConfig.HubMachines
 		for _, m in pairs(HM) do
 			if (pos - m.Position).Magnitude <= (m.InteractRadius + 25) then
 				if m.Id == "DroneBay" then
-					districtName = "ORBITAL DRONE FOUNDRY (Press [E] or Click to Roll Drones)"
+					districtName = "DRONE CLASS TREE BEACON (Press [F] to Evolve / Equip)"
 				else
-					districtName = "STARFARER WARP GATE (Press [E] or Click to Teleport)"
-					gemMult *= 1.25
-					speedMult *= 1.20
+					districtName = "RETURN / WARP BEACON (Press [F] to Warp / Hub)"
 				end
 				break
 			end
@@ -454,7 +461,7 @@ local function recalculateRates(player: Player, state: PlayerState)
 					hubBonus = 1.40
 					districtName = string.format("Docked at %s (+40%% Sanctuary Yield)", st.ShortName)
 				else
-					districtName = string.format("Near %s (Press [E] to Unlock Gate: %s Gems)", st.ShortName, PlanetConfig.FormatNumber(st.GemCost))
+					districtName = string.format("Near %s (Press [F] to Unlock Gate: %s Gems)", st.ShortName, PlanetConfig.FormatNumber(st.GemCost))
 				end
 				break
 			end
@@ -472,7 +479,7 @@ local function recalculateRates(player: Player, state: PlayerState)
 	)
 
 	-- Calculate Controlled Planet Value Score & Planetary Rank
-	local totalUpgradeLevels = droneAtkLvl + reloadLvl + coreLvl + bioLvl + magLvl + orbLvl + metroLvl + harvLvl
+	local totalUpgradeLevels = getTotalUpgradeLevels(state)
 	local unlockedStations = getUnlockedStationCount(state)
 	local milestoneFactor = math.pow(1.13, totalUpgradeLevels * 0.25 + unlockedStations * 2.2)
 
@@ -522,7 +529,7 @@ local function recalculateRates(player: Player, state: PlayerState)
 	state.Rates.Biomass = 0
 	state.Rates.Energy = 0
 	state.Rates.Tech = 0
-	state.Rates.FlightSpeed = math.floor(135 * speedMult)
+	state.Rates.FlightSpeed = math.floor((135 + moveSpdLvl * 20) * speedMult)
 	state.Rates.InHubSanctuary = inSanctuary
 	state.Rates.ActiveDistrictName = districtName
 
@@ -543,6 +550,18 @@ local function recalculateRates(player: Player, state: PlayerState)
 	end
 end
 
+local function syncPlanetWorldHUD(state: PlayerState)
+	local model = state.PlanetModel
+	if not model or not model.Parent then
+		return
+	end
+	local cDef = PlanetConfig.Companions[state.DronePathClassId or "BasicDrone"]
+	model:SetAttribute("HP", math.max(0, math.floor((state.HP or 150) + 0.5)))
+	model:SetAttribute("MaxHP", math.max(1, math.floor((state.MaxHP or 150) + 0.5)))
+	model:SetAttribute("PlanetLevel", state.Level or 1)
+	model:SetAttribute("ClassName", cDef and cDef.Name or "Basic Drone")
+end
+
 local function syncStateToClient(player: Player)
 	local state = playerStates[player]
 	if not state then
@@ -550,6 +569,10 @@ local function syncStateToClient(player: Player)
 	end
 	recalculateRates(player, state)
 	checkAndCompleteMissions(player, state)
+	syncPlanetWorldHUD(state)
+
+	local spinCooldown = PlanetConfig.SpinCooldownSeconds or 300
+	local nextFreeIn = math.max(0, math.floor(spinCooldown - (os.clock() - (state.LastFreeSpinTime or 0))))
 
 	StateSyncEvent:FireClient(player, {
 		HasCompletedSetup = state.HasCompletedSetup,
@@ -560,7 +583,6 @@ local function syncStateToClient(player: Player)
 		XP = state.XP,
 		XPToNextLevel = state.XPToNextLevel,
 		UpgradePoints = state.UpgradePoints,
-		Population = state.Population,
 		PlanetValueScore = state.PlanetValueScore,
 		RankIndex = state.RankIndex,
 		Ascensions = state.Ascensions,
@@ -573,16 +595,25 @@ local function syncStateToClient(player: Player)
 		ClaimedPlaytimeGifts = state.ClaimedPlaytimeGifts,
 		RedeemedCodes = state.RedeemedCodes,
 		UnlockedStations = state.UnlockedStations,
+		UnlockedPlanetSkins = state.UnlockedPlanetSkins,
+		FreeSpins = state.FreeSpins or 0,
+		NextFreeSpinIn = nextFreeIn,
+		ClaimedGroupReward = state.ClaimedGroupReward == true,
 		ActiveBoosters = state.ActiveBoosters,
 		ShardUpgrades = state.ShardUpgrades,
 		Companions = state.Companions,
 		MaxEquippedDrones = state.MaxEquippedDrones,
 		DronePathClassId = state.DronePathClassId,
 		StickyBombCount = #state.StickyBombs,
+		InSpaceArena = state.InSpaceArena,
+		HP = math.floor(state.HP + 0.5),
+		MaxHP = math.floor(state.MaxHP + 0.5),
+		Kills = state.Kills,
+		Killstreak = state.Killstreak,
+		TotalScore = state.TotalScore,
+		ShieldActive = (os.clock() < (state.ShieldUntil or 0)),
+		IsCloaked = state.IsCloaked,
 		Look = state.Look,
-		SpeciesId = state.SpeciesId,
-		UnlockedEvolutions = state.UnlockedEvolutions,
-		ActiveEvolutionId = state.ActiveEvolutionId,
 		PlanetUpgrades = state.PlanetUpgrades,
 		MachineTiers = state.MachineTiers,
 		Rates = state.Rates,
@@ -591,10 +622,10 @@ local function syncStateToClient(player: Player)
 end
 
 local function getPlanetScaleFactor(state: PlayerState): number
-	local totalUpgradeLevels = getTotalUpgradeLevels(state)
+	local lvlBonus = math.max(0, (state.Level or 1) - 1) * 0.022
 	local rankDef = PlanetConfig.PlanetaryRanks[state.RankIndex] or PlanetConfig.PlanetaryRanks[1]
 	local rankBonus = rankDef.SizeBonus or 0
-	return 1.0 + math.min(totalUpgradeLevels * 0.015 + rankBonus, 1.85)
+	return 1.0 + math.min(lvlBonus + rankBonus * 0.45, 1.35)
 end
 
 local function rebuildPlayerPlanet(player: Player)
@@ -605,6 +636,12 @@ local function rebuildPlayerPlanet(player: Player)
 
 	if state.PlanetModel then
 		state.PlanetModel:Destroy()
+		state.PlanetModel = nil
+	end
+
+	if not state.InSpaceArena then
+		syncStateToClient(player)
+		return
 	end
 
 	local scaleFactor = getPlanetScaleFactor(state)
@@ -612,19 +649,91 @@ local function rebuildPlayerPlanet(player: Player)
 	local model = PlanetGenerator.BuildPlanetModel(
 		player.DisplayName,
 		state.Look,
-		state.SpeciesId,
-		state.ActiveEvolutionId,
+		nil,
+		nil,
 		scaleFactor
 	)
 	model:SetAttribute("OwnerUserId", player.UserId)
+	model:SetAttribute("IsCloaked", state.IsCloaked)
 	model:PivotTo(CFrame.new(state.PlanetPosition))
 	model.Parent = planetsFolder
 
 	state.PlanetModel = model
+	syncPlanetWorldHUD(state)
 	syncStateToClient(player)
 end
 
+local function setCharacterVisibility(player: Player, visible: boolean, targetPos: Vector3)
+	local char = player.Character
+	if not char then
+		return
+	end
+	for _, desc in ipairs(char:GetDescendants()) do
+		if desc:IsA("BasePart") then
+			if desc:GetAttribute("_OrigTrans") == nil then
+				desc:SetAttribute("_OrigTrans", desc.Transparency)
+				desc:SetAttribute("_OrigCollide", desc.CanCollide)
+			end
+			if visible then
+				desc.Anchored = false
+				desc.Transparency = (desc:GetAttribute("_OrigTrans") :: number?) or 0
+				if desc.Name == "HumanoidRootPart" then
+					desc.CanCollide = false
+				else
+					local origCol = desc:GetAttribute("_OrigCollide")
+					desc.CanCollide = (origCol == true)
+				end
+			else
+				desc.Transparency = 1
+				desc.CanCollide = false
+				if desc.Name == "HumanoidRootPart" then
+					desc.Anchored = true
+				end
+			end
+		elseif desc:IsA("Decal") then
+			if desc:GetAttribute("_OrigTrans") == nil then
+				desc:SetAttribute("_OrigTrans", desc.Transparency)
+			end
+			desc.Transparency = visible and ((desc:GetAttribute("_OrigTrans") :: number?) or 0) or 1
+		end
+	end
+
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	if hum then
+		if visible then
+			hum.WalkSpeed = 20
+			hum.JumpPower = 50
+			hum.PlatformStand = false
+			hum.AutoRotate = true
+			pcall(function()
+				hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+			end)
+		else
+			hum.WalkSpeed = 0
+			hum.JumpPower = 0
+		end
+	end
+
+	local hrp = char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if hrp then
+		hrp.AssemblyLinearVelocity = Vector3.zero
+		hrp.AssemblyAngularVelocity = Vector3.zero
+		if visible then
+			char:PivotTo(CFrame.new(targetPos))
+		else
+			hrp.CFrame = CFrame.new(targetPos)
+		end
+		pcall(function()
+			player.ReplicationFocus = visible and nil or hrp
+		end)
+	end
+end
+
 local function syncHiddenCharacterToPlanet(player: Player, pos: Vector3)
+	local state = playerStates[player]
+	if state and not state.InSpaceArena then
+		return
+	end
 	local char = player.Character
 	if not char then
 		return
@@ -641,37 +750,100 @@ local function syncHiddenCharacterToPlanet(player: Player, pos: Vector3)
 	end
 end
 
-local function hideDefaultCharacter(player: Player, character: Model)
-	task.defer(function()
-		local state = playerStates[player]
-		local targetPos = state and state.PlanetPosition or HUB_SPAWN_POS
-		for _, desc in ipairs(character:GetDescendants()) do
-			if desc:IsA("BasePart") then
-				desc.Transparency = 1
-				desc.CanCollide = false
-				desc.Anchored = true
-				if desc.Name == "HumanoidRootPart" then
-					desc.CFrame = CFrame.new(targetPos)
-					pcall(function()
-						player.ReplicationFocus = desc
-					end)
-				end
-			elseif desc:IsA("Decal") then
-				desc.Transparency = 1
-			end
+local function applyCharacterMode(player: Player, character: Model)
+	task.spawn(function()
+		local hrp = character:WaitForChild("HumanoidRootPart", 5)
+		local _hum = character:WaitForChild("Humanoid", 5)
+		if not character.Parent or not hrp then
+			return
 		end
+		local state = playerStates[player]
+		if not state or not state.InSpaceArena then
+			setCharacterVisibility(player, true, HUB_LOBBY_SPAWN)
+			return
+		end
+		setCharacterVisibility(player, false, state.PlanetPosition or HUB_LOBBY_SPAWN)
 	end)
 end
 
--- 4. Player Join / Leave Lifecycle (START WITH NOTHING AT ALL!)
-local function onPlayerAdded(player: Player)
-	player.CharacterAdded:Connect(function(char)
-		hideDefaultCharacter(player, char)
-	end)
-	if player.Character then
-		hideDefaultCharacter(player, player.Character)
+local function enterSpaceArena(player: Player)
+	local state = playerStates[player]
+	if not state or not state.HasCompletedSetup then
+		return
+	end
+	if state.InSpaceArena then
+		return
 	end
 
+	local spawnPos = getArenaSpawnPos()
+	state.InSpaceArena = true
+	state.PlanetPosition = spawnPos
+	recalculateRates(player, state)
+	state.HP = state.MaxHP
+	state.ShieldUntil = os.clock() + 4.0
+	state.LastDamageTime = os.clock()
+	state.LastMoveTime = os.clock()
+	state.IsCloaked = false
+
+	setCharacterVisibility(player, false, spawnPos)
+	SpaceWorldBuilder.UpdateProceduralChunks({ spawnPos })
+	rebuildPlayerPlanet(player)
+
+	NotificationEvent:FireClient(
+		player,
+		"LAUNCHED INTO SPACE ARENA! (4s Spawn Shield Active — Fly & Destroy Shapes!)",
+		Color3.fromRGB(56, 235, 255)
+	)
+end
+
+local function returnPlayerToHub(player: Player, reasonMsg: string?, toastColor: Color3?)
+	local state = playerStates[player]
+	if not state then
+		return
+	end
+	if #state.StickyBombs > 0 then
+		state.StickyBombs = {}
+		StickyBombFXEvent:FireAllClients("ClearPlayer", player.UserId, nil)
+	end
+	state.InSpaceArena = false
+	state.IsCloaked = false
+	state.HP = state.MaxHP
+	state.PlanetPosition = HUB_LOBBY_SPAWN
+	if state.PlanetModel then
+		state.PlanetModel:Destroy()
+		state.PlanetModel = nil
+	end
+
+	setCharacterVisibility(player, true, HUB_LOBBY_SPAWN)
+	syncStateToClient(player)
+
+	if reasonMsg then
+		NotificationEvent:FireClient(player, reasonMsg, toastColor or Color3.fromRGB(56, 235, 255))
+	end
+end
+
+do
+	local pad = cosmosModel:FindFirstChild("SpaceArenaLaunchPad", true)
+	if pad and pad:IsA("BasePart") then
+		local touchCooldowns: { [Player]: number } = {}
+		pad.Touched:Connect(function(hit: BasePart)
+			local char = hit and hit.Parent
+			local plr = char and Players:GetPlayerFromCharacter(char)
+			if not plr then
+				return
+			end
+			local now = os.clock()
+			if touchCooldowns[plr] and (now - touchCooldowns[plr]) < 1.5 then
+				return
+			end
+			touchCooldowns[plr] = now
+			enterSpaceArena(plr)
+		end)
+	end
+end
+
+-- 4. Player Join / Leave Lifecycle (Initialize State FIRST so Avatar Spawns Walkable in Hub!)
+local function onPlayerAdded(player: Player)
 	local ls = Instance.new("Folder")
 	ls.Name = "leaderstats"
 	ls.Parent = player
@@ -694,7 +866,7 @@ local function onPlayerAdded(player: Player)
 	local initialLook = table.clone(PlanetConfig.DefaultPlanetLook)
 	initialLook.PlanetName = player.DisplayName .. " Prime"
 
-	-- Player starts at Level 1 with 0 Gems, 0 Minerals, 0 Drones, 5 Drone Slots
+	-- Player starts at Level 1 with 0 Gems, 0 Minerals, 1 Starter Basic Drone, 5 Drone Slots
 	playerStates[player] = {
 		HasCompletedSetup = true,
 		Resources = {
@@ -726,6 +898,20 @@ local function onPlayerAdded(player: Player)
 		UnlockedStations = {
 			Hub = true,
 		},
+		UnlockedPlanetSkins = {
+			Terrestrial = true,
+			Oceanic = true,
+			GasGiant = true,
+			Volcanic = true,
+			CryoGlacial = true,
+			Crystalline = true,
+			Bioluminescent = true,
+			CyberForge = true,
+			VoidSingularity = true,
+		},
+		FreeSpins = 1,
+		LastFreeSpinTime = os.clock(),
+		ClaimedGroupReward = false,
 		ActiveBoosters = {
 			YieldBoost = 0,
 			GemBoost = 0,
@@ -754,14 +940,14 @@ local function onPlayerAdded(player: Player)
 		},
 		ActiveEvolutionId = "Awakening",
 		PlanetUpgrades = {
+			HealthRegen = 0,
+			MaxHealth = 0,
+			BodyDamage = 0,
+			BulletSpeed = 0,
+			BulletPenetration = 0,
 			DroneAttackDamage = 0,
 			DroneReloadSpeed = 0,
-			CoreDensity = 0,
-			BiosphereFertility = 0,
-			MagnetosphereDynamo = 0,
-			OrbitalInfrastructure = 0,
-			CivilizationMetropolis = 0,
-			AnomalyHarvester = 0,
+			MovementSpeed = 0,
 		},
 		MachineTiers = {},
 		Rates = {
@@ -776,16 +962,32 @@ local function onPlayerAdded(player: Player)
 			DroneDamageMult = 1.0,
 			FireCooldown = 0.45,
 			DrillSpeed = 1.15,
+			MaxHP = 150,
+			HealthRegenRate = 5,
+			BodyDamage = 24,
+			BulletSpeedMult = 1.0,
+			PenetrationMult = 1.0,
 			GlobalYieldMult = 1.0,
 			GemMultiplier = 1.0,
 			CompanionMult = 1.0,
 			InHubSanctuary = true,
 			ActiveDistrictName = "",
-			CurrentSectorName = "Zone 1: Sanctuary Orbit",
+			CurrentSectorName = "Hub Observation Deck",
 			CurrentZoneTier = 1,
 			CurrentZoneReqDrill = 1,
 		},
-		PlanetPosition = HUB_SPAWN_POS,
+		InSpaceArena = false,
+		HP = 150,
+		MaxHP = 150,
+		ShieldUntil = 0,
+		LastDamageTime = 0,
+		Kills = 0,
+		Killstreak = 0,
+		TotalScore = 0,
+		IsCloaked = false,
+		LastMoveTime = os.clock(),
+		LastRamTime = 0,
+		PlanetPosition = HUB_LOBBY_SPAWN,
 		PlanetModel = nil,
 		LockedTarget = nil,
 		LastDrillWarnTime = 0,
@@ -794,9 +996,14 @@ local function onPlayerAdded(player: Player)
 		StickyBombs = {},
 	}
 
-	syncHiddenCharacterToPlanet(player, HUB_SPAWN_POS)
-	SpaceWorldBuilder.UpdateProceduralChunks({ HUB_SPAWN_POS })
-	rebuildPlayerPlanet(player)
+	player.CharacterAdded:Connect(function(char)
+		applyCharacterMode(player, char)
+	end)
+	if player.Character then
+		applyCharacterMode(player, player.Character)
+	end
+
+	syncStateToClient(player)
 end
 
 local function onPlayerRemoving(player: Player)
@@ -823,9 +1030,17 @@ RequestInitialStateEvent.OnServerEvent:Connect(function(player: Player)
 	syncStateToClient(player)
 end)
 
+EnterSpaceArenaEvent.OnServerEvent:Connect(function(player: Player)
+	enterSpaceArena(player)
+end)
+
+ReturnToHubEvent.OnServerEvent:Connect(function(player: Player)
+	returnPlayerToHub(player, "Returned to Hub Observation Deck!", Color3.fromRGB(0, 235, 255))
+end)
+
 FlightSyncEvent.OnServerEvent:Connect(function(player: Player, newPos: Vector3, yawAngle: number, bankRoll: number?, bankPitch: number?)
 	local state = playerStates[player]
-	if not state or not state.HasCompletedSetup then
+	if not state or not state.HasCompletedSetup or not state.InSpaceArena then
 		return
 	end
 	if typeof(newPos) == "Vector3" and newPos.X == newPos.X then
@@ -834,6 +1049,36 @@ FlightSyncEvent.OnServerEvent:Connect(function(player: Player, newPos: Vector3, 
 			math.clamp(newPos.Y, -25000, 25000),
 			math.clamp(newPos.Z, -250000, 250000)
 		)
+		local now = os.clock()
+		local moved = (clampedPos - state.PlanetPosition).Magnitude
+		if moved > 0.45 then
+			state.LastMoveTime = now
+			if moved > 1.2 and state.IsCloaked then
+				state.IsCloaked = false
+				if state.PlanetModel then
+					state.PlanetModel:SetAttribute("IsCloaked", false)
+				end
+			end
+		else
+			-- Check if main equipped drone can cloak when stationary (StalkerDrone!)
+			local hasCloak = false
+			for _, d in ipairs(state.Companions) do
+				if d.Equipped then
+					local cDef = PlanetConfig.Companions[d.Id]
+					if cDef and cDef.CloaksWhenStill then
+						hasCloak = true
+						break
+					end
+				end
+			end
+			if hasCloak and (now - state.LastMoveTime) >= 1.8 and not state.IsCloaked then
+				state.IsCloaked = true
+				if state.PlanetModel then
+					state.PlanetModel:SetAttribute("IsCloaked", true)
+				end
+			end
+		end
+
 		state.PlanetPosition = clampedPos
 		syncHiddenCharacterToPlanet(player, clampedPos)
 		if state.PlanetModel then
@@ -845,162 +1090,62 @@ FlightSyncEvent.OnServerEvent:Connect(function(player: Player, newPos: Vector3, 
 	end
 end)
 
--- A. Planet Customization Handler
+-- A. Planet Skin Selection Handler (Clean 9 Imported Planet Models, No Confusing 2D Customizer!)
+local function applyBiomeSkin(state: PlayerState, biomeId: string): boolean
+	local pt = PlanetConfig.PlanetTypes[biomeId]
+	if not pt then
+		return false
+	end
+	state.Look.Biome = pt.Id
+	state.Look.WaterColor = table.clone(pt.DefaultColors.WaterColor)
+	state.Look.LandColor = table.clone(pt.DefaultColors.LandColor)
+	state.Look.TreeColor = table.clone(pt.DefaultColors.TreeColor)
+	state.Look.RockColor = table.clone(pt.DefaultColors.RockColor)
+	state.Look.AtmosphereColor = table.clone(pt.DefaultColors.AtmosphereColor)
+	state.Look.CloudColor = table.clone(pt.DefaultColors.CloudColor)
+	state.Look.RingColor = table.clone(pt.DefaultColors.RingColor)
+	state.Look.WaterMaterial = pt.DefaultMaterials.WaterMaterial
+	state.Look.LandMaterial = pt.DefaultMaterials.LandMaterial
+	state.Look.RockMaterial = pt.DefaultMaterials.RockMaterial
+	return true
+end
+
+SelectPlanetSkinEvent.OnServerEvent:Connect(function(player: Player, skinId: string)
+	local state = playerStates[player]
+	if not state or type(skinId) ~= "string" then
+		return
+	end
+	if applyBiomeSkin(state, skinId) then
+		local pt = PlanetConfig.PlanetTypes[skinId]
+		rebuildPlayerPlanet(player)
+		NotificationEvent:FireClient(
+			player,
+			string.format("🪐 Equipped Planet Skin: %s!", pt and pt.Name or skinId),
+			Color3.fromRGB(95, 225, 255)
+		)
+	end
+end)
+
 UpdateCustomizationEvent.OnServerEvent:Connect(function(player: Player, newLook: any)
 	local state = playerStates[player]
 	if not state or type(newLook) ~= "table" then
 		return
 	end
-
-	if type(newLook.Biome) == "string" and PlanetConfig.PlanetTypes[newLook.Biome] then
-		local pt = PlanetConfig.PlanetTypes[newLook.Biome]
-		state.Look.Biome = pt.Id
-		state.Look.WaterColor = table.clone(pt.DefaultColors.WaterColor)
-		state.Look.LandColor = table.clone(pt.DefaultColors.LandColor)
-		state.Look.TreeColor = table.clone(pt.DefaultColors.TreeColor)
-		state.Look.RockColor = table.clone(pt.DefaultColors.RockColor)
-		state.Look.AtmosphereColor = table.clone(pt.DefaultColors.AtmosphereColor)
-		state.Look.CloudColor = table.clone(pt.DefaultColors.CloudColor)
-		state.Look.RingColor = table.clone(pt.DefaultColors.RingColor)
-		state.Look.WaterMaterial = pt.DefaultMaterials.WaterMaterial
-		state.Look.LandMaterial = pt.DefaultMaterials.LandMaterial
-		state.Look.RockMaterial = pt.DefaultMaterials.RockMaterial
+	if type(newLook.Biome) == "string" then
+		applyBiomeSkin(state, newLook.Biome)
+		rebuildPlayerPlanet(player)
 	end
-
-	local stringKeys = {
-		"PlanetName",
-		"CoreShape",
-		"LandCoverage",
-		"SurfaceFeature",
-		"RingStyle",
-		"MoonStyle",
-		"Atmosphere",
-		"RotationSpeedId",
-		"WaterMaterial",
-		"LandMaterial",
-		"RockMaterial",
-	}
-	for _, k in ipairs(stringKeys) do
-		if type(newLook[k]) == "string" and #newLook[k] > 0 then
-			state.Look[k] = string.sub(newLook[k], 1, 28)
-		end
-	end
-
-	local colorKeys = {
-		"WaterColor",
-		"LandColor",
-		"TreeColor",
-		"RockColor",
-		"AtmosphereColor",
-		"CloudColor",
-		"RingColor",
-	}
-	for _, ck in ipairs(colorKeys) do
-		if type(newLook[ck]) == "table" and #newLook[ck] >= 3 then
-			state.Look[ck] = {
-				math.clamp(tonumber(newLook[ck][1]) or 255, 0, 255),
-				math.clamp(tonumber(newLook[ck][2]) or 255, 0, 255),
-				math.clamp(tonumber(newLook[ck][3]) or 255, 0, 255),
-			}
-		end
-	end
-
-	rebuildPlayerPlanet(player)
 end)
 
--- B. Species Selection Handler
-SelectSpeciesEvent.OnServerEvent:Connect(function(player: Player, speciesId: string)
-	local state = playerStates[player]
-	if not state or type(speciesId) ~= "string" then
-		return
-	end
-	local sp = SpeciesConfig.Species[speciesId]
-	if not sp then
-		return
-	end
-	state.SpeciesId = speciesId
-	rebuildPlayerPlanet(player)
-end)
-
--- C. Finalize Initial 2D Creator Setup -> Spawn in Open-Space Hub!
-FinalizeSetupEvent.OnServerEvent:Connect(function(player: Player, finalPlanetName: string?)
+-- C. Finalize Setup (Instant Spawn at Hub Plaza)
+FinalizeSetupEvent.OnServerEvent:Connect(function(player: Player, _finalPlanetName: string?)
 	local state = playerStates[player]
 	if not state or state.HasCompletedSetup then
 		return
 	end
-	if type(finalPlanetName) == "string" and #finalPlanetName > 0 then
-		state.Look.PlanetName = string.sub(finalPlanetName, 1, 28)
-	end
-
 	state.HasCompletedSetup = true
 	state.PlanetPosition = HUB_SPAWN_POS
-	syncHiddenCharacterToPlanet(player, state.PlanetPosition)
-	SpaceWorldBuilder.UpdateProceduralChunks({ state.PlanetPosition })
-	rebuildPlayerPlanet(player)
-
-	local pt = PlanetConfig.PlanetTypes[state.Look.Biome] or PlanetConfig.PlanetTypes.Terrestrial
-	NotificationEvent:FireClient(
-		player,
-		string.format("🪐 %s (%s) Spawned in Galactic Nexus Hub! Upgrade your Core Drill & explore Deep-Space Zones!", state.Look.PlanetName, pt.Name),
-		Color3.fromRGB(85, 255, 160)
-	)
-end)
-
--- D. Species Evolution Unlock / Switch Handler
-UnlockEvolutionEvent.OnServerEvent:Connect(function(player: Player, nodeId: string)
-	local state = playerStates[player]
-	if not state or not state.HasCompletedSetup or type(nodeId) ~= "string" then
-		return
-	end
-
-	local node = SpeciesConfig.EvolutionNodes[nodeId]
-	if not node then
-		return
-	end
-
-	if state.UnlockedEvolutions[nodeId] then
-		state.ActiveEvolutionId = nodeId
-		rebuildPlayerPlanet(player)
-		NotificationEvent:FireClient(
-			player,
-			string.format("Active Civilization Focus: %s", node.Name),
-			node.VisualTrait.GlowColor
-		)
-		return
-	end
-
-	if node.ParentId and not state.UnlockedEvolutions[node.ParentId] then
-		NotificationEvent:FireClient(
-			player,
-			"Unlock the previous Evolution Tier first!",
-			Color3.fromRGB(255, 95, 95)
-		)
-		return
-	end
-
-	local cost = node.Cost
-	local reqGems = cost.Gems or 0
-
-	if state.Gems < reqGems then
-		NotificationEvent:FireClient(
-			player,
-			string.format("💎 Need %s Star Gems to evolve your species!", PlanetConfig.FormatNumber(reqGems)),
-			Color3.fromRGB(255, 95, 95)
-		)
-		return
-	end
-
-	state.Gems -= reqGems
-
-	state.UnlockedEvolutions[nodeId] = true
-	state.ActiveEvolutionId = nodeId
-
-	rebuildPlayerPlanet(player)
-	NotificationEvent:FireClient(
-		player,
-		string.format("🧬 EVOLVED: %s! (%s)", node.Name, node.PerkSummary),
-		node.VisualTrait.GlowColor
-	)
+	syncStateToClient(player)
 end)
 
 -- E. Planet Value Upgrade Handler (Supports 1x or Buy Max!)
@@ -1046,14 +1191,14 @@ UpgradePlanetValueEvent.OnServerEvent:Connect(function(player: Player, upgradeId
 	end
 
 	if boughtLevels == 0 then
-		NotificationEvent:FireClient(player, "⭐ Need Upgrade Points! Destroy asteroids to level up (+3 Points per Level)!", Color3.fromRGB(255, 95, 95))
+		NotificationEvent:FireClient(player, "⭐ Need Stat Points! Level up your Planet to earn points (Max 33 by Lv.45)!", Color3.fromRGB(255, 95, 95))
 		return
 	end
 
 	rebuildPlayerPlanet(player)
 	NotificationEvent:FireClient(
 		player,
-		string.format("⬆️ %s Upgraded to Lv.%d! (+%d Levels)", upgDef.Name, state.PlanetUpgrades[upgradeId], boughtLevels),
+		string.format("⬆️ %s Upgraded to %d / 7!", upgDef.Name, state.PlanetUpgrades[upgradeId]),
 		Color3.fromRGB(110, 255, 165)
 	)
 end)
@@ -1145,16 +1290,20 @@ WarpToSectorEvent.OnServerEvent:Connect(function(player: Player, stationId: stri
 		return
 	end
 
-	state.PlanetPosition = targetStation.Position + Vector3.new(0, 18, 85)
 	if stationId == "Hub" then
-		state.PlanetPosition = HUB_SPAWN_POS
+		returnPlayerToHub(player, "Warped to The Hub Observation Deck!", Color3.fromRGB(0, 235, 255))
+		return
 	end
-	syncHiddenCharacterToPlanet(player, state.PlanetPosition)
+
+	if not state.InSpaceArena then
+		state.InSpaceArena = true
+		state.ShieldUntil = os.clock() + 4.0
+		state.HP = state.MaxHP
+	end
+	state.PlanetPosition = targetStation.Position + Vector3.new(0, 18, 85)
+	setCharacterVisibility(player, false, state.PlanetPosition)
 	SpaceWorldBuilder.UpdateProceduralChunks({ state.PlanetPosition })
-	if state.PlanetModel then
-		state.PlanetModel:PivotTo(CFrame.new(state.PlanetPosition))
-	end
-	syncStateToClient(player)
+	rebuildPlayerPlanet(player)
 
 	NotificationEvent:FireClient(
 		player,
@@ -1467,51 +1616,166 @@ local function setModelVisibility(model: Model, visible: boolean)
 	end
 end
 
-local function awardDestroyedNodeLoot(player: Player, state: PlayerState, collectible: Model, root: BasePart)
-	local nodeTitle = (root:GetAttribute("NodeTitle") :: string) or "Mineral Asteroid"
-	local resType = (root:GetAttribute("ResourceType") :: string) or "Iron"
-	local matDef = (PlanetConfig.MaterialNodes and PlanetConfig.MaterialNodes[resType])
-		or PlanetConfig.MaterialNodes.Iron
-	local baseYield = (root:GetAttribute("BaseResourceYield") :: number) or 14
-	local xpGain = math.max(5, (root:GetAttribute("XPReward") :: number) or matDef.BaseXP or 20)
-
-	local harvLvl = state.PlanetUpgrades.AnomalyHarvester or 0
-	local harvBonus = 1 + harvLvl * 0.25
-	local yieldMult = math.max(1.0, state.Rates.GlobalYieldMult * harvBonus)
-	local resGain = math.max(4, math.floor(baseYield * yieldMult * (0.9 + math.random() * 0.25)))
-
-	state.OrbsHarvested += 1
-	state.Resources.Minerals += resGain
-	state.XP += xpGain
+local function grantPlayerXP(player: Player, state: PlayerState, xpGain: number): boolean
+	local cleanXP = math.max(0, math.floor(xpGain + 0.5))
+	state.XP += cleanXP
+	state.TotalScore += cleanXP
 
 	local leveledUp = false
-	while state.XP >= PlanetConfig.GetXPForLevel(state.Level) do
+	local maxLv = PlanetConfig.MaxPlayerLevel or 45
+	while state.Level < maxLv and state.XP >= PlanetConfig.GetXPForLevel(state.Level) do
 		state.XP -= PlanetConfig.GetXPForLevel(state.Level)
 		state.Level += 1
-		state.UpgradePoints = (state.UpgradePoints or 0) + 3
+		local pts = PlanetConfig.GetStatPointsForLevelUp(state.Level)
+		state.UpgradePoints = (state.UpgradePoints or 0) + pts
 		leveledUp = true
+
+		local evoUnlockMsg = ""
+		if state.Level == 5 then
+			evoUnlockMsg = " | TIER 1 DRONE CLASS UNLOCKED!"
+		elseif state.Level == 15 then
+			evoUnlockMsg = " | TIER 2 DRONE CLASS UNLOCKED!"
+		elseif state.Level == 30 then
+			evoUnlockMsg = " | TIER 3 APEX DRONE UNLOCKED!"
+		end
 		NotificationEvent:FireClient(
 			player,
-			string.format("⭐ LEVEL UP! You are now Level %d! (+3 Upgrade Points)", state.Level),
+			string.format("⭐ LEVEL UP! Level %d (+%d Stat Pt)%s", state.Level, pts, evoUnlockMsg),
 			Color3.fromRGB(255, 225, 75)
 		)
 	end
+	if state.Level >= maxLv then
+		state.XP = math.min(state.XP, PlanetConfig.GetXPForLevel(maxLv))
+	end
 	state.XPToNextLevel = PlanetConfig.GetXPForLevel(state.Level)
+	if leveledUp then
+		rebuildPlayerPlanet(player)
+	end
+	return leveledUp
+end
+
+local function awardDestroyedNodeLoot(player: Player, state: PlayerState, collectible: Model, root: BasePart)
+	local nodeTitle = (root:GetAttribute("NodeTitle") :: string) or "Space Shape"
+	local resType = (root:GetAttribute("ResourceType") :: string) or "Meteorite"
+	local isGreen = (root:GetAttribute("IsRadiantGreen") == true) or (collectible:GetAttribute("IsRadiantGreen") == true)
+	local matDef = (PlanetConfig.MaterialNodes and PlanetConfig.MaterialNodes[resType])
+		or (PlanetConfig.MaterialNodes and PlanetConfig.MaterialNodes.Meteorite)
+		or PlanetConfig.MaterialNodes.Iron
+	local baseYield = (root:GetAttribute("BaseResourceYield") :: number) or 14
+	local xpGain = math.max(8, (root:GetAttribute("XPReward") :: number) or matDef.BaseXP or 20)
+
+	local yieldMult = math.max(1.0, state.Rates.GlobalYieldMult)
+	local resGain = math.max(4, math.floor(baseYield * yieldMult * (0.9 + math.random() * 0.25)))
+
+	local gemGain = 0
+	local gemChance = isGreen and 1.0 or (matDef.GemChance or 0.5)
+	if math.random() <= gemChance then
+		local gMin = (root:GetAttribute("GemMin") :: number) or 1
+		local gMax = (root:GetAttribute("GemMax") :: number) or 3
+		local gemMult = math.max(1.0, state.Rates.GemMultiplier or 1.0)
+		gemGain = math.max(1, math.floor(math.random(gMin, gMax) * gemMult + 0.5))
+		state.Gems += gemGain
+	end
+
+	state.OrbsHarvested += 1
+	state.Resources.Minerals += resGain
+	local leveledUp = grantPlayerXP(player, state, xpGain)
 
 	if not leveledUp then
+		local gemStr = (gemGain > 0) and string.format(" & +%s 💎", PlanetConfig.FormatNumber(gemGain)) or ""
 		NotificationEvent:FireClient(
 			player,
 			string.format(
-				"⛏️ Mined %s! +%s XP & +%s Minerals",
+				"💥 Destroyed %s! +%s XP, +%s Minerals%s",
 				nodeTitle,
 				PlanetConfig.FormatNumber(xpGain),
-				PlanetConfig.FormatNumber(resGain)
+				PlanetConfig.FormatNumber(resGain),
+				gemStr
 			),
-			matDef.Color or Color3.fromRGB(115, 240, 175)
+			isGreen and Color3.fromRGB(72, 255, 138) or (matDef.Color or Color3.fromRGB(115, 240, 175))
 		)
 	end
 
 	syncStateToClient(player)
+end
+
+local function findPlayerByPlanetModel(planetModel: Model?): (Player?, PlayerState?)
+	if not planetModel or planetModel.Parent ~= planetsFolder then
+		return nil, nil
+	end
+	local ownerId = tonumber(planetModel:GetAttribute("OwnerUserId"))
+	if ownerId then
+		for plr, st in pairs(playerStates) do
+			if plr.UserId == ownerId then
+				return plr, st
+			end
+		end
+	end
+	for plr, st in pairs(playerStates) do
+		if st.PlanetModel == planetModel then
+			return plr, st
+		end
+	end
+	return nil, nil
+end
+
+local function applyPvPDamage(attacker: Player?, attackerState: PlayerState?, victim: Player, rawDmg: number): (number, boolean)
+	local vState = playerStates[victim]
+	if not vState or not vState.InSpaceArena or victim == attacker then
+		return 0, false
+	end
+	local now = os.clock()
+	if now < (vState.ShieldUntil or 0) then
+		return 0, false
+	end
+
+	local dmg = math.max(1, math.floor(rawDmg + 0.5))
+	vState.HP = math.max(0, vState.HP - dmg)
+	vState.LastDamageTime = now
+	if vState.IsCloaked then
+		vState.IsCloaked = false
+		if vState.PlanetModel then
+			vState.PlanetModel:SetAttribute("IsCloaked", false)
+		end
+	end
+
+	local destroyed = (vState.HP <= 0)
+	if destroyed then
+		vState.Killstreak = 0
+		if attacker and attackerState then
+			attackerState.Kills += 1
+			attackerState.Killstreak += 1
+			local xpBounty = math.max(150, math.floor((vState.TotalScore or 0) * 0.35))
+			local mineralBounty = 100 + (vState.Level or 1) * 20
+			attackerState.Resources.Minerals += mineralBounty
+			grantPlayerXP(attacker, attackerState, xpBounty)
+			syncStateToClient(attacker)
+
+			local ksText = (attackerState.Killstreak >= 2)
+				and string.format(" (%d KILLSTREAK!)", attackerState.Killstreak)
+				or ""
+			NotificationEvent:FireAllClients(
+				string.format("⚔️ %s DESTROYED %s in Space Arena!%s", attacker.DisplayName, victim.DisplayName, ksText),
+				Color3.fromRGB(255, 115, 75)
+			)
+			NotificationEvent:FireClient(
+				attacker,
+				string.format("🏆 ELIMINATED %s! +%s XP & +%d Minerals!", victim.DisplayName, PlanetConfig.FormatNumber(xpBounty), mineralBounty),
+				Color3.fromRGB(255, 215, 65)
+			)
+		end
+
+		local killerName = attacker and attacker.DisplayName or "Deep Space"
+		returnPlayerToHub(
+			victim,
+			string.format("💥 Your Planet was destroyed by %s! Respawned safely at Hub.", killerName),
+			Color3.fromRGB(255, 85, 85)
+		)
+	else
+		syncPlanetWorldHUD(vState)
+		syncStateToClient(victim)
+	end
+	return dmg, destroyed
 end
 
 local nextStickyBombSeq = 0
@@ -1718,6 +1982,7 @@ EvolveDronePathEvent.OnServerEvent:Connect(function(player: Player, targetClassI
 		return
 	end
 
+	local oldDef = PlanetConfig.Companions[chosenDrone.Id]
 	chosenDrone.Id = targetClassId
 	if not chosenDrone.Equipped and getEquippedCount(state) < state.MaxEquippedDrones then
 		chosenDrone.Equipped = true
@@ -1729,12 +1994,84 @@ EvolveDronePathEvent.OnServerEvent:Connect(function(player: Player, targetClassI
 	syncStateToClient(player)
 	NotificationEvent:FireClient(
 		player,
-		string.format("🧬 PATH CHOSEN: Basic Drone -> %s (%s)!", targetDef.Name, targetDef.RoleTag or ""),
+		string.format("🧬 EVOLVED: %s -> %s (%s)!", oldDef and oldDef.Name or "Drone", targetDef.Name, targetDef.RoleTag or ""),
 		targetDef.Color or Color3.fromRGB(85, 240, 165)
 	)
 end)
 
--- H2C. Per-Drone Mouse-Aim Combat Handler (Rapid, Heavy, Long-Range, Spread, Sticky Bombs!)
+-- Auto-Tracking Directional Target Finder (Homes bullets onto nearest shape or rival planet in sector!)
+local function findBestAutoTrackTarget(
+	origin: Vector3,
+	desiredDir: Vector3,
+	maxRange: number,
+	minDotCos: number,
+	attacker: Player,
+	preferredPos: Vector3?
+): (Model?, BasePart?, Vector3?)
+	local bestModel: Model? = nil
+	local bestRoot: BasePart? = nil
+	local bestPos: Vector3? = nil
+	local bestScore = -math.huge
+	local now = os.clock()
+
+	for _, chunkModel in ipairs(nodesFolder:GetChildren()) do
+		if chunkModel:IsA("Model") then
+			for _, collectible in ipairs(chunkModel:GetChildren()) do
+				if collectible:IsA("Model") then
+					local r = collectible.PrimaryPart
+					if r and r:GetAttribute("Available") == true then
+						local offset = r.Position - origin
+						local dist = offset.Magnitude
+						if dist > 0.5 and dist <= maxRange then
+							local dot = offset.Unit:Dot(desiredDir)
+							if dot >= minDotCos then
+								local score = dot * 160 - dist * 0.45
+								if preferredPos then
+									local cursorDist = (r.Position - preferredPos).Magnitude
+									if cursorDist < 55 then
+										score += (55 - cursorDist) * 1.4
+									end
+								end
+								if collectible:GetAttribute("IsRadiantGreen") == true then
+									score += 45
+								end
+								if score > bestScore then
+									bestScore = score
+									bestModel = collectible
+									bestRoot = r
+									bestPos = r.Position
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+
+	for rivalPlr, rState in pairs(playerStates) do
+		if rivalPlr ~= attacker and rState.InSpaceArena and rState.PlanetModel and rState.PlanetModel.PrimaryPart and now >= (rState.ShieldUntil or 0) then
+			local offset = rState.PlanetPosition - origin
+			local dist = offset.Magnitude
+			if dist > 1 and dist <= maxRange then
+				local dot = offset.Unit:Dot(desiredDir)
+				if dot >= minDotCos then
+					local score = dot * 190 - dist * 0.40 + 35
+					if score > bestScore then
+						bestScore = score
+						bestModel = rState.PlanetModel
+						bestRoot = rState.PlanetModel.PrimaryPart
+						bestPos = rState.PlanetPosition
+					end
+				end
+			end
+		end
+	end
+
+	return bestModel, bestRoot, bestPos
+end
+
+-- H2C. Per-Drone Auto-Tracking & Sector-Targeted Diep.io Combat Handler
 SetDroneTargetEvent.OnServerEvent:Connect(function(
 	player: Player,
 	targetModelArg: Instance?,
@@ -1743,7 +2080,7 @@ SetDroneTargetEvent.OnServerEvent:Connect(function(
 	aimDirArg: Vector3?
 )
 	local state = playerStates[player]
-	if not state or not state.HasCompletedSetup then
+	if not state or not state.HasCompletedSetup or not state.InSpaceArena then
 		return
 	end
 
@@ -1771,7 +2108,7 @@ SetDroneTargetEvent.OnServerEvent:Connect(function(
 
 	local dStats = PlanetConfig.GetDroneStats(firingDrone.Id, firingDrone.Level, firingDrone.IsGolden)
 	local reloadLvl = state.PlanetUpgrades.DroneReloadSpeed or 0
-	local effectiveCooldown = math.max(0.05, dStats.FireCooldown / (1 + reloadLvl * 0.18))
+	local effectiveCooldown = math.max(0.05, dStats.FireCooldown / (1 + reloadLvl * 0.15))
 	local now = os.clock()
 	local lastShot = state.DroneFireTimes[firingDrone.Uid] or 0
 	if (now - lastShot) < (effectiveCooldown * 0.78) then
@@ -1779,17 +2116,32 @@ SetDroneTargetEvent.OnServerEvent:Connect(function(
 	end
 	state.DroneFireTimes[firingDrone.Uid] = now
 
-	-- Compute this drone's scaled attack multiplier
+	-- Firing immediately breaks Stalker cloaking
+	state.LastMoveTime = now
+	if state.IsCloaked then
+		state.IsCloaked = false
+		if state.PlanetModel then
+			state.PlanetModel:SetAttribute("IsCloaked", false)
+		end
+	end
+
+	-- Compute Diep.io scaled Attack Damage, Penetration, Bullet Speed & Size
 	local droneAtkLvl = state.PlanetUpgrades.DroneAttackDamage or 0
-	local droneAtkMult = (1 + droneAtkLvl * 0.30) * math.pow(1.20, math.floor(droneAtkLvl / 5))
-	local levelMult = 1 + ((state.Level or 1) - 1) * 0.12
+	local bPenLvl = state.PlanetUpgrades.BulletPenetration or 0
+	local penMult = state.Rates.PenetrationMult or 1.0
+	local bSpeedMult = state.Rates.BulletSpeedMult or 1.0
+	local droneAtkMult = (1 + droneAtkLvl * 0.24) * math.pow(1.15, math.floor(droneAtkLvl / 4))
+	local levelMult = 1 + ((state.Level or 1) - 1) * 0.08
 	local shardFleetLvl = state.ShardUpgrades.ExtraDroneSlots or 0
 	local shardFleetMult = 1 + shardFleetLvl * 0.25
 	local permValueLvl = state.ShardUpgrades.PermValue or state.ShardUpgrades.PermDrill or 0
-	local dmgMult = droneAtkMult * levelMult * shardFleetMult * (1 + permValueLvl * 0.5) * math.pow(1.6, state.Ascensions)
+	local dmgMult = droneAtkMult * penMult * levelMult * shardFleetMult * (1 + permValueLvl * 0.5) * math.pow(1.6, state.Ascensions)
+
+	local bulletRadius = (dStats.BulletRadius or 1.45) * (1 + droneAtkLvl * 0.04)
+	local bulletSpeed = math.floor((dStats.BulletSpeed or 250) * bSpeedMult)
 
 	local pPos = state.PlanetPosition
-	local maxRange = dStats.Range or 260
+	local maxRange = math.floor((dStats.Range or 260) * (0.95 + bSpeedMult * 0.12))
 	local style = dStats.ProjectileStyle or "Standard"
 	local droneDrill = math.max(state.Rates.DrillPower or 1, dStats.DrillPower)
 
@@ -1797,7 +2149,7 @@ SetDroneTargetEvent.OnServerEvent:Connect(function(
 	local targetRoot: BasePart? = nil
 	if targetModelArg and targetModelArg:IsA("Model") and targetModelArg.Parent and targetModelArg ~= state.PlanetModel then
 		local r = targetModelArg.PrimaryPart
-		if r and (r.Position - pPos).Magnitude <= (maxRange + 35) then
+		if r and (r.Position - pPos).Magnitude <= (maxRange + 40) then
 			local isAvailNode = (r:GetAttribute("IsSpaceCollectible") == true and r:GetAttribute("Available") == true)
 			local isRival = (targetModelArg.Parent == planetsFolder)
 			if isAvailNode or isRival then
@@ -1812,11 +2164,11 @@ SetDroneTargetEvent.OnServerEvent:Connect(function(
 	local aimDist = rawAimVec.Magnitude
 	local aimDir = (typeof(aimDirArg) == "Vector3" and aimDirArg.Magnitude > 0.01) and aimDirArg.Unit
 		or ((aimDist > 0.5) and rawAimVec.Unit or Vector3.new(0, 0, -1))
-	local clampedAimPos = pPos + aimDir * math.min(maxRange, math.max(20, aimDist))
+	local clampedAimPos = pPos + aimDir * math.min(maxRange, math.max(24, aimDist))
 
-	-- Find nearest asteroid near cursor if client passed aimPos near one
-	if not targetModel then
-		local nearNodes = findAvailableNodesInRadius(clampedAimPos, 24, nil)
+	-- Auto-tracking fallback for cursor/forward cone if player didn't click pixel-perfect on target!
+	if (not targetModel) and style ~= "StickyBomb" and (not dStats.FullCircle360) then
+		local nearNodes = findAvailableNodesInRadius(clampedAimPos, 28, nil)
 		local bestD = math.huge
 		for _, item in ipairs(nearNodes) do
 			if (item.Root.Position - pPos).Magnitude <= (maxRange + 35) and item.Dist < bestD then
@@ -1825,17 +2177,162 @@ SetDroneTargetEvent.OnServerEvent:Connect(function(
 				targetRoot = item.Root
 			end
 		end
+		if not targetModel then
+			local autoM, autoR = findBestAutoTrackTarget(pPos, aimDir, maxRange + 25, math.cos(math.rad(36)), player, aimPos)
+			targetModel = autoM
+			targetRoot = autoR
+		end
+	end
+
+	local function castRayHit(rayDir: Vector3, rayLen: number, candidateNodes: { any })
+		local rayEnd = pPos + rayDir * rayLen
+		local closestModel: Model? = nil
+		local closestRoot: BasePart? = nil
+		local closestDist = math.huge
+		local hitPt = rayEnd
+
+		for _, item in ipairs(candidateNodes) do
+			local center = item.Root.Position
+			local proj = (center - pPos):Dot(rayDir)
+			if proj > 0 and proj <= rayLen then
+				local perpDist = distPointToSegment(center, pPos, rayEnd)
+				local hitRadius = math.max(11, item.Root.Size.Magnitude * 0.36)
+				if perpDist <= hitRadius and proj < closestDist then
+					closestDist = proj
+					closestModel = item.Model
+					closestRoot = item.Root
+					hitPt = pPos + rayDir * math.max(4, proj - hitRadius * 0.4)
+				end
+			end
+		end
+
+		for rivalPlr, rState in pairs(playerStates) do
+			if rivalPlr ~= player and rState.InSpaceArena and rState.PlanetModel and rState.PlanetModel.PrimaryPart then
+				local center = rState.PlanetPosition
+				local proj = (center - pPos):Dot(rayDir)
+				if proj > 0 and proj <= rayLen then
+					local perpDist = distPointToSegment(center, pPos, rayEnd)
+					local hitRadius = 18 * getPlanetScaleFactor(rState)
+					if perpDist <= hitRadius and proj < closestDist then
+						closestDist = proj
+						closestModel = rState.PlanetModel
+						closestRoot = rState.PlanetModel.PrimaryPart
+						hitPt = pPos + rayDir * math.max(6, proj - hitRadius * 0.5)
+					end
+				end
+			end
+		end
+
+		return closestModel, closestRoot, hitPt
+	end
+
+	-- Helper to resolve a multi-sector homing volley (Octo 360, Flank Front+Back, Spread Fan)
+	local function fireDirectionalSectorVolley(sectorDirs: { Vector3 }, sectorConeDeg: number, rawPerShotDmg: number, fxStyleName: string)
+		local rayLen = math.max(145, maxRange)
+		local cosCut = math.cos(math.rad(sectorConeDeg))
+		local candidateNodes = findAvailableNodesInRadius(pPos, rayLen + 35, nil)
+		local bulletSpecs: { { Dir: Vector3, HitPos: Vector3, TargetModel: Model? } } = {}
+		local hitCounts: { [Model]: { Root: BasePart, Count: number, HitPos: Vector3 } } = {}
+
+		for _, dir in ipairs(sectorDirs) do
+			-- Independently track nearest target in THAT barrel's specific direction!
+			local tM, tR, tP = findBestAutoTrackTarget(pPos, dir, rayLen, cosCut, player, nil)
+			if not (tM and tR and tP) then
+				tM, tR, tP = castRayHit(dir, rayLen, candidateNodes)
+			end
+			local endPt = tP or (pPos + dir * rayLen)
+			table.insert(bulletSpecs, {
+				Dir = dir,
+				HitPos = endPt,
+				TargetModel = tM,
+			})
+			if tM and tR then
+				if not hitCounts[tM] then
+					hitCounts[tM] = { Root = tR, Count = 1, HitPos = endPt }
+				else
+					hitCounts[tM].Count += 1
+				end
+			end
+		end
+
+		local primaryHitModel: Model? = nil
+		local primaryDmg = 0
+		local primaryDestroyed = false
+		local primaryHitPos = (bulletSpecs[1] and bulletSpecs[1].HitPos) or clampedAimPos
+
+		for hitModel, info in pairs(hitCounts) do
+			local dealt, destroyed = 0, false
+			if hitModel.Parent == planetsFolder then
+				local vPlr = findPlayerByPlanetModel(hitModel)
+				if vPlr then
+					dealt, destroyed = applyPvPDamage(player, state, vPlr, rawPerShotDmg * info.Count)
+				end
+			else
+				dealt, destroyed = applyDamageToNode(player, state, hitModel, info.Root, rawPerShotDmg * info.Count, droneDrill)
+			end
+			if dealt > primaryDmg then
+				primaryHitModel = hitModel
+				primaryDmg = dealt
+				primaryDestroyed = destroyed
+				primaryHitPos = info.HitPos
+			end
+		end
+
+		DroneBeamFXEvent:FireAllClients(player.UserId, primaryHitModel, primaryDmg, primaryDestroyed, primaryHitPos, {
+			Style = fxStyleName,
+			DroneUid = firingDrone.Uid,
+			BeamColor = dStats.BeamColor,
+			BulletRadius = bulletRadius,
+			BulletSpeed = bulletSpeed,
+			Bullets = bulletSpecs,
+		})
 	end
 
 	-- ------------------------------------------------------------------------
-	-- STYLE A: STICKY BOMB LAUNCHER (Sticks onto Asteroids or Space Mines!)
+	-- STYLE 0A: OCTO DRONE 360-DEGREE 8-SECTOR AUTO-TRACKING VOLLEY
+	-- ------------------------------------------------------------------------
+	if dStats.FullCircle360 then
+		local baseYaw = math.atan2(aimDir.X, -aimDir.Z)
+		local sectorDirs: { Vector3 } = {}
+		for octIdx = 1, 8 do
+			local ang = baseYaw + (octIdx - 1) * (math.pi / 4)
+			table.insert(sectorDirs, Vector3.new(math.sin(ang), aimDir.Y * 0.15, -math.cos(ang)).Unit)
+		end
+		fireDirectionalSectorVolley(sectorDirs, 26, math.max(1, dStats.Damage * dmgMult), "Octo360")
+		return
+	end
+
+	-- ------------------------------------------------------------------------
+	-- STYLE 0B: FLANK DRONE (FRONT + OPPOSITE REAR INDEPENDENT SECTOR TRACKING)
+	-- ------------------------------------------------------------------------
+	if dStats.IsFlank then
+		local sectorDirs: { Vector3 } = {}
+		local baseCF = CFrame.lookAt(Vector3.zero, aimDir)
+		for _, offDeg in ipairs({ -12, 0, 12 }) do
+			table.insert(sectorDirs, (baseCF * CFrame.Angles(0, math.rad(offDeg), 0)).LookVector)
+		end
+		local backCF = CFrame.lookAt(Vector3.zero, -aimDir)
+		for _, offDeg in ipairs({ -12, 0, 12 }) do
+			table.insert(sectorDirs, (backCF * CFrame.Angles(0, math.rad(offDeg), 0)).LookVector)
+		end
+		fireDirectionalSectorVolley(sectorDirs, 24, math.max(1, dStats.Damage * dmgMult), "SpreadPellet")
+		return
+	end
+
+	-- ------------------------------------------------------------------------
+	-- STYLE A: STICKY BOMB LAUNCHER (Auto-tracks near cursor + sticks on Shapes/Planets!)
 	-- ------------------------------------------------------------------------
 	if style == "StickyBomb" then
+		if not targetModel then
+			local autoM, autoR = findBestAutoTrackTarget(pPos, aimDir, maxRange + 25, math.cos(math.rad(28)), player, aimPos)
+			targetModel = autoM
+			targetRoot = autoR
+		end
 		local count = dStats.ProjectilesPerShot or 1
 		local maxBombs = math.max(12, dStats.MaxStickyBombs or 24)
 		local bombDmg = math.max(12, math.floor(dStats.BombBaseDamage * dmgMult + 0.5))
 		local tapDmg = math.max(1, math.floor(dStats.Damage * dmgMult * 0.25 + 0.5))
-		local scale = (firingDrone.Id == "NovaDemolisher") and 1.45 or 1.0
+		local scale = (firingDrone.Id == "MegaC4Drone" or firingDrone.Id == "NovaDemolisher") and 1.45 or 1.0
 		local blastRadius = dStats.BlastRadius or 32
 
 		for shotIdx = 1, count do
@@ -1853,18 +2350,33 @@ SetDroneTargetEvent.OnServerEvent:Connect(function(
 			local localOff = Vector3.zero
 			local worldPos = clampedAimPos + Vector3.new((math.random() - 0.5) * 6, (math.random() - 0.5) * 4, (math.random() - 0.5) * 6)
 
-			if targetModel and targetRoot and targetModel.Parent ~= planetsFolder then
-				local didTap, killed = applyDamageToNode(player, state, targetModel, targetRoot, tapDmg, droneDrill)
-				if not killed and targetRoot:GetAttribute("Available") == true then
-					attachModel = targetModel
-					attachRoot = targetRoot
-					local surfaceDir = (aimPos - targetRoot.Position)
-					local dirUnit = (surfaceDir.Magnitude > 0.2) and surfaceDir.Unit or -aimDir
-					local halfExtent = math.min(targetRoot.Size.X, targetRoot.Size.Y, targetRoot.Size.Z) * 0.52
-					local jitter = Vector3.new((math.random() - 0.5) * 4.2, (math.random() - 0.5) * 3.8, (math.random() - 0.5) * 4.2)
-					local worldStick = targetRoot.Position + dirUnit * halfExtent + jitter
-					localOff = targetRoot.CFrame:PointToObjectSpace(worldStick)
-					worldPos = worldStick
+			if targetModel and targetRoot then
+				if targetModel.Parent == planetsFolder then
+					local vPlr = findPlayerByPlanetModel(targetModel)
+					if vPlr then
+						local _, killed = applyPvPDamage(player, state, vPlr, tapDmg)
+						if not killed and targetRoot.Parent then
+							attachModel = targetModel
+							attachRoot = targetRoot
+							local halfExtent = targetRoot.Size.Magnitude * 0.35
+							local stickWorld = targetRoot.Position - aimDir * halfExtent
+							localOff = targetRoot.CFrame:PointToObjectSpace(stickWorld)
+							worldPos = stickWorld
+						end
+					end
+				else
+					local _, killed = applyDamageToNode(player, state, targetModel, targetRoot, tapDmg, droneDrill)
+					if not killed and targetRoot:GetAttribute("Available") == true then
+						attachModel = targetModel
+						attachRoot = targetRoot
+						local surfaceDir = (aimPos - targetRoot.Position)
+						local dirUnit = (surfaceDir.Magnitude > 0.2) and surfaceDir.Unit or -aimDir
+						local halfExtent = math.min(targetRoot.Size.X, targetRoot.Size.Y, targetRoot.Size.Z) * 0.52
+						local jitter = Vector3.new((math.random() - 0.5) * 4.2, (math.random() - 0.5) * 3.8, (math.random() - 0.5) * 4.2)
+						local worldStick = targetRoot.Position + dirUnit * halfExtent + jitter
+						localOff = targetRoot.CFrame:PointToObjectSpace(worldStick)
+						worldPos = worldStick
+					end
 				end
 			end
 
@@ -1899,114 +2411,87 @@ SetDroneTargetEvent.OnServerEvent:Connect(function(
 	end
 
 	-- ------------------------------------------------------------------------
-	-- STYLE B: MULTI-BULLET SPREAD SHOT (Hits multiple asteroids in 3D cone!)
+	-- STYLE B: MULTI-BULLET SPREAD SHOT / PENTA-SHOT (Per-lane auto-tracking!)
 	-- ------------------------------------------------------------------------
 	if style == "SpreadPellet" then
 		local numPellets = math.max(3, dStats.ProjectilesPerShot or 5)
-		local spreadRad = math.rad(dStats.SpreadDeg or 18)
-		local pelletRawDmg = math.max(1, dStats.Damage * dmgMult)
-
+		local spreadRad = math.rad(dStats.SpreadDeg or 22)
 		local baseCF = CFrame.lookAt(Vector3.zero, aimDir)
-		local candidateNodes = findAvailableNodesInRadius(pPos, maxRange + 25, nil)
-		local hitCountsByModel: { [Model]: { Root: BasePart, Count: number, HitPos: Vector3 } } = {}
-		local pelletEndpoints: { Vector3 } = {}
-
+		local sectorDirs: { Vector3 } = {}
 		for pIdx = 1, numPellets do
 			local yawOff = ((pIdx - (numPellets + 1) * 0.5) / math.max(1, (numPellets - 1) * 0.5)) * (spreadRad * 0.5)
-				+ (math.random() - 0.5) * (spreadRad * 0.16)
-			local pitchOff = (math.random() - 0.5) * (spreadRad * 0.35)
-			local pelletDir = (baseCF * CFrame.Angles(pitchOff, yawOff, 0)).LookVector
-			local rayEnd = pPos + pelletDir * maxRange
-
-			local closestModel: Model? = nil
-			local closestRoot: BasePart? = nil
-			local closestDistAlong = math.huge
-			local hitPt = rayEnd
-
-			for _, item in ipairs(candidateNodes) do
-				local center = item.Root.Position
-				local toCenter = center - pPos
-				local proj = toCenter:Dot(pelletDir)
-				if proj > 0 and proj <= maxRange then
-					local perpDist = distPointToSegment(center, pPos, rayEnd)
-					local hitRadius = math.max(11, item.Root.Size.Magnitude * 0.36)
-					if perpDist <= hitRadius and proj < closestDistAlong then
-						closestDistAlong = proj
-						closestModel = item.Model
-						closestRoot = item.Root
-						hitPt = pPos + pelletDir * math.max(4, proj - hitRadius * 0.4)
-					end
-				end
-			end
-
-			table.insert(pelletEndpoints, hitPt)
-			if closestModel and closestRoot then
-				if not hitCountsByModel[closestModel] then
-					hitCountsByModel[closestModel] = { Root = closestRoot, Count = 1, HitPos = hitPt }
-				else
-					hitCountsByModel[closestModel].Count += 1
-				end
-			end
+			local pelletDir = (baseCF * CFrame.Angles(0, yawOff, 0)).LookVector
+			table.insert(sectorDirs, pelletDir)
 		end
-
-		local primaryHitModel: Model? = nil
-		local primaryDmg = 0
-		local primaryDestroyed = false
-		local primaryHitPos = pelletEndpoints[1] or clampedAimPos
-
-		for hitModel, info in pairs(hitCountsByModel) do
-			local dealt, destroyed = applyDamageToNode(player, state, hitModel, info.Root, pelletRawDmg * info.Count, droneDrill)
-			if dealt > primaryDmg then
-				primaryHitModel = hitModel
-				primaryDmg = dealt
-				primaryDestroyed = destroyed
-				primaryHitPos = info.HitPos
-			end
-		end
-
-		DroneBeamFXEvent:FireAllClients(player.UserId, primaryHitModel, primaryDmg, primaryDestroyed, primaryHitPos, {
-			Style = "SpreadPellet",
-			DroneUid = firingDrone.Uid,
-			BeamColor = dStats.BeamColor,
-			PelletHits = pelletEndpoints,
-		})
+		fireDirectionalSectorVolley(sectorDirs, 16, math.max(1, dStats.Damage * dmgMult), "SpreadPellet")
 		return
 	end
 
 	-- ------------------------------------------------------------------------
-	-- STYLE C: STANDARD / RAPID BOLT / HEAVY CANNON / LONG-RANGE SNIPER
+	-- STYLE C: AUTO-TRACKING HOMING BULLETS (Standard, Rapid, Heavy, Sniper, Hybrid!)
 	-- ------------------------------------------------------------------------
-	if not (targetModel and targetRoot) then
-		return
-	end
-
-	local hitPos = (typeof(aimPosArg) == "Vector3") and aimPosArg or targetRoot.Position
 	local shotCount = (style == "SniperBeam" and (dStats.ProjectilesPerShot or 1) > 1) and dStats.ProjectilesPerShot or 1
 	local rawPerDrone = math.max(1, dStats.Damage * dmgMult * shotCount)
 
-	if targetModel.Parent == planetsFolder then
-		local pvpDmg = math.max(1, math.floor(rawPerDrone + 0.5))
-		DroneBeamFXEvent:FireAllClients(player.UserId, targetModel, pvpDmg, false, hitPos, {
+	if not (targetModel and targetRoot) then
+		-- Still fire visible auto-tracking projectile along cursor ray even into open space!
+		DroneBeamFXEvent:FireAllClients(player.UserId, nil, 0, false, pPos + aimDir * math.min(maxRange, 220), {
 			Style = style,
 			DroneUid = firingDrone.Uid,
 			BeamColor = dStats.BeamColor,
-			BlastRadius = dStats.BlastRadius,
+			BulletRadius = bulletRadius,
+			BulletSpeed = bulletSpeed,
+			Bullets = { { Dir = aimDir, HitPos = pPos + aimDir * math.min(maxRange, 220), TargetModel = nil } },
 		})
-		if not state.Rates.InHubSanctuary and math.random() <= 0.30 then
-			local siphonOre = math.max(1, math.floor(droneDrill * 0.8))
-			state.Resources.Minerals += siphonOre
-			syncStateToClient(player)
-		end
 		return
 	end
 
-	local dmg, destroyed = applyDamageToNode(player, state, targetModel, targetRoot, rawPerDrone, droneDrill)
+	local hitPos = targetRoot.Position
+	local dmg, destroyed = 0, false
 
-	-- Heavy Cannon AoE Splash Damage
-	if style == "HeavySlug" and (dStats.BlastRadius or 0) > 0 then
-		local splashNodes = findAvailableNodesInRadius(targetRoot.Position, dStats.BlastRadius, targetModel)
-		for _, item in ipairs(splashNodes) do
-			applyDamageToNode(player, state, item.Model, item.Root, rawPerDrone * 0.45, droneDrill)
+	if targetModel.Parent == planetsFolder then
+		local vPlr = findPlayerByPlanetModel(targetModel)
+		if vPlr then
+			dmg, destroyed = applyPvPDamage(player, state, vPlr, rawPerDrone)
+		end
+	else
+		dmg, destroyed = applyDamageToNode(player, state, targetModel, targetRoot, rawPerDrone, droneDrill)
+
+		-- Bullet Penetration Attribute Pierce: pierces extra nearby targets behind impact!
+		local pierceTargets = math.floor(bPenLvl / 3)
+		if pierceTargets > 0 then
+			local extraNodes = findAvailableNodesInRadius(targetRoot.Position, 26, targetModel)
+			for i = 1, math.min(pierceTargets, #extraNodes) do
+				applyDamageToNode(player, state, extraNodes[i].Model, extraNodes[i].Root, rawPerDrone * 0.45, droneDrill)
+			end
+		end
+
+		-- Heavy Cannon / Destroyer / Annihilator AoE Splash Damage
+		if style == "HeavySlug" and (dStats.BlastRadius or 0) > 0 then
+			local splashNodes = findAvailableNodesInRadius(targetRoot.Position, dStats.BlastRadius, targetModel)
+			for _, item in ipairs(splashNodes) do
+				applyDamageToNode(player, state, item.Model, item.Root, rawPerDrone * 0.45, droneDrill)
+			end
+		end
+	end
+
+	local bulletsOut: { { Dir: Vector3, HitPos: Vector3, TargetModel: Model? } } = {
+		{ Dir = (hitPos - pPos).Unit, HitPos = hitPos, TargetModel = targetModel },
+	}
+
+	-- HybridDrone 360 Rear Auto-Turret Seekers (track nearest shapes/enemies anywhere around you!)
+	if dStats.HybridAutoDrones then
+		local autoM, autoR, autoP = findBestAutoTrackTarget(pPos, -aimDir, 220, -1.0, player, nil)
+		if autoM and autoR and autoP and autoM ~= targetModel then
+			if autoM.Parent == planetsFolder then
+				local vPlr = findPlayerByPlanetModel(autoM)
+				if vPlr then
+					applyPvPDamage(player, state, vPlr, rawPerDrone * 0.35)
+				end
+			else
+				applyDamageToNode(player, state, autoM, autoR, rawPerDrone * 0.35, droneDrill)
+			end
+			table.insert(bulletsOut, { Dir = (autoP - pPos).Unit, HitPos = autoP, TargetModel = autoM })
 		end
 	end
 
@@ -2016,6 +2501,9 @@ SetDroneTargetEvent.OnServerEvent:Connect(function(
 		BeamColor = dStats.BeamColor,
 		BlastRadius = dStats.BlastRadius,
 		BurstCount = shotCount,
+		BulletRadius = bulletRadius,
+		BulletSpeed = bulletSpeed,
+		Bullets = bulletsOut,
 	})
 end)
 
@@ -2044,18 +2532,36 @@ DetonateStickyBombsEvent.OnServerEvent:Connect(function(player: Player)
 		end
 
 		local bombDamage = 0
-		-- Always hit the attached asteroid directly first if still alive
-		if b.TargetModel and b.TargetRoot and b.TargetRoot.Parent and b.TargetRoot:GetAttribute("Available") == true then
-			local dealt = applyDamageToNode(player, state, b.TargetModel, b.TargetRoot, b.Damage * comboMult, b.DrillPower)
-			bombDamage += dealt
+		-- Always hit attached target first (Shape or Rival Planet)
+		if b.TargetModel and b.TargetRoot and b.TargetRoot.Parent then
+			if b.TargetModel.Parent == planetsFolder then
+				local vPlr = findPlayerByPlanetModel(b.TargetModel)
+				if vPlr then
+					local dealt = applyPvPDamage(player, state, vPlr, b.Damage * comboMult)
+					bombDamage += dealt
+				end
+			elseif b.TargetRoot:GetAttribute("Available") == true then
+				local dealt = applyDamageToNode(player, state, b.TargetModel, b.TargetRoot, b.Damage * comboMult, b.DrillPower)
+				bombDamage += dealt
+			end
 		end
 
-		-- AoE Splash across nearby asteroids within BlastRadius
+		-- AoE Splash across nearby Space Shapes & Rival Planets within BlastRadius
 		local nearby = findAvailableNodesInRadius(blastPos, b.BlastRadius, b.TargetModel)
 		for _, item in ipairs(nearby) do
 			local falloff = math.clamp(1.0 - (item.Dist / math.max(1, b.BlastRadius)) * 0.4, 0.55, 1.0)
 			local dealt = applyDamageToNode(player, state, item.Model, item.Root, b.Damage * comboMult * falloff, b.DrillPower)
 			bombDamage += dealt
+		end
+		for rivalPlr, rState in pairs(playerStates) do
+			if rivalPlr ~= player and rState.InSpaceArena and rState.PlanetModel ~= b.TargetModel then
+				local dist = (rState.PlanetPosition - blastPos).Magnitude
+				if dist <= (b.BlastRadius + 16 * getPlanetScaleFactor(rState)) then
+					local falloff = math.clamp(1.0 - (dist / math.max(1, b.BlastRadius + 16)) * 0.4, 0.55, 1.0)
+					local dealt = applyPvPDamage(player, state, rivalPlr, b.Damage * comboMult * falloff)
+					bombDamage += dealt
+				end
+			end
 		end
 
 		totalAllDamage += bombDamage
@@ -2184,19 +2690,34 @@ AdminCommandEvent.OnServerEvent:Connect(function(player: Player, cmd: string, ar
 		state.DronePathClassId = "BasicDrone"
 		toastMsg = "Reset fleet to 1 Basic Drone"
 	elseif cmd == "SetLevel" then
-		local lvl = math.clamp(math.floor(tonumber(arg1) or 5), 1, 999)
+		local maxLv = PlanetConfig.MaxPlayerLevel or 45
+		local lvl = math.clamp(math.floor(tonumber(arg1) or 5), 1, maxLv)
 		state.Level = lvl
 		state.XP = 0
 		state.XPToNextLevel = PlanetConfig.GetXPForLevel(lvl)
-		state.UpgradePoints = math.max(state.UpgradePoints or 0, (lvl - 1) * 3)
-		toastMsg = string.format("Set Player Level -> Lv.%d", lvl)
+		local earnedPts = 0
+		for lv = 2, lvl do
+			earnedPts += PlanetConfig.GetStatPointsForLevelUp(lv)
+		end
+		local spentPts = getTotalUpgradeLevels(state)
+		state.UpgradePoints = math.max(0, earnedPts - spentPts)
+		rebuildPlayerPlanet(player)
+		toastMsg = string.format("Set Player Level -> Lv.%d (%d Free Stat Pts)", lvl, state.UpgradePoints)
 	elseif cmd == "AddLevels" then
-		local delta = math.clamp(math.floor(tonumber(arg1) or 5), 1, 100)
-		state.Level = math.clamp((state.Level or 1) + delta, 1, 999)
+		local maxLv = PlanetConfig.MaxPlayerLevel or 45
+		local oldLv = state.Level or 1
+		local delta = math.clamp(math.floor(tonumber(arg1) or 5), 1, maxLv)
+		local newLv = math.clamp(oldLv + delta, 1, maxLv)
+		local addPts = 0
+		for lv = oldLv + 1, newLv do
+			addPts += PlanetConfig.GetStatPointsForLevelUp(lv)
+		end
+		state.Level = newLv
 		state.XP = 0
 		state.XPToNextLevel = PlanetConfig.GetXPForLevel(state.Level)
-		state.UpgradePoints = (state.UpgradePoints or 0) + delta * 3
-		toastMsg = string.format("+%d Levels -> Now Lv.%d", delta, state.Level)
+		state.UpgradePoints = (state.UpgradePoints or 0) + addPts
+		rebuildPlayerPlanet(player)
+		toastMsg = string.format("+%d Levels -> Now Lv.%d (+%d Pts)", newLv - oldLv, state.Level, addPts)
 	elseif cmd == "ResetAllLv1" then
 		clearAllPlayerBombs(player, state)
 		state.Level = 1
@@ -2216,19 +2737,24 @@ AdminCommandEvent.OnServerEvent:Connect(function(player: Player, cmd: string, ar
 			},
 		}
 		state.DronePathClassId = "BasicDrone"
+		rebuildPlayerPlanet(player)
 		toastMsg = "Reset to Lv.1 + Starter Basic Drone"
 	elseif cmd == "AddUpgradePoints" then
-		local addPts = math.clamp(math.floor(tonumber(arg1) or 10), 1, 1000)
+		local addPts = math.clamp(math.floor(tonumber(arg1) or 10), 1, 100)
 		state.UpgradePoints = (state.UpgradePoints or 0) + addPts
-		toastMsg = string.format("+%d [Q] Upgrade Points", addPts)
+		toastMsg = string.format("+%d [Q] Stat Points", addPts)
 	elseif cmd == "BoostCombatStats" then
-		state.PlanetUpgrades.DroneAttackDamage = 15
-		state.PlanetUpgrades.DroneReloadSpeed = 10
-		toastMsg = "Set ATK Lv.15 & Reload Lv.10"
+		for _, sDef in ipairs(PlanetConfig.DiepStats) do
+			state.PlanetUpgrades[sDef.Id] = sDef.MaxLevel or 7
+		end
+		rebuildPlayerPlanet(player)
+		toastMsg = "Maxed all 8 Diep.io Stats (7/7)!"
 	elseif cmd == "ResetCombatStats" then
-		state.PlanetUpgrades.DroneAttackDamage = 0
-		state.PlanetUpgrades.DroneReloadSpeed = 0
-		toastMsg = "Reset [Q] ATK & Reload to Lv.0"
+		for _, sDef in ipairs(PlanetConfig.DiepStats) do
+			state.PlanetUpgrades[sDef.Id] = 0
+		end
+		rebuildPlayerPlanet(player)
+		toastMsg = "Reset all 8 [Q] Stats to 0/7"
 	elseif cmd == "LevelUpDrones" then
 		local addLv = math.clamp(math.floor(tonumber(arg1) or 5), 1, 25)
 		for _, d in ipairs(state.Companions) do
@@ -2241,10 +2767,19 @@ AdminCommandEvent.OnServerEvent:Connect(function(player: Player, cmd: string, ar
 		state.Resources.Minerals += 10000
 		state.Gems += 5000
 		toastMsg = "+10,000 Minerals & +5,000 Gems"
-	elseif cmd == "SpawnTestAsteroids" then
+	elseif cmd == "EnterSpace" then
+		enterSpaceArena(player)
+		toastMsg = "Launched into Space Arena!"
+	elseif cmd == "GoHub" then
+		returnPlayerToHub(player)
+		toastMsg = "Returned to Hub Observation Deck!"
+	elseif cmd == "SpawnRogueCore" or cmd == "SpawnTestAsteroids" then
+		if not state.InSpaceArena then
+			enterSpaceArena(player)
+		end
 		local dir = (typeof(arg1) == "Vector3" and arg1.Magnitude > 0.01) and arg1.Unit or Vector3.new(0, 0, -1)
 		local spawned = SpaceWorldBuilder.SpawnAdminTestAsteroids(state.PlanetPosition, dir)
-		toastMsg = string.format("Spawned %d Test Asteroids ahead (Close/Mid/Far 520s)!", spawned)
+		toastMsg = string.format("Spawned %d Diep.io Space Shapes & Rogue Core ahead!", spawned)
 	elseif cmd == "UnlockAllStations" then
 		for _, st in ipairs(PlanetConfig.SpaceStations) do
 			state.UnlockedStations[st.Id] = true
@@ -2362,7 +2897,7 @@ RedeemPromoCodeEvent.OnServerEvent:Connect(function(player: Player, rawCode: str
 	if not cDef then
 		NotificationEvent:FireClient(
 			player,
-			"Invalid Code! Try: COSMIC2026, STARFARER, GALAXY, or GEMS500",
+			"Invalid Code! Try: DIEPIO, FREESPIN, COSMIC2026, STARFARER, GALAXY, GEMS500",
 			Color3.fromRGB(255, 95, 95)
 		)
 		return
@@ -2378,9 +2913,9 @@ RedeemPromoCodeEvent.OnServerEvent:Connect(function(player: Player, rawCode: str
 	end
 	if cDef.Resources then
 		state.Resources.Minerals += cDef.Resources
-		state.Resources.Biomass += cDef.Resources
-		state.Resources.Energy += cDef.Resources
-		state.Resources.Tech += cDef.Resources
+	end
+	if cDef.FreeSpins then
+		state.FreeSpins = (state.FreeSpins or 0) + cDef.FreeSpins
 	end
 	if cDef.BoosterId and cDef.BoosterSecs then
 		state.ActiveBoosters[cDef.BoosterId] = (state.ActiveBoosters[cDef.BoosterId] or 0) + cDef.BoosterSecs
@@ -2391,6 +2926,112 @@ RedeemPromoCodeEvent.OnServerEvent:Connect(function(player: Player, rawCode: str
 		player,
 		string.format("CODE REDEEMED (%s): %s!", code, cDef.Desc),
 		Color3.fromRGB(95, 245, 255)
+	)
+end)
+
+-- H5B. Lucky Spin Wheel Handler (Timed Free Spins + Gem Spins!)
+SpinWheelEvent.OnServerEvent:Connect(function(player: Player, mode: string?)
+	local state = playerStates[player]
+	if not state or not state.HasCompletedSetup then
+		return
+	end
+
+	local now = os.clock()
+	local cd = PlanetConfig.SpinCooldownSeconds or 300
+	if (state.FreeSpins or 0) < 1 and (now - (state.LastFreeSpinTime or 0)) >= cd then
+		state.FreeSpins = 1
+		state.LastFreeSpinTime = now
+	end
+
+	if (state.FreeSpins or 0) >= 1 and mode ~= "ForceGems" then
+		state.FreeSpins -= 1
+		state.LastFreeSpinTime = now
+	else
+		local cost = PlanetConfig.SpinCostGems or 75
+		if (state.Gems or 0) < cost then
+			NotificationEvent:FireClient(
+				player,
+				string.format("Need %d Star Gems (or wait for your Free Spin)!", cost),
+				Color3.fromRGB(255, 95, 95)
+			)
+			return
+		end
+		state.Gems -= cost
+	end
+
+	local prizes = PlanetConfig.SpinWheelPrizes or {}
+	local totalW = 0
+	for _, pr in ipairs(prizes) do
+		totalW += (pr.Weight or 10)
+	end
+	local roll = math.random() * math.max(1, totalW)
+	local chosenIdx = 1
+	local chosenPrize = prizes[1]
+	local acc = 0
+	for idx, pr in ipairs(prizes) do
+		acc += (pr.Weight or 10)
+		if roll <= acc then
+			chosenIdx = idx
+			chosenPrize = pr
+			break
+		end
+	end
+
+	if chosenPrize then
+		if chosenPrize.RewardType == "Minerals" then
+			state.Resources.Minerals += (chosenPrize.Amount or 150)
+		elseif chosenPrize.RewardType == "Gems" then
+			state.Gems += (chosenPrize.Amount or 75)
+		elseif chosenPrize.RewardType == "Booster" and chosenPrize.BoosterId then
+			state.ActiveBoosters[chosenPrize.BoosterId] = (state.ActiveBoosters[chosenPrize.BoosterId] or 0) + (chosenPrize.Amount or 300)
+		elseif chosenPrize.RewardType == "Drone" and #state.Companions < 50 then
+			nextCompanionUid += 1
+			table.insert(state.Companions, {
+				Uid = "Drone_Spin_" .. tostring(nextCompanionUid),
+				Id = chosenPrize.DroneId or "BasicDrone",
+				Level = chosenPrize.Level or 3,
+				IsGolden = chosenPrize.IsGolden == true,
+				Equipped = (getEquippedCount(state) < state.MaxEquippedDrones),
+			})
+			state.DronesHatched += 1
+		end
+	end
+
+	syncStateToClient(player)
+	SpinResultEvent:FireClient(player, chosenIdx, chosenPrize)
+end)
+
+-- H5C. Join Group & Free Community Chest Handler
+ClaimGroupRewardEvent.OnServerEvent:Connect(function(player: Player)
+	local state = playerStates[player]
+	if not state or not state.HasCompletedSetup then
+		return
+	end
+	if state.ClaimedGroupReward then
+		NotificationEvent:FireClient(player, "You already claimed the Community Group Chest!", Color3.fromRGB(255, 195, 75))
+		return
+	end
+	local grpId = PlanetConfig.GroupId or 0
+	if grpId > 0 then
+		local ok, inGroup = pcall(function()
+			return player:IsInGroup(grpId)
+		end)
+		if ok and not inGroup then
+			NotificationEvent:FireClient(player, "Join the game's Roblox Group first to unlock this Chest!", Color3.fromRGB(255, 115, 95))
+			return
+		end
+	end
+
+	local rw = PlanetConfig.GroupReward or { Gems = 250, Minerals = 150, FreeSpins = 1 }
+	state.ClaimedGroupReward = true
+	state.Gems += (rw.Gems or 250)
+	state.Resources.Minerals += (rw.Minerals or 150)
+	state.FreeSpins = (state.FreeSpins or 0) + (rw.FreeSpins or 1)
+	syncStateToClient(player)
+	NotificationEvent:FireClient(
+		player,
+		string.format("⭐ CLAIMED GROUP REWARD: +%d Gems, +%d Minerals & +%d Free Spin!", rw.Gems or 250, rw.Minerals or 150, rw.FreeSpins or 1),
+		Color3.fromRGB(88, 245, 155)
 	)
 end)
 
@@ -2463,22 +3104,25 @@ AscendPlanetEvent.OnServerEvent:Connect(function(player: Player)
 	-- Keep Gems, CosmicShards, Companions, DroneSlotLevel, UnlockedStations, and ShardUpgrades!
 	state.Resources = { Minerals = 0, Biomass = 0, Energy = 0, Tech = 0 }
 	state.Population = 15.0 * math.pow(1.5, state.Ascensions)
+	state.Level = 1
+	state.XP = 0
+	state.XPToNextLevel = PlanetConfig.GetXPForLevel(1)
+	state.UpgradePoints = 0
+	state.TotalScore = 0
 	state.PlanetUpgrades = {
+		HealthRegen = 0,
+		MaxHealth = 0,
+		BodyDamage = 0,
+		BulletSpeed = 0,
+		BulletPenetration = 0,
 		DroneAttackDamage = 0,
 		DroneReloadSpeed = 0,
-		CoreDensity = 0,
-		BiosphereFertility = 0,
-		MagnetosphereDynamo = 0,
-		OrbitalInfrastructure = 0,
-		CivilizationMetropolis = 0,
-		AnomalyHarvester = 0,
+		MovementSpeed = 0,
 	}
 	state.MachineTiers = {}
 	state.RankIndex = 1
 	state.HighestRankReached = 1
-	state.PlanetPosition = HUB_SPAWN_POS
-	syncHiddenCharacterToPlanet(player, state.PlanetPosition)
-	rebuildPlayerPlanet(player)
+	returnPlayerToHub(player)
 
 	NotificationEvent:FireClient(
 		player,
@@ -2492,20 +3136,9 @@ AscendPlanetEvent.OnServerEvent:Connect(function(player: Player)
 	)
 end)
 
--- J. Instant Warp Back to Main Galactic Hub
+-- J. Instant Warp Back to Walkable Hub Deck
 TeleportToHubEvent.OnServerEvent:Connect(function(player: Player)
-	local state = playerStates[player]
-	if not state then
-		return
-	end
-	state.PlanetPosition = HUB_SPAWN_POS
-	syncHiddenCharacterToPlanet(player, state.PlanetPosition)
-	SpaceWorldBuilder.UpdateProceduralChunks({ state.PlanetPosition })
-	if state.PlanetModel then
-		state.PlanetModel:PivotTo(CFrame.new(state.PlanetPosition))
-	end
-	syncStateToClient(player)
-	NotificationEvent:FireClient(player, "Warped to The Galactic Nexus Hub!", Color3.fromRGB(0, 235, 255))
+	returnPlayerToHub(player, "Returned to Hub Observation Deck!", Color3.fromRGB(0, 235, 255))
 end)
 
 -- ============================================================================
@@ -2516,7 +3149,7 @@ task.spawn(function()
 		task.wait(0.60)
 		local activePositions: { Vector3 } = {}
 		for _, state in pairs(playerStates) do
-			if state.HasCompletedSetup then
+			if state.HasCompletedSetup and state.InSpaceArena then
 				table.insert(activePositions, state.PlanetPosition)
 			end
 		end
@@ -2526,10 +3159,118 @@ task.spawn(function()
 	end
 end)
 
--- 7. Continuous Economy, Playtime & Booster Tick Loop (Every 1.0 Second)
+-- 6B. DIEP.IO HEARTBEAT LOOP (Shield Regen + Rammer Body Damage + Black Hole Hazard, Every 0.25s)
+task.spawn(function()
+	while true do
+		task.wait(0.25)
+		local now = os.clock()
+		for player, state in pairs(playerStates) do
+			if not state.InSpaceArena then
+				local char = player.Character
+				local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+				if hrp and hrp.Position.Y < 4965 then
+					hrp.AssemblyLinearVelocity = Vector3.zero
+					hrp.CFrame = CFrame.new(HUB_LOBBY_SPAWN)
+				end
+			else
+				-- Health Regen (Out-of-combat surge after 2s + 15% constant trickle)
+				if state.HP < state.MaxHP then
+					local outOfCombat = (now - (state.LastDamageTime or 0)) >= 2.0
+					local regenRate = (state.Rates.HealthRegenRate or 5) * (outOfCombat and 1.0 or 0.15)
+					state.HP = math.min(state.MaxHP, state.HP + regenRate * 0.25)
+					syncPlanetWorldHUD(state)
+				end
+
+				-- Center Black Hole Singularity Hazard Core (< 36 studs)
+				if (state.PlanetPosition - SpaceWorldBuilder.CENTER_NEST_POS).Magnitude < 36 and now >= (state.ShieldUntil or 0) then
+					applyPvPDamage(nil, nil, player, 12)
+				end
+
+				-- Rammer Planet Body Collision Damage (Shapes + Rival Planets)
+				local planetRad = 18 * getPlanetScaleFactor(state)
+				local bodyDmg = state.Rates.BodyDamage or 24
+				if (now - (state.LastRamTime or 0)) >= 0.35 then
+					local nearbyShapes = findAvailableNodesInRadius(state.PlanetPosition, planetRad + 9, nil)
+					if #nearbyShapes > 0 then
+						state.LastRamTime = now
+						for _, item in ipairs(nearbyShapes) do
+							applyDamageToNode(player, state, item.Model, item.Root, bodyDmg, math.max(1, state.Rates.DrillPower or 1))
+							if now >= (state.ShieldUntil or 0) then
+								local selfChip = math.max(1, math.floor(12 / (1 + (state.PlanetUpgrades.BodyDamage or 0) * 0.45)))
+								state.HP = math.max(1, state.HP - selfChip)
+								state.LastDamageTime = now
+								syncPlanetWorldHUD(state)
+							end
+						end
+					end
+
+					for rivalPlr, rState in pairs(playerStates) do
+						if rivalPlr ~= player and rState.InSpaceArena then
+							local rivalRad = 18 * getPlanetScaleFactor(rState)
+							if (state.PlanetPosition - rState.PlanetPosition).Magnitude <= (planetRad + rivalRad - 2) then
+								state.LastRamTime = now
+								applyPvPDamage(player, state, rivalPlr, bodyDmg)
+								applyPvPDamage(rivalPlr, rState, player, rState.Rates.BodyDamage or 24)
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+end)
+
+-- 6C. TOP-10 DIEP.IO LIVE LEADERBOARD & HUB WALLBOARD SYNC LOOP (Every 1.5s)
+task.spawn(function()
+	while true do
+		task.wait(1.5)
+		local board: { { UserId: number, Name: string, Level: number, Score: number, ClassName: string, Kills: number } } = {}
+		for player, state in pairs(playerStates) do
+			local cDef = PlanetConfig.Companions[state.DronePathClassId or "BasicDrone"]
+			table.insert(board, {
+				UserId = player.UserId,
+				Name = player.DisplayName,
+				Level = state.Level or 1,
+				Score = math.max(state.TotalScore or 0, state.PlanetValueScore or 0),
+				ClassName = cDef and cDef.Name or "Basic",
+				Kills = state.Kills or 0,
+			})
+		end
+		table.sort(board, function(a, b)
+			return a.Score > b.Score
+		end)
+		local top10 = {}
+		for i = 1, math.min(10, #board) do
+			table.insert(top10, board[i])
+		end
+		LeaderboardSyncEvent:FireAllClients(top10)
+
+		-- Update 3D Hub Leaderboard Monument
+		local hubWall = cosmosModel:FindFirstChild("HubLeaderboardSurfaceGui", true)
+		local wallBg = hubWall and hubWall:FindFirstChildOfClass("Frame")
+		if wallBg then
+			for r = 1, 8 do
+				local rowLbl = wallBg:FindFirstChild("Row_" .. r) :: TextLabel?
+				if rowLbl then
+					local rec = top10[r]
+					if rec then
+						rowLbl.Visible = true
+						rowLbl.Text = string.format("  #%d  %s  (Lv.%d • %s)  —  %s", r, rec.Name, rec.Level, rec.ClassName, PlanetConfig.FormatNumber(rec.Score))
+					else
+						rowLbl.Visible = false
+					end
+				end
+			end
+		end
+	end
+end)
+
+-- 7. Continuous Economy, Free Spin Cooldown, Playtime & Booster Tick Loop (Every 1.0 Second)
 task.spawn(function()
 	while true do
 		task.wait(1.0)
+		local now = os.clock()
+		local spinCd = PlanetConfig.SpinCooldownSeconds or 300
 		for player, state in pairs(playerStates) do
 			if state.HasCompletedSetup then
 				state.PlaytimeSeconds += 1
@@ -2538,25 +3279,14 @@ task.spawn(function()
 						state.ActiveBoosters[bKey] = math.max(0, rem - 1)
 					end
 				end
+				if (state.FreeSpins or 0) < 1 and (now - (state.LastFreeSpinTime or 0)) >= spinCd then
+					state.FreeSpins = 1
+					state.LastFreeSpinTime = now
+					NotificationEvent:FireClient(player, "🎡 Your FREE Lucky Spin at the Hub Wheel is READY!", Color3.fromRGB(247, 117, 214))
+				end
 			end
 
 			recalculateRates(player, state)
-
-			if state.HasCompletedSetup then
-				local pType = PlanetConfig.PlanetTypes[state.Look.Biome] or PlanetConfig.PlanetTypes.Terrestrial
-				local species = SpeciesConfig.Species[state.SpeciesId] or SpeciesConfig.Species.Terranauts
-				local activeNode = SpeciesConfig.EvolutionNodes[state.ActiveEvolutionId] or SpeciesConfig.EvolutionNodes.Awakening
-				local bioLvl = state.PlanetUpgrades.BiosphereFertility or 0
-
-				local popGrowthRate = 0.08
-					* pType.Multipliers.PopGrowth
-					* species.BaseMultipliers.PopGrowth
-					* activeNode.Multipliers.PopGrowth
-					* (1 + bioLvl * 0.15)
-					* math.pow(1.4, state.Ascensions)
-				state.Population = math.floor((state.Population + popGrowthRate) * 100) / 100
-			end
-
 			syncStateToClient(player)
 		end
 	end

@@ -1,7 +1,7 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
 local PlanetConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("PlanetConfig"))
-local SpeciesConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("SpeciesConfig"))
 
 local PlanetGenerator = {}
 
@@ -56,6 +56,284 @@ local function resolveColor(rgb: { number }?, fallback: Color3): Color3
 	end
 	return fallback
 end
+
+-- ============================================================================
+-- 0. SMART CUSTOM MODELS AUTO-DISCOVERY & LOADER (`ReplicatedStorage.CustomModels`)
+-- ============================================================================
+local function normalizeAssetKey(raw: string): string
+	local s = raw
+	s = s:gsub("^.*/", "")
+	s = s:gsub("^.*\\", "")
+	s = s:gsub("%.[fFoOgG][bBlLjJ][xXbB]$", "")
+	s = s:gsub("^Custom_", "")
+	s = s:gsub("^CustomLandmark_", "")
+	s = s:gsub("%s*%([%d]+%)%s*$", "")
+	s = string.lower(s)
+	s = s:gsub("[^%w]", "")
+	return s
+end
+
+local STUDIO_IMPORT_ALIASES: { [string]: string } = {
+	planet1 = "Planet_Terrestrial",
+	planetterrestrial = "Planet_Terrestrial",
+	planet2 = "Planet_Oceanic",
+	planoceanic = "Planet_Oceanic",
+	planetoceanic = "Planet_Oceanic",
+	planet3 = "Planet_Crystalline",
+	planetcrystalline = "Planet_Crystalline",
+	planet4 = "Planet_Volcanic",
+	planetvolcanic = "Planet_Volcanic",
+	planet5 = "Planet_Bioluminescent",
+	planetbioluminescent = "Planet_Bioluminescent",
+	planet6 = "Planet_CyberForge",
+	planetcyberforge = "Planet_CyberForge",
+	planet7 = "Planet_GasGiant",
+	planetgasgiant = "Planet_GasGiant",
+	planet10 = "Planet_CryoGlacial",
+	planetcryoglacial = "Planet_CryoGlacial",
+	blackhole = "Planet_BlackHole",
+	planetblackhole = "Planet_BlackHole",
+	meteor = "Shape_Meteorite",
+	asteroidstandard = "Shape_Meteorite",
+	shapemeteorite = "Shape_Meteorite",
+	meteordetailed = "Shape_CrystalComet",
+	asteroidcrystal = "Shape_CrystalComet",
+	shapecrystalcomet = "Shape_CrystalComet",
+	rockcrystalslargea = "Shape_NebulaGeode",
+	shapenebulageode = "Shape_NebulaGeode",
+	shaperoguecore = "Shape_RogueCore",
+	sunsolarcorona = "Sun_SolarCorona",
+	sunredgiant = "Sun_RedGiant",
+	sunbluesupergiant = "Sun_BlueSupergiant",
+	starcrystalcluster = "Star_CrystalCluster",
+	internationalspacestation = "SpaceStation",
+	spacestation = "SpaceStation",
+	gatecomplex = "Hub_WarpGate",
+	hubwarpgate = "Hub_WarpGate",
+	hangarroundglass = "Hub_DroneHangar",
+	hubdronehangar = "Hub_DroneHangar",
+	stickybomb = "StickyBomb",
+	craftminer = "BasicDrone",
+	basicdrone = "BasicDrone",
+	craftracer = "RapidPulse",
+	rapidpulse = "RapidPulse",
+	craftspeederb = "TwinDrone",
+	twindrone = "TwinDrone",
+	spaceship2 = "TripletDrone",
+	tripletdrone = "TripletDrone",
+	streamlinerdron = "StreamlinerDrone",
+	streamlinerdrone = "StreamlinerDrone",
+	craftcargoa = "HeavyCannon",
+	heavycannon = "HeavyCannon",
+	craftcargob = "DestroyerDrone",
+	destroyerdrone = "DestroyerDrone",
+	annihilatordrone = "AnnihilatorDrone",
+	hybriddrone = "HybridDrone",
+	craftspeedera = "LongRangeScout",
+	longrangescout = "LongRangeScout",
+	lopolyspaceship01bylizreddington = "SniperDrone",
+	sniperdrone = "SniperDrone",
+	spaceship3 = "RangerDrone",
+	rangerdrone = "RangerDrone",
+	stalkerdrone = "StalkerDrone",
+	craftspeederd = "SpreadShot",
+	spreadshot = "SpreadShot",
+	craftspeederc = "FlankDrone",
+	flankdrone = "FlankDrone",
+	spaceship4 = "PentaShotDrone",
+	pentashotdrone = "PentaShotDrone",
+	octodrone = "OctoDrone",
+	stickybbomber = "StickyBomber",
+	stickybomber = "StickyBomber",
+	trapperdrone = "TrapperDrone",
+	megac4drone = "MegaC4Drone",
+	clustersapperdrone = "ClusterSapperDrone",
+}
+
+local function canonicalizeImportedName(rawName: string): string?
+	local key = normalizeAssetKey(rawName)
+	return STUDIO_IMPORT_ALIASES[key]
+end
+
+-- Harvests any Studio-imported FBX/OBJ/MeshParts placed in Workspace or CustomModels folders
+-- into ReplicatedStorage.CustomModels so clients + server share one clean registry.
+function PlanetGenerator.EnsureCustomModelsRegistry(harvestWorkspace: boolean?): Folder
+	local customFolder = ReplicatedStorage:FindFirstChild("CustomModels")
+	if not (customFolder and customFolder:IsA("Folder")) then
+		local f = Instance.new("Folder")
+		f.Name = "CustomModels"
+		f.Parent = ReplicatedStorage
+		customFolder = f
+	end
+
+	-- Canonicalize names already inside ReplicatedStorage.CustomModels if user dropped raw names (e.g. Planet_1, meteor)
+	for _, ch in ipairs((customFolder :: Folder):GetChildren()) do
+		if ch:IsA("Model") or ch:IsA("BasePart") then
+			local canon = canonicalizeImportedName(ch.Name)
+			if canon and ch.Name ~= canon and not (customFolder :: Folder):FindFirstChild(canon) then
+				ch.Name = canon
+			end
+		end
+	end
+
+	if harvestWorkspace then
+		local protectedNames = {
+			Terrain = true,
+			Camera = true,
+			CosmicEnvironment = true,
+			PlayerPlanets = true,
+			ClientActivePlanet = true,
+			ClientInfiniteStarfield = true,
+			ClientDroneBeamFX = true,
+			ClientStickyBombs = true,
+		}
+
+		local function tryHarvestContainer(container: Instance, forceMoveAll: boolean)
+			for _, child in ipairs(container:GetChildren()) do
+				if not protectedNames[child.Name] and (child:IsA("Model") or child:IsA("BasePart")) then
+					if child:IsA("Folder") then
+						continue
+					end
+					if child:FindFirstChildOfClass("Humanoid") then
+						continue
+					end
+					local canon = canonicalizeImportedName(child.Name)
+					if canon or forceMoveAll then
+						local finalName = canon or child.Name
+						if not (customFolder :: Folder):FindFirstChild(finalName) then
+							child.Name = finalName
+							child.Parent = customFolder
+						else
+							-- Already exists in CustomModels; hide/remove duplicate loose import in Workspace
+							child:Destroy()
+						end
+					end
+				elseif child:IsA("Folder") and (normalizeAssetKey(child.Name) == "custommodels" or normalizeAssetKey(child.Name) == "importedmodels" or normalizeAssetKey(child.Name) == "models") then
+					tryHarvestContainer(child, true)
+					if #child:GetChildren() == 0 then
+						child:Destroy()
+					end
+				end
+			end
+		end
+
+		tryHarvestContainer(Workspace, false)
+
+		for _, rsChild in ipairs(ReplicatedStorage:GetChildren()) do
+			if rsChild ~= customFolder and rsChild.Name ~= "Shared" and rsChild.Name ~= "PlanetRemotes" then
+				if rsChild:IsA("Folder") then
+					tryHarvestContainer(rsChild, false)
+				elseif rsChild:IsA("Model") or rsChild:IsA("BasePart") then
+					local canon = canonicalizeImportedName(rsChild.Name)
+					if canon and not (customFolder :: Folder):FindFirstChild(canon) then
+						rsChild.Name = canon
+						rsChild.Parent = customFolder
+					end
+				end
+			end
+		end
+	end
+
+	return customFolder :: Folder
+end
+
+local function findCustomTemplate(folder: Instance, modelName: string): Instance?
+	local exact = folder:FindFirstChild(modelName)
+	if exact and (exact:IsA("Model") or exact:IsA("BasePart")) then
+		return exact
+	end
+	local wantKey = normalizeAssetKey(modelName)
+	for _, ch in ipairs(folder:GetChildren()) do
+		if ch:IsA("Model") or ch:IsA("BasePart") then
+			local chKey = normalizeAssetKey(ch.Name)
+			if chKey == wantKey or STUDIO_IMPORT_ALIASES[chKey] == modelName then
+				return ch
+			end
+		end
+	end
+	for _, desc in ipairs(folder:GetDescendants()) do
+		if desc:IsA("Model") or desc:IsA("MeshPart") then
+			local dKey = normalizeAssetKey(desc.Name)
+			if dKey == wantKey or STUDIO_IMPORT_ALIASES[dKey] == modelName then
+				return desc
+			end
+		end
+	end
+	return nil
+end
+
+-- Auto-loader for Studio-imported 3D FBX models placed under `ReplicatedStorage.CustomModels`
+function PlanetGenerator.TryCloneCustomModel(
+	modelName: string,
+	targetMaxSize: number,
+	tintColor: Color3?,
+	tintAlpha: number?,
+	isGolden: boolean?
+): Model?
+	local customFolder = ReplicatedStorage:FindFirstChild("CustomModels")
+	if not customFolder then
+		return nil
+	end
+	local template = findCustomTemplate(customFolder, modelName)
+	if not template then
+		return nil
+	end
+
+	local clonedModel: Model
+	if template:IsA("Model") then
+		clonedModel = template:Clone()
+	elseif template:IsA("BasePart") then
+		clonedModel = Instance.new("Model")
+		local partClone = template:Clone()
+		partClone.Parent = clonedModel
+	else
+		return nil
+	end
+
+	clonedModel.Name = "Custom_" .. modelName
+	for _, desc in ipairs(clonedModel:GetDescendants()) do
+		if desc:IsA("BasePart") then
+			desc.Anchored = true
+			desc.CanCollide = false
+			desc.Massless = true
+			desc.CastShadow = false
+			if isGolden then
+				desc.Color = desc.Color:Lerp(Color3.fromRGB(255, 208, 48), 0.55)
+			elseif tintColor and (tintAlpha or 0) > 0.001 then
+				desc.Color = desc.Color:Lerp(tintColor, tintAlpha :: number)
+			end
+		end
+	end
+
+	local boxCF, boxSize = clonedModel:GetBoundingBox()
+	local pivotPart = Instance.new("Part")
+	pivotPart.Name = "CustomModelRoot"
+	pivotPart.Anchored = true
+	pivotPart.CanCollide = false
+	pivotPart.Massless = true
+	pivotPart.CastShadow = false
+	pivotPart.Transparency = 1
+	pivotPart.Size = Vector3.new(
+		math.max(0.5, boxSize.X),
+		math.max(0.5, boxSize.Y),
+		math.max(0.5, boxSize.Z)
+	)
+	pivotPart.CFrame = CFrame.new(boxCF.Position)
+	pivotPart.Parent = clonedModel
+	clonedModel.PrimaryPart = pivotPart
+
+	local maxDim = math.max(boxSize.X, boxSize.Y, boxSize.Z)
+	if maxDim > 0.01 then
+		pcall(function()
+			clonedModel:ScaleTo(targetMaxSize / maxDim)
+		end)
+	end
+	clonedModel:PivotTo(CFrame.new(Vector3.zero))
+
+	return clonedModel
+end
+
+local tryCloneCustomModel = PlanetGenerator.TryCloneCustomModel
 
 local function createPart(props: { [string]: any }): Part
 	local p = Instance.new("Part")
@@ -136,349 +414,484 @@ do
 end
 
 -- ============================================================================
--- 1. DETAILED 3D SPECIES CHARACTER BUILDER (Natural Matte Materials!)
+-- 1. WALKABLE HUB SIMULATOR NPC RIG & CELESTIAL SUN / STAR BUILDERS
 -- ============================================================================
-function PlanetGenerator.BuildSpeciesCharacterModel(speciesId: string, scale: number?): Model
-	local s = scale or 1.0
-	local sp = SpeciesConfig.Species[speciesId] or SpeciesConfig.Species.Terranauts
-	local charModel = Instance.new("Model")
-	charModel.Name = "Species_" .. sp.Id
+export type HubNPCDef = {
+	Id: string,
+	Name: string,
+	RoleTag: string,
+	Subtitle: string,
+	PromptActionText: string,
+	ActionKey: string,
+	Position: Vector3,
+	FacingPos: Vector3?,
+	ArmorColor: Color3,
+	VisorColor: Color3,
+	HasCrown: boolean?,
+	HasTopHat: boolean?,
+	Scale: number?,
+}
+
+function PlanetGenerator.BuildHubNPCRig(def: HubNPCDef): Model
+	local s = def.Scale or 1.18
+	local m = Instance.new("Model")
+	m.Name = "HubNPC_" .. def.Id
 	pcall(function()
-		charModel.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+		m.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
 	end)
 
-	-- Choose realistic materials based on the species biology
-	local bodyMat = Enum.Material.Fabric
-	local headMat = Enum.Material.Limestone
-	local armorMat = Enum.Material.Slate
-	if speciesId == "Lithoids" then
-		bodyMat = Enum.Material.Rock
-		headMat = Enum.Material.Slate
-		armorMat = Enum.Material.Basalt
-	elseif speciesId == "Synthetics" then
-		bodyMat = Enum.Material.Concrete
-		headMat = Enum.Material.Concrete
-		armorMat = Enum.Material.DiamondPlate
-	elseif speciesId == "Sylvan" then
-		bodyMat = Enum.Material.Wood
-		headMat = Enum.Material.Wood
-		armorMat = Enum.Material.LeafyGrass
-	elseif speciesId == "Pyroclasts" then
-		bodyMat = Enum.Material.Basalt
-		headMat = Enum.Material.CrackedLava
-		armorMat = Enum.Material.Rock
-	elseif speciesId == "Astraeans" then
-		bodyMat = Enum.Material.Fabric
-		headMat = Enum.Material.Sandstone
-		armorMat = Enum.Material.Limestone
-	end
+	local basePos = def.Position
+	local lookAt = def.FacingPos or Vector3.new(basePos.X, basePos.Y, basePos.Z + 12)
+	local yawCF = CFrame.lookAt(basePos, Vector3.new(lookAt.X, basePos.Y, lookAt.Z))
+	local darkTrim = def.ArmorColor:Lerp(Color3.fromRGB(22, 26, 38), 0.58)
+	local skinCol = Color3.fromRGB(238, 206, 178)
 
-	local origin = CFrame.new(0, 0, 0)
-	local darkTrim = sp.PrimaryColor:Lerp(Color3.fromRGB(24, 26, 34), 0.50)
+	local hrp = createPart({
+		Name = "HumanoidRootPart",
+		Size = Vector3.new(2 * s, 2 * s, 1 * s),
+		CFrame = yawCF * CFrame.new(0, 3.0 * s, 0),
+		Transparency = 1,
+		Parent = m,
+	})
+	m.PrimaryPart = hrp
 
 	local torso = createPart({
 		Name = "Torso",
-		Size = Vector3.new(2.0 * s, 2.0 * s, 1.05 * s),
-		CFrame = origin * CFrame.new(0, 3.0 * s, 0),
-		Color = sp.PrimaryColor,
-		Material = bodyMat,
-		Parent = charModel,
+		Size = Vector3.new(2.05 * s, 2.0 * s, 1.08 * s),
+		CFrame = hrp.CFrame,
+		Color = def.ArmorColor,
+		Material = Enum.Material.SmoothPlastic,
+		Parent = m,
 	})
-	charModel.PrimaryPart = torso
+
+	createPart({
+		Name = "ChestPlate",
+		Size = Vector3.new(1.42 * s, 1.15 * s, 0.22 * s),
+		CFrame = torso.CFrame * CFrame.new(0, 0.16 * s, -0.52 * s),
+		Color = darkTrim,
+		Material = Enum.Material.Slate,
+		Parent = m,
+	})
+
+	createPart({
+		Name = "ChestCoreEmblem",
+		Shape = Enum.PartType.Ball,
+		Size = Vector3.new(0.55 * s, 0.55 * s, 0.25 * s),
+		CFrame = torso.CFrame * CFrame.new(0, 0.16 * s, -0.60 * s),
+		Color = def.VisorColor,
+		Material = Enum.Material.Neon,
+		Parent = m,
+	})
 
 	createPart({
 		Name = "UtilityBelt",
-		Size = Vector3.new(2.08 * s, 0.35 * s, 1.12 * s),
+		Size = Vector3.new(2.12 * s, 0.34 * s, 1.14 * s),
 		CFrame = torso.CFrame * CFrame.new(0, -0.82 * s, 0),
 		Color = darkTrim,
-		Material = armorMat,
-		Parent = charModel,
-	})
-
-	createPart({
-		Name = "ChestCorePlate",
-		Size = Vector3.new(1.3 * s, 1.1 * s, 0.16 * s),
-		CFrame = torso.CFrame * CFrame.new(0, 0.18 * s, -0.52 * s),
-		Color = darkTrim,
-		Material = armorMat,
-		Parent = charModel,
-	})
-
-	createPart({
-		Name = "ChestEmblem",
-		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(0.22 * s, 0.68 * s, 0.68 * s),
-		CFrame = torso.CFrame * CFrame.new(0, 0.18 * s, -0.56 * s) * CFrame.Angles(0, math.rad(90), 0),
-		Color = sp.SecondaryColor,
-		Material = (speciesId == "Pyroclasts" or speciesId == "Synthetics") and Enum.Material.Neon or armorMat,
-		Parent = charModel,
-	})
-
-	createPart({
-		Name = "Neck",
-		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(0.35 * s, 0.8 * s, 0.8 * s),
-		CFrame = torso.CFrame * CFrame.new(0, 1.08 * s, 0) * CFrame.Angles(0, 0, math.rad(90)),
-		Color = darkTrim,
-		Material = armorMat,
-		Parent = charModel,
+		Material = Enum.Material.Concrete,
+		Parent = m,
 	})
 
 	local head = createPart({
 		Name = "Head",
-		Size = Vector3.new(1.45 * s, 1.45 * s, 1.45 * s),
-		CFrame = torso.CFrame * CFrame.new(0, 1.82 * s, 0),
-		Color = sp.SecondaryColor,
-		Material = headMat,
-		Parent = charModel,
+		Shape = Enum.PartType.Ball,
+		Size = Vector3.new(1.38 * s, 1.38 * s, 1.38 * s),
+		CFrame = torso.CFrame * CFrame.new(0, 1.78 * s, 0),
+		Color = def.HasTopHat and Color3.fromRGB(245, 225, 195) or skinCol,
+		Material = Enum.Material.SmoothPlastic,
+		Parent = m,
 	})
+
+	-- Sci-Fi Visor & Helmet Crest
+	createPart({
+		Name = "HelmetVisor",
+		Size = Vector3.new(1.16 * s, 0.44 * s, 0.28 * s),
+		CFrame = head.CFrame * CFrame.new(0, 0.08 * s, -0.62 * s),
+		Color = def.VisorColor,
+		Material = Enum.Material.Neon,
+		Parent = m,
+	})
+	createPart({
+		Name = "HelmetRim",
+		Size = Vector3.new(1.48 * s, 0.48 * s, 1.44 * s),
+		CFrame = head.CFrame * CFrame.new(0, 0.38 * s, 0.04 * s),
+		Color = def.ArmorColor,
+		Material = Enum.Material.SmoothPlastic,
+		Parent = m,
+	})
+
+	if def.HasCrown then
+		createPart({
+			Name = "GoldCrownRing",
+			Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(0.45 * s, 1.35 * s, 1.35 * s),
+			CFrame = head.CFrame * CFrame.new(0, 0.78 * s, 0) * CFrame.Angles(0, 0, math.rad(90)),
+			Color = Color3.fromRGB(255, 212, 55),
+			Material = Enum.Material.Neon,
+			Parent = m,
+		})
+	end
 
 	for _, side in ipairs({ -1, 1 }) do
 		createPart({
-			Name = "Eye_" .. side,
-			Size = Vector3.new(0.26 * s, 0.32 * s, 0.14 * s),
-			CFrame = head.CFrame * CFrame.new(side * 0.34 * s, 0.12 * s, -0.70 * s),
-			Color = (speciesId == "Synthetics" or speciesId == "Pyroclasts")
-				and Color3.fromRGB(255, 210, 75)
-				or Color3.fromRGB(22, 26, 34),
-			Material = (speciesId == "Synthetics" or speciesId == "Pyroclasts") and Enum.Material.Neon or Enum.Material.Slate,
-			Parent = charModel,
-		})
-
-		createPart({
 			Name = "ShoulderPad_" .. side,
-			Size = Vector3.new(1.12 * s, 0.55 * s, 1.18 * s),
+			Size = Vector3.new(1.14 * s, 0.56 * s, 1.18 * s),
 			CFrame = torso.CFrame * CFrame.new(side * 1.50 * s, 0.78 * s, 0),
-			Color = sp.PrimaryColor,
-			Material = armorMat,
-			Parent = charModel,
+			Color = def.VisorColor,
+			Material = Enum.Material.SmoothPlastic,
+			Parent = m,
 		})
-
 		createPart({
 			Name = "Arm_" .. side,
-			Size = Vector3.new(0.95 * s, 1.85 * s, 0.95 * s),
-			CFrame = torso.CFrame * CFrame.new(side * 1.50 * s, -0.05 * s, 0),
-			Color = sp.SecondaryColor,
-			Material = bodyMat,
-			Parent = charModel,
+			Size = Vector3.new(0.92 * s, 1.78 * s, 0.92 * s),
+			CFrame = torso.CFrame * CFrame.new(side * 1.50 * s, -0.08 * s, -0.08 * s) * CFrame.Angles(math.rad((side == 1) and 14 or -6), 0, 0),
+			Color = def.ArmorColor,
+			Material = Enum.Material.SmoothPlastic,
+			Parent = m,
 		})
-
-		createPart({
-			Name = "Gauntlet_" .. side,
-			Size = Vector3.new(1.02 * s, 0.55 * s, 1.02 * s),
-			CFrame = torso.CFrame * CFrame.new(side * 1.50 * s, -0.78 * s, 0),
-			Color = darkTrim,
-			Material = armorMat,
-			Parent = charModel,
-		})
-
 		createPart({
 			Name = "Leg_" .. side,
-			Size = Vector3.new(0.95 * s, 1.95 * s, 0.98 * s),
-			CFrame = torso.CFrame * CFrame.new(side * 0.52 * s, -1.98 * s, 0),
+			Size = Vector3.new(0.92 * s, 1.92 * s, 0.95 * s),
+			CFrame = torso.CFrame * CFrame.new(side * 0.52 * s, -1.96 * s, 0),
 			Color = darkTrim,
-			Material = bodyMat,
-			Parent = charModel,
+			Material = Enum.Material.Slate,
+			Parent = m,
 		})
-
 		createPart({
 			Name = "Boot_" .. side,
-			Size = Vector3.new(1.02 * s, 0.50 * s, 1.22 * s),
-			CFrame = torso.CFrame * CFrame.new(side * 0.52 * s, -2.75 * s, -0.10 * s),
-			Color = sp.PrimaryColor,
-			Material = armorMat,
-			Parent = charModel,
-		})
-	end
-
-	if speciesId == "Terranauts" then
-		createPart({
-			Name = "HelmetVisor",
-			Size = Vector3.new(1.32 * s, 0.64 * s, 0.22 * s),
-			CFrame = head.CFrame * CFrame.new(0, 0.08 * s, -0.68 * s),
-			Color = Color3.fromRGB(38, 65, 98),
-			Material = Enum.Material.Slate,
-			Parent = charModel,
-		})
-		createPart({
-			Name = "BackpackMain",
-			Size = Vector3.new(1.5 * s, 1.5 * s, 0.65 * s),
-			CFrame = torso.CFrame * CFrame.new(0, 0.1 * s, 0.82 * s),
-			Color = Color3.fromRGB(165, 175, 190),
+			Size = Vector3.new(1.00 * s, 0.48 * s, 1.18 * s),
+			CFrame = torso.CFrame * CFrame.new(side * 0.52 * s, -2.76 * s, -0.10 * s),
+			Color = def.ArmorColor,
 			Material = Enum.Material.Concrete,
-			Parent = charModel,
+			Parent = m,
 		})
-	elseif speciesId == "Lithoids" then
-		for _, side in ipairs({ -1, 1 }) do
-			createWedge({
-				Name = "StoneShoulderHorn_" .. side,
-				Size = Vector3.new(0.65 * s, 1.45 * s, 0.65 * s),
-				CFrame = torso.CFrame * CFrame.new(side * 1.55 * s, 1.35 * s, 0) * CFrame.Angles(0, 0, math.rad(-side * 22)),
-				Color = Color3.fromRGB(205, 130, 55),
-				Material = Enum.Material.Limestone,
-				Parent = charModel,
-			})
-		end
-		createWedge({
-			Name = "StoneCrown",
-			Size = Vector3.new(0.8 * s, 1.1 * s, 0.8 * s),
-			CFrame = head.CFrame * CFrame.new(0, 1.15 * s, 0),
-			Color = Color3.fromRGB(215, 145, 65),
-			Material = Enum.Material.Rock,
-			Parent = charModel,
-		})
-	elseif speciesId == "Synthetics" then
-		createPart({
-			Name = "CyberVisor",
-			Size = Vector3.new(1.48 * s, 0.30 * s, 0.20 * s),
-			CFrame = head.CFrame * CFrame.new(0, 0.14 * s, -0.68 * s),
-			Color = Color3.fromRGB(0, 215, 175),
-			Material = Enum.Material.Neon,
-			Parent = charModel,
-		})
-		for _, side in ipairs({ -1, 1 }) do
-			createPart({
-				Name = "MechaWing_" .. side,
-				Size = Vector3.new(0.22 * s, 1.8 * s, 1.1 * s),
-				CFrame = torso.CFrame * CFrame.new(side * 0.85 * s, 0.35 * s, 0.95 * s) * CFrame.Angles(math.rad(15), math.rad(side * 28), 0),
-				Color = Color3.fromRGB(75, 88, 105),
-				Material = Enum.Material.DiamondPlate,
-				Parent = charModel,
-			})
-		end
-	elseif speciesId == "Sylvan" then
-		local cap = createPart({
-			Name = "BotanicalCap",
-			Shape = Enum.PartType.Ball,
-			Size = Vector3.new(2.65 * s, 1.15 * s, 2.65 * s),
-			CFrame = head.CFrame * CFrame.new(0, 0.92 * s, 0),
-			Color = Color3.fromRGB(55, 165, 85),
-			Material = Enum.Material.LeafyGrass,
-			Parent = charModel,
-		})
-		for spotIdx = 1, 6 do
-			local a = (spotIdx / 6) * math.pi * 2
-			createPart({
-				Name = "CapBud_" .. spotIdx,
-				Shape = Enum.PartType.Ball,
-				Size = Vector3.new(0.45 * s, 0.28 * s, 0.45 * s),
-				CFrame = cap.CFrame * CFrame.new(math.cos(a) * 0.85 * s, 0.35 * s, math.sin(a) * 0.85 * s),
-				Color = Color3.fromRGB(215, 195, 110),
-				Material = Enum.Material.Sandstone,
-				Parent = charModel,
-			})
-		end
-	elseif speciesId == "Pyroclasts" then
-		for p = 1, 4 do
-			local a = (p / 4) * math.pi * 2
-			createWedge({
-				Name = "MagmaHorn_" .. p,
-				Size = Vector3.new(0.55 * s, 1.05 * s, 0.55 * s),
-				CFrame = head.CFrame * CFrame.Angles(0, a, 0) * CFrame.new(0, 1.05 * s, -0.45 * s),
-				Color = Color3.fromRGB(245, 125, 25),
-				Material = Enum.Material.CrackedLava,
-				Parent = charModel,
-			})
-		end
-	elseif speciesId == "Astraeans" then
-		for seg = 1, 12 do
-			local a = (seg / 12) * math.pi * 2
-			createPart({
-				Name = "AstralCrownSeg_" .. seg,
-				Size = Vector3.new(0.22 * s, 0.18 * s, 0.62 * s),
-				CFrame = head.CFrame * CFrame.new(0, 1.25 * s, 0) * CFrame.Angles(math.rad(14), a, 0) * CFrame.new(1.05 * s, 0, 0),
-				Color = Color3.fromRGB(215, 195, 140),
-				Material = Enum.Material.Sandstone,
-				Parent = charModel,
-			})
-		end
 	end
 
-	return charModel
+	-- Native Roblox ProximityPrompt on NPC Torso
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "HubNPCPrompt"
+	prompt.ActionText = def.PromptActionText
+	prompt.ObjectText = def.Name
+	prompt.KeyboardKeyCode = Enum.KeyCode.E
+	prompt.HoldDuration = 0
+	prompt.MaxActivationDistance = 16
+	prompt.RequiresLineOfSight = false
+	prompt:SetAttribute("HubAction", def.ActionKey)
+	prompt.Parent = torso
+
+	-- Overhead Simulator NPC Callout Sign
+	local bb = Instance.new("BillboardGui")
+	bb.Name = "NPCSignGui"
+	bb.Size = UDim2.new(0, 220, 0, 58)
+	bb.StudsOffset = Vector3.new(0, 4.4 * s, 0)
+	bb.AlwaysOnTop = false
+	bb.MaxDistance = 160
+	bb.LightInfluence = 0
+	bb.Adornee = head
+	bb.Parent = head
+
+	local card = Instance.new("Frame")
+	card.Size = UDim2.fromScale(1, 1)
+	card.BackgroundColor3 = Color3.fromRGB(10, 14, 26)
+	card.BackgroundTransparency = 0.14
+	card.Parent = bb
+	local cr = Instance.new("UICorner")
+	cr.CornerRadius = UDim.new(0, 9)
+	cr.Parent = card
+	local st = Instance.new("UIStroke")
+	st.Color = def.VisorColor
+	st.Thickness = 2.0
+	st.Parent = card
+
+	local roleLbl = Instance.new("TextLabel")
+	roleLbl.Size = UDim2.new(1, -12, 0, 22)
+	roleLbl.Position = UDim2.new(0, 6, 0, 5)
+	roleLbl.BackgroundTransparency = 1
+	roleLbl.Text = string.upper(def.RoleTag)
+	roleLbl.TextColor3 = def.VisorColor
+	roleLbl.Font = Enum.Font.GothamBlack
+	roleLbl.TextSize = 14
+	roleLbl.Parent = card
+
+	local subLbl = Instance.new("TextLabel")
+	subLbl.Size = UDim2.new(1, -12, 0, 22)
+	subLbl.Position = UDim2.new(0, 6, 0, 29)
+	subLbl.BackgroundTransparency = 1
+	subLbl.Text = string.format("%s • %s", def.Name, def.Subtitle)
+	subLbl.TextColor3 = Color3.fromRGB(242, 247, 255)
+	subLbl.Font = Enum.Font.GothamBold
+	subLbl.TextSize = 10
+	subLbl.TextTruncate = Enum.TextTruncate.AtEnd
+	subLbl.Parent = card
+
+	return m
 end
 
 -- ============================================================================
--- 2. HIGH-DETAIL MINERAL ELEMENT ASTEROID MODELS (With Sleek Sci-Fi XP + HP Tag!)
+-- 1B. CELESTIAL 3D SUNS & CRYSTALLINE STARS (Imported CustomModels + Fallback)
+-- ============================================================================
+function PlanetGenerator.BuildCelestialSunModel(sunVariant: string, diameter: number, primaryColor: Color3): Model
+	local customSun = tryCloneCustomModel(sunVariant, diameter, nil, 0, false)
+	if customSun then
+		customSun.Name = "Celestial_" .. sunVariant
+		local cRoot = customSun.PrimaryPart
+		if cRoot then
+			local l = Instance.new("PointLight")
+			l.Color = primaryColor
+			l.Brightness = 1.6
+			l.Range = math.min(60, diameter * 0.4)
+			l.Shadows = false
+			l.Parent = cRoot
+		end
+		return customSun
+	end
+
+	local m = Instance.new("Model")
+	m.Name = "Celestial_" .. sunVariant
+	local core = createPart({
+		Name = "SunCore",
+		Shape = Enum.PartType.Ball,
+		Size = Vector3.new(diameter * 0.65, diameter * 0.65, diameter * 0.65),
+		CFrame = CFrame.identity,
+		Color = primaryColor,
+		Material = Enum.Material.Neon,
+		Parent = m,
+	})
+	m.PrimaryPart = core
+
+	local l = Instance.new("PointLight")
+	l.Color = primaryColor
+	l.Brightness = 1.6
+	l.Range = math.min(60, diameter * 0.4)
+	l.Shadows = false
+	l.Parent = core
+
+	-- Procedural Corona Flare Rings
+	for rIdx, tilt in ipairs({
+		CFrame.Angles(math.rad(28), math.rad(16), 0),
+		CFrame.Angles(math.rad(-34), math.rad(24), math.rad(20)),
+	}) do
+		local ringR = diameter * (0.46 - rIdx * 0.04)
+		local segs = 16
+		local segLen = (2 * math.pi * ringR) / segs * 1.12
+		for s = 1, segs do
+			local a = (s / segs) * math.pi * 2
+			createPart({
+				Name = string.format("CoronaSeg_%d_%d", rIdx, s),
+				Size = Vector3.new(diameter * 0.045, diameter * 0.025, segLen),
+				CFrame = tilt * CFrame.Angles(0, a, 0) * CFrame.new(ringR, 0, 0),
+				Color = primaryColor:Lerp(Color3.fromRGB(255, 250, 220), 0.25),
+				Material = Enum.Material.Neon,
+				Transparency = 0.25,
+				Parent = m,
+			})
+		end
+	end
+
+	return m
+end
+
+-- ============================================================================
+-- 2. DIEP.IO SPACE SHAPE MODELS (Imported CustomModels + Diep Green HP Bar!)
 -- ============================================================================
 function PlanetGenerator.BuildSpaceCollectibleModel(
 	collectibleType: string,
 	pos: Vector3,
 	_title: string,
 	accentColor: Color3,
-	zoneTier: number?
+	zoneTier: number?,
+	isRadiantGreen: boolean?
 ): Model
 	local tier = math.clamp(zoneTier or 1, 1, 6)
 	local zDef = PlanetConfig.DeepSpaceZones[tier] or PlanetConfig.DeepSpaceZones[1]
 	local matNode = (PlanetConfig.MaterialNodes and PlanetConfig.MaterialNodes[collectibleType])
+		or (PlanetConfig.MaterialNodes and PlanetConfig.MaterialNodes.Meteorite)
 		or PlanetConfig.MaterialNodes.Iron
-	local s = (zDef.ScaleMod or 1.0) * math.clamp(0.92 + (matNode.HPMult or 1.0) * 0.08, 0.9, 1.45)
+	local s = (zDef.ScaleMod or 1.0) * math.clamp(0.92 + (matNode.HPMult or 1.0) * 0.08, 0.9, 1.85)
 	local zoneRockMat = resolveMaterial(matNode.RockMaterial or zDef.RockMat, Enum.Material.Rock)
 	local veinMat = resolveMaterial(matNode.VeinMaterial or zDef.AccentMat, Enum.Material.Slate)
-	local nodeColor = matNode.Color or accentColor or zDef.ThemeColor
+	local nodeColor = isRadiantGreen and Color3.fromRGB(58, 255, 118) or (matNode.Color or accentColor or zDef.ThemeColor)
 
 	local model = Instance.new("Model")
-	model.Name = string.format("SpaceAsteroid_T%d_%s", tier, collectibleType)
+	model.Name = string.format("SpaceAsteroid_T%d_%s%s", tier, collectibleType, isRadiantGreen and "_Green" or "")
 	model:SetAttribute("NodeType", collectibleType)
+	model:SetAttribute("IsRadiantGreen", isRadiantGreen == true)
 	pcall(function()
 		model.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
 	end)
 
 	local originCF = CFrame.new(pos)
-	local core = createPart({
-		Name = "CollectibleRoot",
-		Shape = Enum.PartType.Ball,
-		Size = Vector3.new(18 * s, 14.5 * s, 16.5 * s),
-		CFrame = originCF,
-		Color = Color3.fromRGB(78, 76, 82):Lerp(nodeColor, 0.28),
-		Material = zoneRockMat,
-		Parent = model,
-	})
-	model.PrimaryPart = core
+	local customShapeMap: { [string]: { ModelName: string, FallbackName: string?, Size: number } } = {
+		Meteorite = { ModelName = "Shape_Meteorite", FallbackName = "Asteroid_Standard", Size = 15.5 * s },
+		CrystalComet = { ModelName = "Shape_CrystalComet", FallbackName = "Asteroid_Crystal", Size = 18.5 * s },
+		NebulaGeode = { ModelName = "Shape_NebulaGeode", FallbackName = nil, Size = 22.0 * s },
+		RogueCore = { ModelName = "Shape_RogueCore", FallbackName = nil, Size = 36.0 * s },
+		Gold = { ModelName = "Shape_CrystalComet", FallbackName = "Asteroid_Crystal", Size = 18.0 * s },
+		Platinum = { ModelName = "Shape_NebulaGeode", FallbackName = nil, Size = 20.0 * s },
+		Titanium = { ModelName = "Shape_NebulaGeode", FallbackName = nil, Size = 21.0 * s },
+		Diamond = { ModelName = "Shape_RogueCore", FallbackName = nil, Size = 28.0 * s },
+	}
+	local customSpec = customShapeMap[collectibleType]
+	local shapeModelName = customSpec and customSpec.ModelName or "Shape_Meteorite"
+	local customShapeSize = customSpec and customSpec.Size or (16.5 * s)
+	local tintCol = isRadiantGreen and Color3.fromRGB(58, 255, 118) or nil
+	local tintAmt = isRadiantGreen and 0.78 or 0
+	local customAsteroid = tryCloneCustomModel(shapeModelName, customShapeSize, tintCol, tintAmt, false)
+	if not customAsteroid and customSpec and customSpec.FallbackName then
+		customAsteroid = tryCloneCustomModel(customSpec.FallbackName, customShapeSize, tintCol, tintAmt, false)
+	end
+	local core: Part
 
-	-- Clustered asteroid rock boulders around the core
-	for b = 1, 4 do
-		local a = (b / 4) * math.pi * 2 + 0.4
-		local yOff = ((b % 2 == 0) and 2.5 or -2.2) * s
-		createPart({
-			Name = "AsteroidBoulder_" .. b,
+	if customAsteroid then
+		for _, ch in ipairs(customAsteroid:GetChildren()) do
+			ch.Parent = model
+		end
+		customAsteroid:Destroy()
+		local pRoot = model:FindFirstChild("CustomModelRoot") :: Part
+		pRoot.Name = "CollectibleRoot"
+		model.PrimaryPart = pRoot
+		model:PivotTo(originCF)
+		core = pRoot
+		if isRadiantGreen then
+			local gLight = Instance.new("PointLight")
+			gLight.Color = Color3.fromRGB(68, 255, 128)
+			gLight.Brightness = 1.6
+			gLight.Range = 36 * s
+			gLight.Shadows = false
+			gLight.Parent = core
+		end
+	elseif collectibleType == "CrystalComet" then
+		-- Red/Crimson Triangular Diep Crystal Comet Prism
+		core = createPart({
+			Name = "CollectibleRoot",
 			Shape = Enum.PartType.Ball,
-			Size = Vector3.new(12.5 * s, 10.5 * s, 13.0 * s),
-			CFrame = originCF * CFrame.new(math.cos(a) * 6.5 * s, yOff, math.sin(a) * 6.5 * s),
-			Color = Color3.fromRGB(64, 62, 70):Lerp(nodeColor, 0.22),
-			Material = Enum.Material.Slate,
-			Parent = model,
-		})
-	end
-
-	-- Protruding Mineral Element Veins & Ore Chunks across the asteroid
-	local veinCount = (collectibleType == "Gold" or collectibleType == "Platinum" or collectibleType == "Titanium" or collectibleType == "Diamond") and 7 or 5
-	for v = 1, veinCount do
-		local a = (v / veinCount) * math.pi * 2
-		local tilt = CFrame.Angles(math.rad(22 + (v % 3) * 14), a, math.rad(-18))
-		local h = (9.5 + (v % 3) * 2.5) * s
-		local w = (3.8 + (v % 2) * 1.1) * s
-		createWedge({
-			Name = "MineralVein_" .. v,
-			Size = Vector3.new(w, h, w),
-			CFrame = originCF * tilt * CFrame.new(0, 6.2 * s, 0),
+			Size = Vector3.new(13.5 * s, 12.5 * s, 13.5 * s),
+			CFrame = originCF,
 			Color = nodeColor,
-			Material = veinMat,
+			Material = Enum.Material.Neon,
+			Transparency = 0.12,
 			Parent = model,
 		})
-	end
+		model.PrimaryPart = core
+		local cometLight = Instance.new("PointLight")
+		cometLight.Color = nodeColor
+		cometLight.Brightness = 0.65
+		cometLight.Range = 28 * s
+		cometLight.Shadows = false
+		cometLight.Parent = core
+		for k = 1, 3 do
+			local ang = (k / 3) * math.pi * 2
+			createWedge({
+				Name = "CometShard_" .. k,
+				Size = Vector3.new(6.8 * s, 15.0 * s, 9.2 * s),
+				CFrame = originCF * CFrame.Angles(0, ang, math.rad(16)) * CFrame.new(0, 0, -4.5 * s),
+				Color = nodeColor:Lerp(Color3.fromRGB(255, 195, 165), 0.22),
+				Material = Enum.Material.Glass,
+				Parent = model,
+			})
+		end
+	elseif collectibleType == "NebulaGeode" or collectibleType == "RogueCore" then
+		-- Royal Indigo Pentagonal Geode OR Colossal Center-Nest Rogue Core Boss
+		local isBoss = (collectibleType == "RogueCore")
+		local coreRadius = isBoss and (24.0 * s) or (14.5 * s)
+		core = createPart({
+			Name = "CollectibleRoot",
+			Shape = Enum.PartType.Ball,
+			Size = Vector3.new(coreRadius, coreRadius, coreRadius),
+			CFrame = originCF,
+			Color = isBoss and Color3.fromRGB(36, 22, 66) or Color3.fromRGB(58, 66, 152),
+			Material = isBoss and Enum.Material.Basalt or Enum.Material.Slate,
+			Parent = model,
+		})
+		model.PrimaryPart = core
+		local shapeLight = Instance.new("PointLight")
+		shapeLight.Color = nodeColor
+		shapeLight.Brightness = isBoss and 1.1 or 0.65
+		shapeLight.Range = isBoss and (48 * s) or (28 * s)
+		shapeLight.Shadows = false
+		shapeLight.Parent = core
+		local prongs = 5
+		for p = 1, prongs do
+			local ang = (p / prongs) * math.pi * 2
+			local prongLen = isBoss and (18.5 * s) or (10.5 * s)
+			local prongW = isBoss and (12.0 * s) or (7.2 * s)
+			createWedge({
+				Name = "PentagonFacet_" .. p,
+				Size = Vector3.new(prongW, prongLen, prongW * 1.1),
+				CFrame = originCF * CFrame.Angles(0, ang, math.rad(90)) * CFrame.new(0, coreRadius * 0.42, 0),
+				Color = nodeColor,
+				Material = isBoss and Enum.Material.Neon or Enum.Material.Slate,
+				Parent = model,
+			})
+		end
+		if isBoss then
+			-- Twin glowing Rogue Core orbital containment rings + glowing molten plasma center
+			createPart({
+				Name = "BossPlasmaCore",
+				Shape = Enum.PartType.Ball,
+				Size = Vector3.new(15.0 * s, 15.0 * s, 15.0 * s),
+				CFrame = originCF,
+				Color = Color3.fromRGB(255, 70, 125),
+				Material = Enum.Material.Neon,
+				Parent = model,
+			})
+			for rIdx, tiltDeg in ipairs({ 24, -24 }) do
+				local ringSegs = 12
+				local ringRad = coreRadius * 0.92
+				for seg = 1, ringSegs do
+					local a = (seg / ringSegs) * math.pi * 2
+					createPart({
+						Name = string.format("BossRing_%d_%d", rIdx, seg),
+						Shape = Enum.PartType.Block,
+						Size = Vector3.new(2.2 * s, 1.4 * s, ringRad * 0.56),
+						CFrame = originCF * CFrame.Angles(math.rad(tiltDeg), a, 0) * CFrame.new(ringRad, 0, 0),
+						Color = Color3.fromRGB(255, 95, 195),
+						Material = Enum.Material.Neon,
+						Parent = model,
+					})
+				end
+			end
+		end
+	else
+		-- Bright Golden-Amber Cube-Style Diep Meteorite (and legacy asteroid ores)
+		local isCubeMeteorite = (collectibleType == "Meteorite")
+		core = createPart({
+			Name = "CollectibleRoot",
+			Shape = isCubeMeteorite and Enum.PartType.Block or Enum.PartType.Ball,
+			Size = isCubeMeteorite and Vector3.new(13.5 * s, 13.5 * s, 13.5 * s) or Vector3.new(18 * s, 14.5 * s, 16.5 * s),
+			CFrame = originCF * (isCubeMeteorite and CFrame.Angles(math.rad(14), math.rad(22), math.rad(10)) or CFrame.identity),
+			Color = isCubeMeteorite and nodeColor:Lerp(Color3.fromRGB(95, 72, 32), 0.30) or Color3.fromRGB(78, 76, 82):Lerp(nodeColor, 0.35),
+			Material = zoneRockMat,
+			Parent = model,
+		})
+		model.PrimaryPart = core
 
-	-- Equatorial metallic ore chunks embedded into the asteroid sides
-	for c = 1, 4 do
-		local ca = (c / 4) * math.pi * 2 + 0.8
-		createPart({
-			Name = "OreChunk_" .. c,
-			Shape = Enum.PartType.Block,
-			Size = Vector3.new(5.2 * s, 4.4 * s, 5.2 * s),
-			CFrame = originCF * CFrame.Angles(math.rad(c * 28), ca, math.rad(c * 17)) * CFrame.new(8.2 * s, 0, 0),
-			Color = nodeColor,
-			Material = veinMat,
-			Parent = model,
-		})
+		local veinCount = isCubeMeteorite and 4 or 6
+		for v = 1, veinCount do
+			local a = (v / veinCount) * math.pi * 2
+			local tilt = CFrame.Angles(math.rad(22 + (v % 3) * 14), a, math.rad(-18))
+			createWedge({
+				Name = "MineralVein_" .. v,
+				Size = Vector3.new(3.6 * s, 7.8 * s, 3.6 * s),
+				CFrame = originCF * tilt * CFrame.new(0, 5.2 * s, 0),
+				Color = nodeColor,
+				Material = isCubeMeteorite and Enum.Material.Neon or veinMat,
+				Parent = model,
+			})
+		end
+
+		for c = 1, 4 do
+			local ca = (c / 4) * math.pi * 2 + 0.8
+			createPart({
+				Name = "OreChunk_" .. c,
+				Shape = Enum.PartType.Block,
+				Size = Vector3.new(4.8 * s, 4.2 * s, 4.8 * s),
+				CFrame = originCF * CFrame.Angles(math.rad(c * 28), ca, math.rad(c * 17)) * CFrame.new(7.4 * s, 0, 0),
+				Color = nodeColor,
+				Material = isCubeMeteorite and Enum.Material.Neon or veinMat,
+				Parent = model,
+			})
+		end
 	end
 
 	-- Sleek High-Tech Sci-Fi Telemetry Callout with Element Name, XP Reward & Live HP Bar
@@ -519,8 +932,8 @@ function PlanetGenerator.BuildSpaceCollectibleModel(
 	lac.CornerRadius = UDim.new(1, 0)
 	lac.Parent = leftAccent
 
-	local symbolStr = matNode.Symbol or "◆"
-	local shortTag = matNode.ShortTag or string.upper(collectibleType)
+	local symbolStr = isRadiantGreen and "💚" or (matNode.Symbol or "◆")
+	local shortTag = isRadiantGreen and ("GREEN " .. (matNode.ShortTag or "SHAPE")) or (matNode.ShortTag or string.upper(collectibleType))
 
 	local titleLbl = Instance.new("TextLabel")
 	titleLbl.Name = "IconLabel"
@@ -528,7 +941,7 @@ function PlanetGenerator.BuildSpaceCollectibleModel(
 	titleLbl.Position = UDim2.new(0, 11, 0, 2)
 	titleLbl.BackgroundTransparency = 1
 	titleLbl.Text = string.format("%s %s • +%s XP", symbolStr, shortTag, PlanetConfig.FormatNumber(matNode.BaseXP or 20))
-	titleLbl.TextColor3 = Color3.fromRGB(238, 244, 255)
+	titleLbl.TextColor3 = isRadiantGreen and Color3.fromRGB(115, 255, 145) or Color3.fromRGB(238, 244, 255)
 	titleLbl.Font = Enum.Font.GothamBold
 	titleLbl.TextSize = 10
 	titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
@@ -549,7 +962,7 @@ function PlanetGenerator.BuildSpaceCollectibleModel(
 	local hpFill = Instance.new("Frame")
 	hpFill.Name = "HPFill"
 	hpFill.Size = UDim2.fromScale(1, 1)
-	hpFill.BackgroundColor3 = nodeColor
+	hpFill.BackgroundColor3 = Color3.fromRGB(102, 242, 118)
 	hpFill.BorderSizePixel = 0
 	hpFill.Parent = hpBg
 	local hpfc = Instance.new("UICorner")
@@ -568,13 +981,28 @@ function PlanetGenerator.BuildSpaceCollectibleModel(
 
 	local function refreshHeaderAndHP()
 		local xpVal = tonumber(model:GetAttribute("XPReward")) or matNode.BaseXP or 20
-		titleLbl.Text = string.format("%s %s • +%s XP", symbolStr, shortTag, PlanetConfig.FormatNumber(xpVal))
+		local isGreenAttr = model:GetAttribute("IsRadiantGreen") == true
+		if isGreenAttr then
+			titleLbl.Text = string.format("💚 10x %s • +%s XP", matNode.ShortTag or "SHAPE", PlanetConfig.FormatNumber(xpVal))
+			titleLbl.TextColor3 = Color3.fromRGB(115, 255, 145)
+			stroke.Color = Color3.fromRGB(58, 255, 118)
+			leftAccent.BackgroundColor3 = Color3.fromRGB(58, 255, 118)
+		else
+			titleLbl.Text = string.format("%s %s • +%s XP", symbolStr, shortTag, PlanetConfig.FormatNumber(xpVal))
+		end
 
 		local curHP = tonumber(model:GetAttribute("HP"))
 		local maxHP = tonumber(model:GetAttribute("MaxHP"))
 		if curHP and maxHP and maxHP > 0 then
 			local ratio = math.clamp(curHP / maxHP, 0, 1)
 			hpFill.Size = UDim2.fromScale(ratio, 1)
+			if ratio > 0.55 then
+				hpFill.BackgroundColor3 = Color3.fromRGB(102, 242, 118)
+			elseif ratio > 0.25 then
+				hpFill.BackgroundColor3 = Color3.fromRGB(255, 206, 58)
+			else
+				hpFill.BackgroundColor3 = Color3.fromRGB(255, 85, 85)
+			end
 			hpText.Text = string.format("%s / %s", PlanetConfig.FormatNumber(curHP), PlanetConfig.FormatNumber(maxHP))
 			if ratio < 1 then
 				bb.MaxDistance = 380
@@ -639,13 +1067,117 @@ local LEGACY_VOXEL_CLASS_MAP: { [string]: string } = {
 	ChronosDragon = "AnnihilatorCore",
 }
 
+-- Attaches progressive Diep.io barrel/armor modules if a child class clones a parent imported mesh
+local function attachProgressiveUpgradeModules(model: Model, resolvedId: string, cDef: any, scale: number)
+	local root = model.PrimaryPart
+	if not root then
+		return
+	end
+	local glowCol = cDef.BeamColor or cDef.Color or Color3.fromRGB(85, 225, 255)
+	local darkCol = Color3.fromRGB(48, 56, 74)
+	local rootCF = root.CFrame
+
+	local function addMod(name: string, size: Vector3, offsetCF: CFrame, col: Color3, mat: Enum.Material, shape: Enum.PartType?)
+		createPart({
+			Name = name,
+			Shape = shape or Enum.PartType.Cylinder,
+			Size = size,
+			CFrame = rootCF * offsetCF,
+			Color = col,
+			Material = mat,
+			Parent = model,
+		})
+	end
+
+	if resolvedId == "TwinDrone" then
+		for _, sx in ipairs({ -0.85, 0.85 }) do
+			addMod("ProgTwin_" .. tostring(sx), Vector3.new(2.2 * scale, 0.55 * scale, 0.55 * scale), CFrame.new(sx * scale, 0, -2.5 * scale) * CFrame.Angles(0, math.rad(90), 0), darkCol, Enum.Material.Concrete)
+		end
+	elseif resolvedId == "TripletDrone" then
+		addMod("ProgTripletC", Vector3.new(2.8 * scale, 0.65 * scale, 0.65 * scale), CFrame.new(0, 0.2 * scale, -2.9 * scale) * CFrame.Angles(0, math.rad(90), 0), glowCol, Enum.Material.Neon)
+		for _, sx in ipairs({ -1.05, 1.05 }) do
+			addMod("ProgTripletS_" .. tostring(sx), Vector3.new(2.2 * scale, 0.52 * scale, 0.52 * scale), CFrame.new(sx * scale, -0.1 * scale, -2.5 * scale) * CFrame.Angles(0, math.rad(90), 0), darkCol, Enum.Material.Concrete)
+		end
+	elseif resolvedId == "StreamlinerDrone" then
+		for ring = 1, 4 do
+			local z = -1.6 - ring * 0.65
+			local d = (1.1 - ring * 0.14) * scale
+			addMod("ProgStreamRing_" .. ring, Vector3.new(0.45 * scale, d, d), CFrame.new(0, 0, z * scale) * CFrame.Angles(0, math.rad(90), 0), (ring % 2 == 0) and glowCol or darkCol, (ring % 2 == 0) and Enum.Material.Neon or Enum.Material.Concrete)
+		end
+	elseif resolvedId == "DestroyerDrone" then
+		addMod("ProgDestroyerBore", Vector3.new(2.4 * scale, 1.45 * scale, 1.45 * scale), CFrame.new(0, 0, -2.6 * scale) * CFrame.Angles(0, math.rad(90), 0), darkCol, Enum.Material.Concrete)
+		addMod("ProgDestroyerRing", Vector3.new(0.45 * scale, 1.75 * scale, 1.75 * scale), CFrame.new(0, 0, -3.7 * scale) * CFrame.Angles(0, math.rad(90), 0), glowCol, Enum.Material.Neon)
+	elseif resolvedId == "AnnihilatorDrone" or resolvedId == "HybridDrone" then
+		addMod("ProgMegaBore", Vector3.new(2.8 * scale, 2.05 * scale, 2.05 * scale), CFrame.new(0, 0, -2.8 * scale) * CFrame.Angles(0, math.rad(90), 0), darkCol, Enum.Material.Concrete)
+		addMod("ProgMegaMuzzle", Vector3.new(0.55 * scale, 2.35 * scale, 2.35 * scale), CFrame.new(0, 0, -4.1 * scale) * CFrame.Angles(0, math.rad(90), 0), glowCol, Enum.Material.Neon)
+		if resolvedId == "HybridDrone" then
+			for _, sx in ipairs({ -0.85, 0.85 }) do
+				addMod("ProgHybridBay_" .. tostring(sx), Vector3.new(1.5 * scale, 0.72 * scale, 0.72 * scale), CFrame.new(sx * scale, 0.25 * scale, 2.3 * scale) * CFrame.Angles(0, math.rad(90), 0), Color3.fromRGB(255, 195, 58), Enum.Material.Concrete)
+			end
+		end
+	elseif resolvedId == "SniperDrone" or resolvedId == "RangerDrone" or resolvedId == "StalkerDrone" then
+		local len = (resolvedId == "RangerDrone") and 4.6 or 3.3
+		addMod("ProgSniperRail", Vector3.new(len * scale, 0.45 * scale, 0.45 * scale), CFrame.new(0, 0, -(1.8 + len * 0.5) * scale) * CFrame.Angles(0, math.rad(90), 0), darkCol, Enum.Material.Concrete)
+		addMod("ProgSniperFocus", Vector3.new(0.4 * scale, 0.75 * scale, 0.75 * scale), CFrame.new(0, 0, -(2.0 + len * 0.7) * scale) * CFrame.Angles(0, math.rad(90), 0), glowCol, Enum.Material.Neon)
+	elseif resolvedId == "FlankDrone" then
+		addMod("ProgFlankRear", Vector3.new(2.2 * scale, 0.75 * scale, 0.75 * scale), CFrame.new(0, 0, 2.6 * scale) * CFrame.Angles(0, math.rad(90), 0), glowCol, Enum.Material.Neon)
+	elseif resolvedId == "PentaShotDrone" or resolvedId == "OctoDrone" then
+		local count = (resolvedId == "OctoDrone") and 8 or 5
+		for k = 1, count do
+			local ang = (resolvedId == "OctoDrone") and ((k - 1) * (math.pi / 4)) or math.rad((k - 3) * 18)
+			local rotCF = CFrame.Angles(0, ang, 0) * CFrame.new(0, 0, -2.5 * scale)
+			addMod("ProgMulti_" .. k, Vector3.new(1.8 * scale, 0.45 * scale, 0.45 * scale), rotCF * CFrame.Angles(0, math.rad(90), 0), (k % 2 == 0) and glowCol or darkCol, (k % 2 == 0) and Enum.Material.Neon or Enum.Material.Concrete)
+		end
+	elseif resolvedId == "TrapperDrone" or resolvedId == "MegaC4Drone" or resolvedId == "ClusterSapperDrone" then
+		addMod("ProgMortarCore", Vector3.new(0.8 * scale, 1.35 * scale, 1.35 * scale), CFrame.new(0, 0, -2.6 * scale) * CFrame.Angles(0, math.rad(90), 0), glowCol, Enum.Material.Neon)
+	end
+end
+
 function PlanetGenerator.BuildCompanionDroneModel(companionId: string, isGolden: boolean?, level: number?): Model
 	local resolvedId = LEGACY_VOXEL_CLASS_MAP[companionId] or companionId
 	local cDef = PlanetConfig.Companions[resolvedId] or PlanetConfig.Companions.BasicDrone
+	local tier = cDef.Tier or 0
+	local tierScale = 1.0 + tier * 0.14
+	local lvScale = 1.0 + math.clamp((tonumber(level) or 1) - 1, 0, 24) * 0.015
+	local totalScale = tierScale * lvScale
+
+	-- Check Studio-imported / Blender progressive 3D FBX model in ReplicatedStorage.CustomModels first!
+	local customDrone = tryCloneCustomModel(resolvedId, 4.9 * totalScale, nil, 0, isGolden)
+	if customDrone then
+		customDrone.Name = "CustomDrone_" .. resolvedId
+		local cRoot = customDrone.PrimaryPart
+		if cRoot then
+			local muzzle = Instance.new("Attachment")
+			muzzle.Name = "BeamMuzzle"
+			muzzle.Position = Vector3.new(0, 0, -2.7 * totalScale)
+			muzzle.Parent = cRoot
+		end
+		return customDrone
+	end
+
+	-- Fallback: if exact Tier 2/3 model wasn't imported yet, clone its Parent custom mesh scaled up + progressive barrels!
+	local ancestorId = cDef.ParentId
+	while ancestorId do
+		local customParent = tryCloneCustomModel(ancestorId, 4.9 * totalScale, nil, 0, isGolden)
+		if customParent then
+			customParent.Name = "CustomUpgradedDrone_" .. resolvedId
+			attachProgressiveUpgradeModules(customParent, resolvedId, cDef, totalScale)
+			local cRoot = customParent.PrimaryPart
+			if cRoot then
+				local muzzle = Instance.new("Attachment")
+				muzzle.Name = "BeamMuzzle"
+				muzzle.Position = Vector3.new(0, 0, -3.2 * totalScale)
+				muzzle.Parent = cRoot
+			end
+			return customParent
+		end
+		local ancDef = PlanetConfig.Companions[ancestorId]
+		ancestorId = ancDef and ancDef.ParentId or nil
+	end
+
 	local m = Instance.new("Model")
 	m.Name = "VoxelDrone_" .. resolvedId
-	local lvScale = 1.0 + math.clamp((tonumber(level) or 1) - 1, 0, 24) * 0.015
-	local u = 0.52 * lvScale
+	local u = 0.52 * totalScale
 
 	local priCol = isGolden and Color3.fromRGB(255, 210, 55) or (cDef.Color or Color3.fromRGB(85, 195, 255))
 	local glowCol = isGolden and Color3.fromRGB(255, 240, 120) or (cDef.BeamColor or priCol)
@@ -670,22 +1202,31 @@ function PlanetGenerator.BuildCompanionDroneModel(companionId: string, isGolden:
 
 	local muzzleZ = -4.2 * u
 
-	if resolvedId == "RapidPulse" or resolvedId == "MinigunVortex" or resolvedId == "TwinLaser" then
-		-- FAST-FIRE GATLING / RAPID BOLT VOXEL DRONE
-		local isQuad = (resolvedId == "MinigunVortex")
-		local isTwin = (resolvedId == "TwinLaser")
+	if resolvedId == "RapidPulse" or resolvedId == "TwinDrone" or resolvedId == "TripletDrone" or resolvedId == "StreamlinerDrone" or resolvedId == "MinigunVortex" or resolvedId == "TwinLaser" then
+		-- FAST-FIRE GATLING / TWIN / TRIPLET / STREAMLINER VOXEL DRONE
+		local isStream = (resolvedId == "StreamlinerDrone" or resolvedId == "MinigunVortex")
+		local isTriplet = (resolvedId == "TripletDrone")
+		local isTwin = (resolvedId == "TwinDrone" or resolvedId == "TwinLaser")
 		addVoxelSym(m, Vector3.new(3.2, 0.4, 0.4), Vector3.new(1.8, 2.2, 3.6), u, priCol, armorMat, "AmmoDrum")
 		addVoxelSym(m, Vector3.new(3.2, 1.7, 0.4), Vector3.new(1.2, 0.7, 2.2), u, lightCol, armorMat, "DrumTop")
 		addVoxelSym(m, Vector3.new(4.4, -0.3, 1.2), Vector3.new(1.0, 1.4, 2.6), u, glowCol, Enum.Material.Neon, "CoolingVent")
 
-		if isQuad then
-			-- 4 rotary stacked voxel gatling barrels
-			local offsets = { Vector2.new(-1.1, 0.9), Vector2.new(1.1, 0.9), Vector2.new(-1.1, -0.9), Vector2.new(1.1, -0.9) }
-			for bIdx, off in ipairs(offsets) do
-				addVoxel(m, Vector3.new(off.X, off.Y, -4.6), Vector3.new(0.85, 0.85, 5.4), u, darkCol, frameMat, "QuadBarrel_" .. bIdx)
-				addVoxel(m, Vector3.new(off.X, off.Y, -7.4), Vector3.new(0.95, 0.95, 0.7), u, glowCol, Enum.Material.Neon, "QuadTip_" .. bIdx)
+		if isStream then
+			-- 5 stacked telescoping streamliner cannon collars
+			for sIdx = 1, 5 do
+				local zOff = -2.2 - sIdx * 1.15
+				local wOff = 2.0 - sIdx * 0.24
+				addVoxel(m, Vector3.new(0, -0.2, zOff), Vector3.new(wOff, wOff, 1.2), u, (sIdx % 2 == 1) and darkCol or priCol, frameMat, "StreamRing_" .. sIdx)
 			end
-			muzzleZ = -7.6 * u
+			addVoxel(m, Vector3.new(0, -0.2, -8.5), Vector3.new(0.95, 0.95, 0.7), u, glowCol, Enum.Material.Neon, "StreamTip")
+			muzzleZ = -8.7 * u
+		elseif isTriplet then
+			-- 3 front barrels: center raised slightly ahead of twin side barrels
+			addVoxel(m, Vector3.new(0, 0.2, -5.0), Vector3.new(1.05, 1.05, 5.2), u, darkCol, frameMat, "TripletCenter")
+			addVoxel(m, Vector3.new(0, 0.2, -7.7), Vector3.new(1.15, 1.15, 0.75), u, glowCol, Enum.Material.Neon, "TripletCenterTip")
+			addVoxelSym(m, Vector3.new(1.75, -0.45, -4.3), Vector3.new(0.95, 0.95, 4.2), u, darkCol, frameMat, "TripletSide")
+			addVoxelSym(m, Vector3.new(1.75, -0.45, -6.5), Vector3.new(1.05, 1.05, 0.7), u, glowCol, Enum.Material.Neon, "TripletSideTip")
+			muzzleZ = -7.8 * u
 		elseif isTwin then
 			-- 2 wide rapid-laser cannon pods
 			addVoxelSym(m, Vector3.new(1.6, -0.2, -4.5), Vector3.new(1.2, 1.2, 4.8), u, darkCol, frameMat, "TwinBarrel")
@@ -698,9 +1239,10 @@ function PlanetGenerator.BuildCompanionDroneModel(companionId: string, isGolden:
 			muzzleZ = -6.4 * u
 		end
 
-	elseif resolvedId == "HeavyCannon" or resolvedId == "AnnihilatorCore" or resolvedId == "RailJuggernaut" then
-		-- SLOW / HUGE-DAMAGE SIEGE CANNON VOXEL DRONE
-		local isAnnihilator = (resolvedId == "AnnihilatorCore")
+	elseif resolvedId == "HeavyCannon" or resolvedId == "DestroyerDrone" or resolvedId == "AnnihilatorDrone" or resolvedId == "HybridDrone" or resolvedId == "AnnihilatorCore" or resolvedId == "RailJuggernaut" then
+		-- SLOW / HUGE-DAMAGE DESTROYER / ANNIHILATOR / HYBRID SIEGE VOXEL DRONE
+		local isAnnihilator = (resolvedId == "AnnihilatorDrone" or resolvedId == "AnnihilatorCore")
+		local isHybrid = (resolvedId == "HybridDrone")
 		local isRail = (resolvedId == "RailJuggernaut")
 		-- Heavy armored pauldrons
 		addVoxelSym(m, Vector3.new(3.8, 0.6, 0.3), Vector3.new(2.4, 3.8, 4.6), u, priCol, armorMat, "HeavyPauldron")
@@ -708,110 +1250,152 @@ function PlanetGenerator.BuildCompanionDroneModel(companionId: string, isGolden:
 		addVoxelSym(m, Vector3.new(5.2, 0.2, 1.4), Vector3.new(0.8, 2.2, 2.4), u, glowCol, Enum.Material.Neon, "ReactorCell")
 
 		if isRail then
-			-- Twin elongated rail prongs + glowing magnetic bridge coils
 			addVoxelSym(m, Vector3.new(1.3, -0.1, -5.6), Vector3.new(0.9, 1.4, 7.6), u, darkCol, frameMat, "RailProng")
 			for seg = 1, 3 do
 				addVoxel(m, Vector3.new(0, -0.1, -3.2 - seg * 1.8), Vector3.new(2.2, 0.9, 0.65), u, glowCol, Enum.Material.Neon, "RailCoil_" .. seg)
 			end
 			muzzleZ = -9.5 * u
 		else
-			local boreW = isAnnihilator and 3.4 or 2.6
-			local barrelL = isAnnihilator and 6.2 or 5.2
+			local boreW = isAnnihilator and 3.8 or 2.8
+			local barrelL = isAnnihilator and 6.4 or 5.3
 			addVoxel(m, Vector3.new(0, -0.2, -4.4), Vector3.new(boreW, boreW, barrelL), u, darkCol, frameMat, "SiegeBarrel")
-			addVoxel(m, Vector3.new(0, -0.2, -4.4 - barrelL * 0.5 + 0.4), Vector3.new(boreW + 0.6, boreW + 0.6, 1.2), u, priCol, armorMat, "MuzzleCollar")
-			addVoxel(m, Vector3.new(0, -0.2, -4.4 - barrelL * 0.5 - 0.1), Vector3.new(boreW * 0.62, boreW * 0.62, 0.5), u, glowCol, Enum.Material.Neon, "SiegeCore")
+			addVoxel(m, Vector3.new(0, -0.2, -4.4 - barrelL * 0.5 + 0.4), Vector3.new(boreW + 0.7, boreW + 0.7, 1.3), u, priCol, armorMat, "MuzzleCollar")
+			addVoxel(m, Vector3.new(0, -0.2, -4.4 - barrelL * 0.5 - 0.1), Vector3.new(boreW * 0.65, boreW * 0.65, 0.55), u, glowCol, Enum.Material.Neon, "SiegeCore")
+			if isHybrid then
+				-- Hybrid rear auto-drone spawner chute + mini dorsal swarm cube
+				addVoxel(m, Vector3.new(0, 0.2, 4.6), Vector3.new(2.6, 2.2, 2.4), u, priCol, armorMat, "HybridSpawnerBay")
+				addVoxel(m, Vector3.new(0, 3.8, 0.5), Vector3.new(2.0, 1.6, 2.0), u, glowCol, Enum.Material.Neon, "HybridAutoCube")
+			end
 			muzzleZ = (-4.5 - barrelL * 0.5) * u
 		end
 
-	elseif resolvedId == "LongRangeScout" or resolvedId == "OrbitalSniper" or resolvedId == "HunterDrone" then
-		-- LONG-RANGE SNIPER / FAR-FLYING SCOUT VOXEL DRONE
-		local isSniperPlus = (resolvedId == "OrbitalSniper")
+	elseif resolvedId == "LongRangeScout" or resolvedId == "SniperDrone" or resolvedId == "RangerDrone" or resolvedId == "StalkerDrone" or resolvedId == "OrbitalSniper" or resolvedId == "HunterDrone" then
+		-- LONG-RANGE SNIPER / RANGER / STALKER VOXEL DRONE
+		local isRanger = (resolvedId == "RangerDrone" or resolvedId == "OrbitalSniper")
+		local isStalker = (resolvedId == "StalkerDrone")
 		local isHunter = (resolvedId == "HunterDrone")
-		-- Stepped swept delta wings
-		addVoxelSym(m, Vector3.new(3.8, 0, 1.2), Vector3.new(2.6, 0.8, 3.0), u, priCol, armorMat, "DeltaWingInner")
-		addVoxelSym(m, Vector3.new(5.8, -0.2, 2.2), Vector3.new(2.2, 0.7, 2.2), u, lightCol, armorMat, "DeltaWingTip")
+		-- Stepped swept delta wings (Stalker gets sleek stealth swept wings)
+		addVoxelSym(m, Vector3.new(3.8, 0, 1.2), Vector3.new(2.6, 0.8, 3.0), u, isStalker and darkCol or priCol, armorMat, "DeltaWingInner")
+		addVoxelSym(m, Vector3.new(5.8, -0.2, 2.2), Vector3.new(2.2, 0.7, 2.2), u, isStalker and priCol or lightCol, armorMat, "DeltaWingTip")
 		addVoxelSym(m, Vector3.new(5.8, 0.4, 2.2), Vector3.new(0.8, 0.6, 1.6), u, glowCol, Enum.Material.Neon, "WingBeacon")
-		-- Dorsal radar / rangefinder cube
 		addVoxel(m, Vector3.new(0, 3.6, 0.4), Vector3.new(2.0, 1.4, 2.0), u, darkCol, frameMat, "Rangefinder")
 		addVoxel(m, Vector3.new(0, 3.8, -0.7), Vector3.new(1.2, 0.8, 0.6), u, glowCol, Enum.Material.Neon, "ScopeLens")
 
 		if isHunter then
-			-- Dual long-range precision barrels
 			addVoxelSym(m, Vector3.new(1.1, -0.2, -5.6), Vector3.new(0.8, 0.8, 7.0), u, darkCol, frameMat, "HunterBarrel")
 			addVoxelSym(m, Vector3.new(1.1, -0.2, -9.2), Vector3.new(0.95, 0.95, 0.7), u, glowCol, Enum.Material.Neon, "HunterTip")
 			muzzleZ = -9.4 * u
 		else
-			local len = isSniperPlus and 10.2 or 8.0
-			addVoxel(m, Vector3.new(0, -0.2, -2.5 - len * 0.5), Vector3.new(1.1, 1.1, len), u, darkCol, frameMat, "SniperBarrel")
-			addVoxel(m, Vector3.new(0, -0.2, -2.5 - len * 0.45), Vector3.new(1.7, 1.7, 1.0), u, priCol, armorMat, "FocusRingA")
-			addVoxel(m, Vector3.new(0, -0.2, -2.5 - len * 0.78), Vector3.new(1.5, 1.5, 0.8), u, glowCol, Enum.Material.Neon, "FocusRingB")
-			addVoxel(m, Vector3.new(0, -0.2, -2.5 - len - 0.3), Vector3.new(1.2, 1.2, 0.7), u, glowCol, Enum.Material.Neon, "SniperTip")
+			local len = isRanger and 10.6 or (isStalker and 8.8 or 7.6)
+			local bore = isStalker and 1.35 or 1.1
+			addVoxel(m, Vector3.new(0, -0.2, -2.5 - len * 0.5), Vector3.new(bore, bore, len), u, darkCol, frameMat, "SniperBarrel")
+			addVoxel(m, Vector3.new(0, -0.2, -2.5 - len * 0.45), Vector3.new(bore + 0.6, bore + 0.6, 1.0), u, priCol, armorMat, "FocusRingA")
+			addVoxel(m, Vector3.new(0, -0.2, -2.5 - len * 0.78), Vector3.new(bore + 0.4, bore + 0.4, 0.8), u, glowCol, Enum.Material.Neon, "FocusRingB")
+			addVoxel(m, Vector3.new(0, -0.2, -2.5 - len - 0.3), Vector3.new(bore + 0.1, bore + 0.1, 0.7), u, glowCol, Enum.Material.Neon, "SniperTip")
 			muzzleZ = (-2.6 - len) * u
 		end
 
-	elseif resolvedId == "SpreadShot" or resolvedId == "PentaBlaster" or resolvedId == "OctoBarrage" then
-		-- MULTI-BULLET SPREAD VOXEL DRONE
-		local nozzleCount = (resolvedId == "OctoBarrage" and 7) or 5
-		addVoxel(m, Vector3.new(0, -0.2, -2.6), Vector3.new(6.8, 2.2, 1.4), u, priCol, armorMat, "SpreadBow")
-		addVoxelSym(m, Vector3.new(3.8, 0.4, 0.6), Vector3.new(1.8, 2.0, 2.8), u, lightCol, armorMat, "FlakPod")
+	elseif resolvedId == "SpreadShot" or resolvedId == "FlankDrone" or resolvedId == "PentaShotDrone" or resolvedId == "OctoDrone" or resolvedId == "PentaBlaster" or resolvedId == "OctoBarrage" then
+		-- MULTI-BULLET SPREAD / FLANK / PENTA / 360 OCTO VOXEL DRONE
+		local isOcto = (resolvedId == "OctoDrone" or resolvedId == "OctoBarrage")
+		local isFlank = (resolvedId == "FlankDrone")
+		if isOcto then
+			-- 8 radial 360-degree barrels around the octagonal drone body
+			addVoxel(m, Vector3.new(0, 3.2, 0), Vector3.new(4.2, 0.9, 4.2), u, priCol, armorMat, "OctoTopPlate")
+			for octIdx = 1, 8 do
+				local a = (octIdx - 1) * (math.pi / 4)
+				local piv = CFrame.Angles(0, a, 0)
+				createPart({
+					Name = "OctoBarrel_" .. octIdx,
+					Shape = Enum.PartType.Block,
+					Size = Vector3.new(0.95, 0.95, 3.2) * u,
+					CFrame = piv * CFrame.new(0, -0.2 * u, -4.0 * u),
+					Color = darkCol,
+					Material = frameMat,
+					Parent = m,
+				})
+				createPart({
+					Name = "OctoTip_" .. octIdx,
+					Shape = Enum.PartType.Block,
+					Size = Vector3.new(1.05, 1.05, 0.65) * u,
+					CFrame = piv * CFrame.new(0, -0.2 * u, -5.8 * u),
+					Color = glowCol,
+					Material = Enum.Material.Neon,
+					Parent = m,
+				})
+			end
+			muzzleZ = -5.9 * u
+		elseif isFlank then
+			-- Front cannon + opposite rear flank cannon + twin stabilizer fins
+			addVoxelSym(m, Vector3.new(3.6, 0.2, 0), Vector3.new(1.8, 1.6, 3.4), u, priCol, armorMat, "FlankFin")
+			addVoxel(m, Vector3.new(0, -0.2, -4.4), Vector3.new(1.5, 1.5, 4.2), u, darkCol, frameMat, "FlankFront")
+			addVoxel(m, Vector3.new(0, -0.2, -6.6), Vector3.new(1.6, 1.6, 0.7), u, glowCol, Enum.Material.Neon, "FlankFrontTip")
+			addVoxel(m, Vector3.new(0, -0.2, 4.4), Vector3.new(1.5, 1.5, 4.2), u, darkCol, frameMat, "FlankRear")
+			addVoxel(m, Vector3.new(0, -0.2, 6.6), Vector3.new(1.6, 1.6, 0.7), u, glowCol, Enum.Material.Neon, "FlankRearTip")
+			muzzleZ = -6.7 * u
+		else
+			local nozzleCount = 5
+			addVoxel(m, Vector3.new(0, -0.2, -2.6), Vector3.new(6.8, 2.2, 1.4), u, priCol, armorMat, "SpreadBow")
+			addVoxelSym(m, Vector3.new(3.8, 0.4, 0.6), Vector3.new(1.8, 2.0, 2.8), u, lightCol, armorMat, "FlakPod")
 
-		local half = (nozzleCount - 1) * 0.5
-		for nIdx = 1, nozzleCount do
-			local rel = nIdx - 1 - half
-			local angY = math.rad(-rel * 11)
-			local xPos = rel * 1.15
-			local nozzlePivot = CFrame.new(Vector3.new(xPos, -0.2, -3.2) * u) * CFrame.Angles(0, angY, 0)
-			createPart({
-				Name = "SpreadBarrel_" .. nIdx,
-				Shape = Enum.PartType.Block,
-				Size = Vector3.new(0.85, 0.85, 2.6) * u,
-				CFrame = nozzlePivot * CFrame.new(0, 0, -1.2 * u),
-				Color = darkCol,
-				Material = frameMat,
-				Parent = m,
-			})
-			createPart({
-				Name = "SpreadTip_" .. nIdx,
-				Shape = Enum.PartType.Block,
-				Size = Vector3.new(0.95, 0.95, 0.55) * u,
-				CFrame = nozzlePivot * CFrame.new(0, 0, -2.5 * u),
-				Color = glowCol,
-				Material = Enum.Material.Neon,
-				Parent = m,
-			})
+			local half = (nozzleCount - 1) * 0.5
+			for nIdx = 1, nozzleCount do
+				local rel = nIdx - 1 - half
+				local angY = math.rad(-rel * 11)
+				local xPos = rel * 1.15
+				local nozzlePivot = CFrame.new(Vector3.new(xPos, -0.2, -3.2) * u) * CFrame.Angles(0, angY, 0)
+				createPart({
+					Name = "SpreadBarrel_" .. nIdx,
+					Shape = Enum.PartType.Block,
+					Size = Vector3.new(0.85, 0.85, 2.6) * u,
+					CFrame = nozzlePivot * CFrame.new(0, 0, -1.2 * u),
+					Color = darkCol,
+					Material = frameMat,
+					Parent = m,
+				})
+				createPart({
+					Name = "SpreadTip_" .. nIdx,
+					Shape = Enum.PartType.Block,
+					Size = Vector3.new(0.95, 0.95, 0.55) * u,
+					CFrame = nozzlePivot * CFrame.new(0, 0, -2.5 * u),
+					Color = glowCol,
+					Material = Enum.Material.Neon,
+					Parent = m,
+				})
+			end
+			muzzleZ = -5.6 * u
 		end
-		muzzleZ = -5.6 * u
 
-	elseif resolvedId == "StickyBomber" or resolvedId == "ClusterSapper" or resolvedId == "NovaDemolisher" then
-		-- STICKY BOMB SAPPER VOXEL DRONE (Hazard Stripe Body + Mortar Chute + Side Bomb Racks!)
-		local isCluster = (resolvedId == "ClusterSapper")
-		local isNova = (resolvedId == "NovaDemolisher")
+	elseif resolvedId == "StickyBomber" or resolvedId == "TrapperDrone" or resolvedId == "MegaC4Drone" or resolvedId == "ClusterSapperDrone" or resolvedId == "ClusterSapper" or resolvedId == "NovaDemolisher" then
+		-- STICKY BOMB / TRAPPER / MEGA C4 / CLUSTER SAPPER VOXEL DRONE
+		local isCluster = (resolvedId == "ClusterSapperDrone" or resolvedId == "ClusterSapper")
+		local isMegaC4 = (resolvedId == "MegaC4Drone" or resolvedId == "NovaDemolisher")
+		local isTrapper = (resolvedId == "TrapperDrone")
 		local hazardDark = Color3.fromRGB(28, 30, 38)
 		local hazardYellow = Color3.fromRGB(255, 195, 38)
 		local armedRed = Color3.fromRGB(255, 65, 55)
 
-		-- Top Hazard Beacon & Bomb Tank
 		addVoxel(m, Vector3.new(0, 3.2, 0.2), Vector3.new(2.2, 1.2, 2.6), u, hazardYellow, armorMat, "HazardDeck")
 		addVoxel(m, Vector3.new(0, 4.1, 0.2), Vector3.new(1.1, 0.9, 1.1), u, armedRed, Enum.Material.Neon, "DetonatorBeacon")
 
-		-- Side Bomb Racks carrying visible mini voxel sticky mines
 		addVoxelSym(m, Vector3.new(3.5, -0.4, 0.3), Vector3.new(1.6, 2.4, 3.6), u, hazardDark, frameMat, "BombRack")
 		addVoxelSym(m, Vector3.new(4.2, -0.2, -0.6), Vector3.new(1.1, 1.1, 1.1), u, armedRed, Enum.Material.Neon, "RackMineFront")
 		addVoxelSym(m, Vector3.new(4.2, -0.2, 1.1), Vector3.new(1.1, 1.1, 1.1), u, hazardYellow, Enum.Material.Neon, "RackMineRear")
 
 		if isCluster then
-			-- Dual wide mortar chutes
 			addVoxelSym(m, Vector3.new(1.4, -0.2, -3.9), Vector3.new(1.6, 1.8, 3.2), u, hazardDark, frameMat, "ClusterChute")
 			addVoxelSym(m, Vector3.new(1.4, -0.2, -5.6), Vector3.new(1.75, 1.95, 0.65), u, hazardYellow, armorMat, "ClusterLip")
 			muzzleZ = -5.8 * u
-		elseif isNova then
-			-- Oversized Nova Demolisher heavy mortar mouth + glowing core bay
-			addVoxel(m, Vector3.new(0, 2.8, 0.2), Vector3.new(3.2, 1.8, 3.4), u, armedRed, Enum.Material.Neon, "NovaVolatileTank")
-			addVoxel(m, Vector3.new(0, -0.3, -4.1), Vector3.new(3.2, 2.8, 3.6), u, hazardDark, frameMat, "NovaMortar")
-			addVoxel(m, Vector3.new(0, -0.3, -6.0), Vector3.new(3.5, 3.1, 0.8), u, hazardYellow, armorMat, "NovaMortarRim")
-			muzzleZ = -6.2 * u
+		elseif isMegaC4 then
+			addVoxel(m, Vector3.new(0, 2.8, 0.2), Vector3.new(3.4, 2.0, 3.6), u, armedRed, Enum.Material.Neon, "NovaVolatileTank")
+			addVoxel(m, Vector3.new(0, -0.3, -4.1), Vector3.new(3.4, 3.0, 3.8), u, hazardDark, frameMat, "NovaMortar")
+			addVoxel(m, Vector3.new(0, -0.3, -6.1), Vector3.new(3.8, 3.3, 0.85), u, hazardYellow, armorMat, "NovaMortarRim")
+			muzzleZ = -6.3 * u
+		elseif isTrapper then
+			addVoxel(m, Vector3.new(0, -0.2, -3.8), Vector3.new(2.2, 2.0, 2.6), u, hazardDark, frameMat, "TrapperNeck")
+			addVoxel(m, Vector3.new(0, -0.2, -5.4), Vector3.new(3.4, 3.0, 1.1), u, priCol, armorMat, "TrapperFlareLip")
+			muzzleZ = -6.0 * u
 		else
-			-- Standard wide voxel mortar chute
 			addVoxel(m, Vector3.new(0, -0.2, -3.8), Vector3.new(2.4, 2.2, 2.8), u, hazardDark, frameMat, "MortarChute")
 			addVoxel(m, Vector3.new(0, -0.2, -5.3), Vector3.new(2.7, 2.5, 0.7), u, hazardYellow, armorMat, "MortarRim")
 			muzzleZ = -5.5 * u
@@ -848,6 +1432,16 @@ end
 -- ============================================================================
 function PlanetGenerator.BuildStickyBombModel(bombColor: Color3?, scale: number?): Model
 	local s = scale or 1.0
+	local customBomb = tryCloneCustomModel("StickyBomb", 2.2 * s, bombColor, 0.25, false)
+	if customBomb then
+		customBomb.Name = "CustomStickyBomb"
+		local bRoot = customBomb.PrimaryPart
+		if bRoot and not customBomb:FindFirstChild("BombLED", true) then
+			local led = addVoxel(customBomb, Vector3.new(0, 1.3 * s, 0), Vector3.new(0.8, 0.8, 0.8), 1, bombColor or Color3.fromRGB(255, 85, 45), Enum.Material.Neon, "BombLED")
+			led.Parent = customBomb
+		end
+		return customBomb
+	end
 	local u = 0.55 * s
 	local mainCol = bombColor or Color3.fromRGB(255, 85, 45)
 	local m = Instance.new("Model")
@@ -1149,14 +1743,123 @@ local function attachPlanetaryFlightVFX(root: BasePart, radius: number, atmoColo
 	wakeParticles.Parent = root
 end
 
+local function attachPlanetWorldHUD(pRoot: BasePart, model: Model, radius: number, displayTitle: string, accentColor: Color3)
+	local billboard = Instance.new("BillboardGui")
+	billboard.Name = "PlanetHUDTag"
+	billboard.Adornee = pRoot
+	billboard.Size = UDim2.new(0, 224, 0, 52)
+	billboard.StudsOffset = Vector3.new(0, radius * 1.48, 0)
+	billboard.AlwaysOnTop = false
+	billboard.LightInfluence = 0
+	billboard.MaxDistance = 520
+	billboard.Parent = pRoot
+
+	local tagCard = Instance.new("Frame")
+	tagCard.Size = UDim2.fromScale(1, 1)
+	tagCard.BackgroundColor3 = Color3.fromRGB(10, 14, 26)
+	tagCard.BackgroundTransparency = 0.18
+	tagCard.Parent = billboard
+	local tc = Instance.new("UICorner")
+	tc.CornerRadius = UDim.new(0, 8)
+	tc.Parent = tagCard
+	local ts = Instance.new("UIStroke")
+	ts.Color = accentColor
+	ts.Thickness = 1.4
+	ts.Transparency = 0.25
+	ts.Parent = tagCard
+
+	local titleLabel = Instance.new("TextLabel")
+	titleLabel.Name = "TitleLabel"
+	titleLabel.Size = UDim2.new(1, -12, 0, 17)
+	titleLabel.Position = UDim2.new(0, 6, 0, 3)
+	titleLabel.BackgroundTransparency = 1
+	titleLabel.Text = string.upper(displayTitle)
+	titleLabel.TextColor3 = Color3.fromRGB(244, 248, 255)
+	titleLabel.Font = Enum.Font.GothamBlack
+	titleLabel.TextSize = 11
+	titleLabel.TextTruncate = Enum.TextTruncate.AtEnd
+	titleLabel.Parent = tagCard
+
+	local classLabel = Instance.new("TextLabel")
+	classLabel.Name = "ClassLabel"
+	classLabel.Size = UDim2.new(1, -12, 0, 13)
+	classLabel.Position = UDim2.new(0, 6, 0, 20)
+	classLabel.BackgroundTransparency = 1
+	classLabel.Text = "Basic Drone"
+	classLabel.TextColor3 = accentColor
+	classLabel.Font = Enum.Font.GothamBold
+	classLabel.TextSize = 10
+	classLabel.TextTruncate = Enum.TextTruncate.AtEnd
+	classLabel.Parent = tagCard
+
+	local hpBg = Instance.new("Frame")
+	hpBg.Name = "HPBarBg"
+	hpBg.Size = UDim2.new(1, -16, 0, 10)
+	hpBg.Position = UDim2.new(0, 8, 1, -14)
+	hpBg.BackgroundColor3 = Color3.fromRGB(22, 28, 44)
+	hpBg.BorderSizePixel = 0
+	hpBg.Parent = tagCard
+	local hpc = Instance.new("UICorner")
+	hpc.CornerRadius = UDim.new(1, 0)
+	hpc.Parent = hpBg
+
+	local hpFill = Instance.new("Frame")
+	hpFill.Name = "HPFill"
+	hpFill.Size = UDim2.fromScale(1, 1)
+	hpFill.BackgroundColor3 = Color3.fromRGB(102, 242, 118)
+	hpFill.BorderSizePixel = 0
+	hpFill.Parent = hpBg
+	local hfc = Instance.new("UICorner")
+	hfc.CornerRadius = UDim.new(1, 0)
+	hfc.Parent = hpFill
+
+	local hpTxt = Instance.new("TextLabel")
+	hpTxt.Name = "HPText"
+	hpTxt.Size = UDim2.fromScale(1, 1)
+	hpTxt.BackgroundTransparency = 1
+	hpTxt.Text = "150 / 150"
+	hpTxt.TextColor3 = Color3.fromRGB(255, 255, 255)
+	hpTxt.Font = Enum.Font.GothamBlack
+	hpTxt.TextSize = 8
+	hpTxt.Parent = hpBg
+
+	local function refreshHUD()
+		local lv = tonumber(model:GetAttribute("PlanetLevel")) or 1
+		local cls = tostring(model:GetAttribute("ClassName") or "Basic Drone")
+		titleLabel.Text = string.upper(string.format("%s • LV.%d", displayTitle, lv))
+		classLabel.Text = cls
+
+		local curHP = tonumber(model:GetAttribute("HP"))
+		local maxHP = tonumber(model:GetAttribute("MaxHP"))
+		if curHP and maxHP and maxHP > 0 then
+			local ratio = math.clamp(curHP / maxHP, 0, 1)
+			hpFill.Size = UDim2.fromScale(ratio, 1)
+			if ratio > 0.55 then
+				hpFill.BackgroundColor3 = Color3.fromRGB(102, 242, 118)
+			elseif ratio > 0.25 then
+				hpFill.BackgroundColor3 = Color3.fromRGB(255, 206, 58)
+			else
+				hpFill.BackgroundColor3 = Color3.fromRGB(255, 85, 85)
+			end
+			hpTxt.Text = string.format("%s / %s", PlanetConfig.FormatNumber(curHP), PlanetConfig.FormatNumber(maxHP))
+		end
+	end
+
+	model:GetAttributeChangedSignal("HP"):Connect(refreshHUD)
+	model:GetAttributeChangedSignal("MaxHP"):Connect(refreshHUD)
+	model:GetAttributeChangedSignal("PlanetLevel"):Connect(refreshHUD)
+	model:GetAttributeChangedSignal("ClassName"):Connect(refreshHUD)
+	task.defer(refreshHUD)
+end
+
 -- ============================================================================
--- 5. COMPLETE SEAMLESS 3D PLANET MODEL GENERATOR (Expansive Continents & Matte Materials)
+-- 5. COMPLETE 3D PLANET MODEL GENERATOR (Uses Imported Planet_* Skins!)
 -- ============================================================================
 function PlanetGenerator.BuildPlanetModel(
 	playerName: string,
 	look: any,
-	speciesId: string,
-	activeEvolutionId: string,
+	_unusedSpeciesId: string?,
+	_unusedEvoId: string?,
 	planetTierScale: number,
 	hideBillboard: boolean?
 ): Model
@@ -1168,8 +1871,6 @@ function PlanetGenerator.BuildPlanetModel(
 
 	local safeLook = (type(look) == "table") and look or PlanetConfig.DefaultPlanetLook
 	local pType = PlanetConfig.PlanetTypes[safeLook.Biome] or PlanetConfig.PlanetTypes.Terrestrial
-	local species = SpeciesConfig.Species[speciesId] or SpeciesConfig.Species.Terranauts
-	local evoNode = SpeciesConfig.EvolutionNodes[activeEvolutionId] or SpeciesConfig.EvolutionNodes.Awakening
 
 	local defColors = pType.DefaultColors
 	local waterColor = resolveColor(safeLook.WaterColor, resolveColor(defColors.WaterColor, Color3.fromRGB(22, 105, 205)))
@@ -1192,7 +1893,7 @@ function PlanetGenerator.BuildPlanetModel(
 
 	local shapeId = safeLook.CoreShape or "RoundSphere"
 
-	-- Resolve Land Coverage setting (how big & expansive continents are)
+	-- Resolve Land Coverage setting
 	local covId = safeLook.LandCoverage or "MajorContinents"
 	local covScale = 1.42
 	local covRatio = 0.88
@@ -1204,6 +1905,46 @@ function PlanetGenerator.BuildPlanetModel(
 				break
 			end
 		end
+	end
+
+	local accentGlow = atmoColor
+	local customPlanetMap: { [string]: string } = {
+		Terrestrial = "Planet_Terrestrial",
+		Oceanic = "Planet_Oceanic",
+		GasGiant = "Planet_GasGiant",
+		Volcanic = "Planet_Volcanic",
+		CryoGlacial = "Planet_CryoGlacial",
+		Crystalline = "Planet_Crystalline",
+		Bioluminescent = "Planet_Bioluminescent",
+		CyberForge = "Planet_CyberForge",
+		VoidSingularity = "Planet_BlackHole",
+	}
+	local mappedCustomName = customPlanetMap[safeLook.Biome or "Terrestrial"]
+	local customPlanet = mappedCustomName and tryCloneCustomModel(mappedCustomName, diameter, nil, 0, false) or nil
+
+	if customPlanet then
+		for _, ch in ipairs(customPlanet:GetChildren()) do
+			ch.Parent = model
+		end
+		customPlanet:Destroy()
+		local pRoot = model:FindFirstChild("CustomModelRoot") :: Part
+		pRoot.Name = "PlanetCore"
+		pRoot.Size = Vector3.new(diameter, diameter, diameter)
+		model.PrimaryPart = pRoot
+		model:PivotTo(originCF)
+
+		local planetLight = Instance.new("PointLight")
+		planetLight.Color = Color3.fromRGB(235, 240, 250)
+		planetLight.Brightness = 0.75
+		planetLight.Range = radius * 4.5
+		planetLight.Shadows = false
+		planetLight.Parent = pRoot
+
+		if not hideBillboard then
+			attachPlanetaryFlightVFX(pRoot, radius, atmoColor, ringColor)
+			attachPlanetWorldHUD(pRoot, model, radius, playerName, accentGlow)
+		end
+		return model
 	end
 
 	-- 1. Solid Matte Ocean / Core Sphere (`PlanetCore`)
@@ -1304,11 +2045,8 @@ function PlanetGenerator.BuildPlanetModel(
 		})
 	end
 
-	-- 4. Expansive Multi-Tiered Continents, Peninsulas, Highlands, Flora & Cities
+	-- 4. Expansive Multi-Tiered Continents, Peninsulas, Highlands & Flora (No Alien Inhabitants!)
 	local featureId = safeLook.SurfaceFeature or "Forests"
-	local cityStyle = evoNode.VisualTrait.CityStyle
-	local cityScale = evoNode.VisualTrait.ScaleMod or 1.0
-	local cityGlow = evoNode.VisualTrait.GlowColor
 
 	local isOceanic = (safeLook.Biome == "Oceanic") or (shapeId == "RingedArchipelago")
 	local isShattered = (shapeId == "ShatteredSphere")
@@ -1382,33 +2120,6 @@ function PlanetGenerator.BuildPlanetModel(
 				rockMat,
 				idx
 			)
-
-			if idx % 2 == 0 then
-				local civNormal = (pt.Normal + mainLandCF.RightVector * 0.09 - mainLandCF.LookVector * 0.09).Unit
-				local civBaseCF = radialCFrame(originPos, civNormal, radius * 1.03, pt.Twist)
-				local bWidth = radius * 0.075 * math.sqrt(cityScale)
-				local bHeight = radius * 0.15 * cityScale
-
-				createPart({
-					Name = "CivPad_" .. idx,
-					Shape = Enum.PartType.Cylinder,
-					Size = Vector3.new(radius * 0.03, bWidth * 1.6, bWidth * 1.6),
-					CFrame = civBaseCF * CFrame.Angles(0, 0, math.rad(90)),
-					Color = species.PrimaryColor:Lerp(Color3.fromRGB(45, 50, 62), 0.45),
-					Material = Enum.Material.Concrete,
-					Parent = model,
-				})
-
-				createPart({
-					Name = "CivBuilding_" .. idx,
-					Shape = (cityStyle == "BioDome") and Enum.PartType.Ball or Enum.PartType.Block,
-					Size = Vector3.new(bWidth, bHeight, bWidth),
-					CFrame = civBaseCF * CFrame.new(0, bHeight * 0.45, 0),
-					Color = species.SecondaryColor,
-					Material = Enum.Material.Limestone,
-					Parent = model,
-				})
-			end
 		else
 			createPart({
 				Name = "IslandSandbar_" .. idx,
@@ -1582,62 +2293,9 @@ function PlanetGenerator.BuildPlanetModel(
 		end
 	end
 
-	-- 8. Sleek Sci-Fi Overhead Name & Civilization Status Callout
+	-- 8. World-Space Diep.io Planet Name, Level & Live HP Bar
 	if not hideBillboard then
-		local billboard = Instance.new("BillboardGui")
-		billboard.Name = "PlanetHUDTag"
-		billboard.Adornee = root
-		billboard.Size = UDim2.new(0, 210, 0, 44)
-		billboard.StudsOffset = Vector3.new(0, radius * 1.48, 0)
-		billboard.AlwaysOnTop = false
-		billboard.LightInfluence = 0
-		billboard.MaxDistance = 420
-		billboard.Parent = root
-
-		local tagCard = Instance.new("Frame")
-		tagCard.Size = UDim2.fromScale(1, 1)
-		tagCard.BackgroundColor3 = Color3.fromRGB(8, 12, 22)
-		tagCard.BackgroundTransparency = 0.22
-		tagCard.Parent = billboard
-		local tc = Instance.new("UICorner")
-		tc.CornerRadius = UDim.new(0, 7)
-		tc.Parent = tagCard
-		local ts = Instance.new("UIStroke")
-		ts.Color = cityGlow
-		ts.Thickness = 1.2
-		ts.Transparency = 0.35
-		ts.Parent = tagCard
-
-		local topBar = Instance.new("Frame")
-		topBar.Size = UDim2.new(1, -16, 0, 2)
-		topBar.Position = UDim2.new(0, 8, 0, 0)
-		topBar.BackgroundColor3 = cityGlow
-		topBar.BorderSizePixel = 0
-		topBar.Parent = tagCard
-
-		local titleLabel = Instance.new("TextLabel")
-		titleLabel.Name = "TitleLabel"
-		titleLabel.Size = UDim2.new(1, -14, 0, 20)
-		titleLabel.Position = UDim2.new(0, 7, 0, 4)
-		titleLabel.BackgroundTransparency = 1
-		titleLabel.Text = string.upper(string.format("%s • %s", safeLook.PlanetName or playerName, pType.Name))
-		titleLabel.TextColor3 = Color3.fromRGB(240, 246, 255)
-		titleLabel.Font = Enum.Font.GothamBlack
-		titleLabel.TextSize = 11
-		titleLabel.TextTruncate = Enum.TextTruncate.AtEnd
-		titleLabel.Parent = tagCard
-
-		local subLabel = Instance.new("TextLabel")
-		subLabel.Name = "SubLabel"
-		subLabel.Position = UDim2.new(0, 7, 0, 23)
-		subLabel.Size = UDim2.new(1, -14, 0, 16)
-		subLabel.BackgroundTransparency = 1
-		subLabel.Text = string.format("%s // %s", species.Name, evoNode.Name)
-		subLabel.TextColor3 = cityGlow
-		subLabel.Font = Enum.Font.GothamMedium
-		subLabel.TextSize = 10
-		subLabel.TextTruncate = Enum.TextTruncate.AtEnd
-		subLabel.Parent = tagCard
+		attachPlanetWorldHUD(root, model, radius, playerName, accentGlow)
 	end
 
 	return model
