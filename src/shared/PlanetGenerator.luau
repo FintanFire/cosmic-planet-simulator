@@ -1,5 +1,6 @@
 --!strict
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 local PlanetConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("PlanetConfig"))
 
@@ -65,10 +66,18 @@ local function normalizeAssetKey(raw: string): string
 	s = s:gsub("^.*/", "")
 	s = s:gsub("^.*\\", "")
 	s = s:gsub("%.[fFoOgG][bBlLjJ][xXbB]$", "")
+	s = s:gsub("_[fFoOgG][bBlLjJ][xXbB]$", "")
+	s = s:gsub("_[mM][eE][sS][hH]$", "")
 	s = s:gsub("^Custom_", "")
 	s = s:gsub("^CustomLandmark_", "")
 	s = s:gsub("%s*%([%d]+%)%s*$", "")
+	s = s:gsub("[_%s]+%d+$", function(suf)
+		local n = suf:gsub("[^%d]", "")
+		-- Preserve Planet_1..Planet_10 / SpaceShip_2..4 numbering if it's a single digit? Wait: handle both cleanly!
+		return n
+	end)
 	s = string.lower(s)
+	s = s:gsub("fbx$", "")
 	s = s:gsub("[^%w]", "")
 	return s
 end
@@ -186,14 +195,29 @@ function PlanetGenerator.EnsureCustomModelsRegistry(harvestWorkspace: boolean?):
 			ClientInfiniteStarfield = true,
 			ClientDroneBeamFX = true,
 			ClientStickyBombs = true,
+			Shared = true,
+			PlanetRemotes = true,
+		}
+		local importFolderKeys = {
+			custommodels = true,
+			importedmodels = true,
+			models = true,
+			studioimport = true,
+			assets = true,
+			imports = true,
 		}
 
 		local function tryHarvestContainer(container: Instance, forceMoveAll: boolean)
 			for _, child in ipairs(container:GetChildren()) do
-				if not protectedNames[child.Name] and (child:IsA("Model") or child:IsA("BasePart")) then
-					if child:IsA("Folder") then
-						continue
+				if child:IsA("Folder") then
+					if not protectedNames[child.Name] and child ~= customFolder then
+						local folderForce = forceMoveAll or (importFolderKeys[normalizeAssetKey(child.Name)] == true)
+						tryHarvestContainer(child, folderForce)
+						if folderForce and #child:GetChildren() == 0 then
+							child:Destroy()
+						end
 					end
+				elseif not protectedNames[child.Name] and (child:IsA("Model") or child:IsA("BasePart")) then
 					if child:FindFirstChildOfClass("Humanoid") then
 						continue
 					end
@@ -204,33 +228,31 @@ function PlanetGenerator.EnsureCustomModelsRegistry(harvestWorkspace: boolean?):
 							child.Name = finalName
 							child.Parent = customFolder
 						else
-							-- Already exists in CustomModels; hide/remove duplicate loose import in Workspace
 							child:Destroy()
 						end
-					end
-				elseif child:IsA("Folder") and (normalizeAssetKey(child.Name) == "custommodels" or normalizeAssetKey(child.Name) == "importedmodels" or normalizeAssetKey(child.Name) == "models") then
-					tryHarvestContainer(child, true)
-					if #child:GetChildren() == 0 then
-						child:Destroy()
 					end
 				end
 			end
 		end
 
 		tryHarvestContainer(Workspace, false)
+		tryHarvestContainer(ReplicatedStorage, false)
 
-		for _, rsChild in ipairs(ReplicatedStorage:GetChildren()) do
-			if rsChild ~= customFolder and rsChild.Name ~= "Shared" and rsChild.Name ~= "PlanetRemotes" then
-				if rsChild:IsA("Folder") then
-					tryHarvestContainer(rsChild, false)
-				elseif rsChild:IsA("Model") or rsChild:IsA("BasePart") then
-					local canon = canonicalizeImportedName(rsChild.Name)
-					if canon and not (customFolder :: Folder):FindFirstChild(canon) then
-						rsChild.Name = canon
-						rsChild.Parent = customFolder
-					end
+		if RunService:IsServer() then
+			local okSS, serverStorage = pcall(function()
+				return game:GetService("ServerStorage")
+			end)
+			if okSS and serverStorage then
+				tryHarvestContainer(serverStorage, false)
+			end
+			local loadedNames = {}
+			for _, ch in ipairs((customFolder :: Folder):GetChildren()) do
+				if ch:IsA("Model") or ch:IsA("BasePart") then
+					table.insert(loadedNames, ch.Name)
 				end
 			end
+			table.sort(loadedNames)
+			print(string.format("[CustomModels] Loaded %d imported 3D models: %s", #loadedNames, table.concat(loadedNames, ", ")))
 		end
 	end
 
@@ -1919,7 +1941,7 @@ function PlanetGenerator.BuildPlanetModel(
 		CyberForge = "Planet_CyberForge",
 		VoidSingularity = "Planet_BlackHole",
 	}
-	local mappedCustomName = customPlanetMap[safeLook.Biome or "Terrestrial"]
+	local mappedCustomName = customPlanetMap[safeLook.Biome or safeLook.PlanetType or "Terrestrial"]
 	local customPlanet = mappedCustomName and tryCloneCustomModel(mappedCustomName, diameter, nil, 0, false) or nil
 
 	if customPlanet then
@@ -2299,6 +2321,57 @@ function PlanetGenerator.BuildPlanetModel(
 	end
 
 	return model
+end
+
+-- Floating Golden Crown Model worn by the #1 Leaderboard King Planet (Human or AI Bot)
+function PlanetGenerator.BuildLeaderCrown(radius: number): Model
+	local crown = Instance.new("Model")
+	crown.Name = "KingLeaderCrown"
+
+	local s = math.clamp((radius or 10) / 10, 0.85, 2.6)
+	local goldColor = Color3.fromRGB(255, 212, 52)
+	local band = createPart({
+		Name = "CrownBand",
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(1.1 * s, 4.4 * s, 4.4 * s),
+		CFrame = CFrame.Angles(0, 0, math.rad(90)),
+		Color = goldColor,
+		Material = Enum.Material.Neon,
+		Parent = crown,
+	})
+	crown.PrimaryPart = band
+
+	for i = 1, 5 do
+		local ang = ((i - 1) / 5) * math.pi * 2
+		local sp = Vector3.new(math.cos(ang) * 1.8 * s, 1.15 * s, math.sin(ang) * 1.8 * s)
+		createPart({
+			Name = "CrownSpike_" .. i,
+			Shape = Enum.PartType.Block,
+			Size = Vector3.new(0.75 * s, 1.55 * s, 0.75 * s),
+			CFrame = CFrame.new(sp) * CFrame.Angles(0, -ang, math.rad(-12)),
+			Color = goldColor,
+			Material = Enum.Material.Neon,
+			Parent = crown,
+		})
+		createPart({
+			Name = "CrownGem_" .. i,
+			Shape = Enum.PartType.Ball,
+			Size = Vector3.new(0.55 * s, 0.55 * s, 0.55 * s),
+			CFrame = CFrame.new(sp + Vector3.new(0, 0.85 * s, 0)),
+			Color = Color3.fromRGB(255, 75, 130),
+			Material = Enum.Material.Neon,
+			Parent = crown,
+		})
+	end
+
+	local light = Instance.new("PointLight")
+	light.Color = goldColor
+	light.Brightness = 1.4
+	light.Range = 24 * s
+	light.Shadows = false
+	light.Parent = band
+
+	return crown
 end
 
 return PlanetGenerator

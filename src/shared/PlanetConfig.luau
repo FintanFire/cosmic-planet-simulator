@@ -71,6 +71,22 @@ function PlanetConfig.GetXPForLevel(level: number): number
 	return math.floor(45 + (lv - 1) * 38 + math.pow(lv - 1, 2) * 14 + 0.5)
 end
 
+-- Cumulative XP earned from Level 1 up to `level`
+function PlanetConfig.GetTotalXPForLevel(level: number): number
+	local lv = math.max(1, math.floor(tonumber(level) or 1))
+	local total = 0
+	for k = 1, lv - 1 do
+		total += PlanetConfig.GetXPForLevel(k)
+	end
+	return total
+end
+
+-- Level-scaled PvP Kill XP Bounty (Lv.1 ~= 90, Lv.5 ~= 390, Lv.15 ~= 7.8K, Lv.30 ~= 60K+)
+function PlanetConfig.GetKillXPForLevel(victimLevel: number): number
+	local lv = math.max(1, math.floor(tonumber(victimLevel) or 1))
+	return math.max(90, math.floor(PlanetConfig.GetTotalXPForLevel(lv) * 0.45 + lv * 45 + 0.5))
+end
+
 -- Exact Diep.io 33-point curve by Lv.45: 1 pt for Lv.2..28, +1 pt at Lv.30, 33, 36, 39, 42, 45
 function PlanetConfig.GetStatPointsForLevelUp(newLevel: number): number
 	local lv = math.floor(tonumber(newLevel) or 1)

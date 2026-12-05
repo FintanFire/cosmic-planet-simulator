@@ -4000,6 +4000,40 @@ local function rebuildOrbitingDrones()
 	end
 end
 
+-- Auto-hot-swap local planet & drones whenever ReplicatedStorage.CustomModels replicates from server
+do
+	local pendingHotSwap = false
+	local function scheduleCustomModelHotSwap()
+		if pendingHotSwap then
+			return
+		end
+		pendingHotSwap = true
+		task.delay(0.25, function()
+			pendingHotSwap = false
+			lastBuiltPlanetSignature = ""
+			lastDroneSignature = ""
+			refreshShowroomAndActivePlanetModels()
+			rebuildOrbitingDrones()
+		end)
+	end
+
+	local function hookCustomFolder(f: Folder)
+		f.ChildAdded:Connect(scheduleCustomModelHotSwap)
+		f.ChildRemoved:Connect(scheduleCustomModelHotSwap)
+		scheduleCustomModelHotSwap()
+	end
+
+	local existingCM = ReplicatedStorage:FindFirstChild("CustomModels")
+	if existingCM and existingCM:IsA("Folder") then
+		hookCustomFolder(existingCM)
+	end
+	ReplicatedStorage.ChildAdded:Connect(function(ch)
+		if ch.Name == "CustomModels" and ch:IsA("Folder") then
+			hookCustomFolder(ch)
+		end
+	end)
+end
+
 local function spawnLaserBeamSegment(fromPos: Vector3, toPos: Vector3, beamColor: Color3, thickness: number?, fadeTime: number?)
 	local diff = toPos - fromPos
 	local dist = diff.Magnitude
@@ -4290,8 +4324,8 @@ do
 		if (startPos - localPlanetPos).Magnitude > 1150 then
 			return
 		end
-		local diam = math.clamp((radius or 1.45) * 2.0, 1.5, 9.5)
-		local spd = math.clamp(speed or 250, 130, 520)
+		local diam = math.clamp((radius or 1.45) * 2.0, 1.8, 9.5)
+		local spd = math.clamp(speed or 230, 120, 340)
 		local initDir = (dir.Magnitude > 0.01) and dir.Unit or Vector3.new(0, 0, -1)
 
 		local orb = Instance.new("Part")
@@ -4305,22 +4339,30 @@ do
 		orb.Size = Vector3.new(diam, diam, diam)
 		orb.CFrame = CFrame.new(startPos)
 
+		local pLight = Instance.new("PointLight")
+		pLight.Color = color
+		pLight.Brightness = 1.6
+		pLight.Range = 18
+		pLight.Shadows = false
+		pLight.Parent = orb
+
 		local a0 = Instance.new("Attachment")
-		a0.Position = Vector3.new(0, diam * 0.36, 0)
+		a0.Position = Vector3.new(0, diam * 0.44, 0)
 		a0.Parent = orb
 
 		local a1 = Instance.new("Attachment")
-		a1.Position = Vector3.new(0, -diam * 0.36, 0)
+		a1.Position = Vector3.new(0, -diam * 0.44, 0)
 		a1.Parent = orb
 
 		local tr = Instance.new("Trail")
 		tr.Attachment0 = a0
 		tr.Attachment1 = a1
-		tr.Lifetime = 0.16
-		tr.MinLength = 0.2
-		tr.LightEmission = 0.9
+		tr.Lifetime = 0.34
+		tr.MinLength = 0.1
+		tr.LightEmission = 1.0
 		tr.Color = ColorSequence.new(color, Color3.fromRGB(255, 255, 255))
-		tr.Transparency = NumberSequence.new(0.15, 1.0)
+		tr.WidthScale = NumberSequence.new(1.0, 0.05)
+		tr.Transparency = NumberSequence.new(0.08, 1.0)
 		tr.Parent = orb
 
 		orb.Parent = beamFXFolder
@@ -4334,7 +4376,7 @@ do
 			TargetModel = targetModel,
 			Speed = spd,
 			Elapsed = 0,
-			MaxTime = math.clamp((dist / spd) + 0.55, 0.28, 2.2),
+			MaxTime = math.clamp((dist / spd) + 0.85, 0.32, 2.5),
 			OnImpact = onImpact,
 		})
 	end
@@ -4354,7 +4396,7 @@ do
 				end
 				local toTarget = p.TargetPos - p.Pos
 				if toTarget.Magnitude > 0.2 then
-					p.Dir = p.Dir:Lerp(toTarget.Unit, math.clamp(dt * 14, 0, 1)).Unit
+					p.Dir = p.Dir:Lerp(toTarget.Unit, math.clamp(dt * 8.5, 0, 1)).Unit
 				end
 			end
 			p.Pos += p.Dir * (p.Speed * dt)
@@ -4397,15 +4439,16 @@ DroneBeamFXEvent.OnClientEvent:Connect(function(
 	local style = (type(fxData) == "table" and fxData.Style) or "Standard"
 	local beamColor = (type(fxData) == "table" and fxData.BeamColor) or Color3.fromRGB(115, 235, 255)
 	local bRadius = (type(fxData) == "table" and fxData.BulletRadius) or (style == "HeavySlug" and 2.7 or (style == "RapidBolt" and 1.1 or 1.45))
-	local bSpeed = (type(fxData) == "table" and fxData.BulletSpeed) or (style == "SniperBeam" and 390 or (style == "HeavySlug" and 215 or 265))
+	local bSpeed = (type(fxData) == "table" and fxData.BulletSpeed) or (style == "SniperBeam" and 330 or (style == "HeavySlug" and 205 or 235))
 
 	local isLocal = (shooterUserId == localPlayer.UserId)
 	local originPos = localPlanetPos
-	local fxColor = isLocal and beamColor or Color3.fromRGB(255, 115, 95)
+	local fxColor = isLocal and beamColor or ((type(fxData) == "table" and fxData.BeamColor) or Color3.fromRGB(255, 115, 95))
 
 	if isLocal then
 		if targetModel and targetModel.Parent and not destroyed then
 			activeDroneTarget = targetModel
+			spawnHitImpactFX(targetPos, beamColor, 4.2, nil, nil, 0.18)
 		elseif destroyed and activeDroneTarget == targetModel then
 			activeDroneTarget = nil
 		end
