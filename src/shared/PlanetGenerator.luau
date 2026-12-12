@@ -286,6 +286,53 @@ local function findCustomTemplate(folder: Instance, modelName: string): Instance
 	return nil
 end
 
+local DRONE_VISUAL_PALETTES: { [string]: { Hull: Color3, Trim: Color3, Glow: Color3, TexKey: string } } = {
+	Rapid = { Hull = Color3.fromRGB(38, 156, 232), Trim = Color3.fromRGB(24, 34, 54), Glow = Color3.fromRGB(88, 240, 255), TexKey = "DroneRapid" },
+	Heavy = { Hull = Color3.fromRGB(205, 52, 46), Trim = Color3.fromRGB(38, 30, 36), Glow = Color3.fromRGB(255, 195, 58), TexKey = "DroneHeavy" },
+	Sniper = { Hull = Color3.fromRGB(118, 64, 210), Trim = Color3.fromRGB(28, 24, 50), Glow = Color3.fromRGB(218, 138, 255), TexKey = "DroneSniper" },
+	Spread = { Hull = Color3.fromRGB(228, 148, 34), Trim = Color3.fromRGB(46, 34, 24), Glow = Color3.fromRGB(255, 232, 92), TexKey = "DroneSpread" },
+	Trapper = { Hull = Color3.fromRGB(36, 168, 102), Trim = Color3.fromRGB(24, 42, 34), Glow = Color3.fromRGB(110, 255, 175), TexKey = "DroneTrapper" },
+	Basic = { Hull = Color3.fromRGB(48, 132, 212), Trim = Color3.fromRGB(28, 38, 56), Glow = Color3.fromRGB(95, 235, 255), TexKey = "DroneBasic" },
+}
+
+local function getCustomDronePalette(modelName: string)
+	if modelName == "RapidPulse" or modelName == "TwinDrone" or modelName == "TripletDrone" or modelName == "StreamlinerDrone" or modelName == "MinigunVortex" or modelName == "TwinLaser" then
+		return DRONE_VISUAL_PALETTES.Rapid
+	elseif modelName == "HeavyCannon" or modelName == "DestroyerDrone" or modelName == "AnnihilatorDrone" or modelName == "HybridDrone" or modelName == "AnnihilatorCore" then
+		return DRONE_VISUAL_PALETTES.Heavy
+	elseif modelName == "LongRangeScout" or modelName == "SniperDrone" or modelName == "RangerDrone" or modelName == "StalkerDrone" or modelName == "OrbitalSniper" then
+		return DRONE_VISUAL_PALETTES.Sniper
+	elseif modelName == "SpreadShot" or modelName == "FlankDrone" or modelName == "PentaShotDrone" or modelName == "OctoDrone" then
+		return DRONE_VISUAL_PALETTES.Spread
+	elseif modelName == "StickyBomber" or modelName == "TrapperDrone" or modelName == "MegaC4Drone" or modelName == "ClusterSapperDrone" or modelName == "ClusterSapper" then
+		return DRONE_VISUAL_PALETTES.Trapper
+	end
+	return DRONE_VISUAL_PALETTES.Basic
+end
+
+local function applySurfaceTextureUrl(part: BasePart, texUrl: string?, tileStuds: number?)
+	if type(texUrl) ~= "string" or #texUrl <= 13 then
+		return
+	end
+	local studs = tileStuds or 6
+	for _, face in ipairs({
+		Enum.NormalId.Front,
+		Enum.NormalId.Back,
+		Enum.NormalId.Left,
+		Enum.NormalId.Right,
+		Enum.NormalId.Top,
+		Enum.NormalId.Bottom,
+	}) do
+		local tex = Instance.new("Texture")
+		tex.Texture = texUrl
+		tex.Face = face
+		tex.StudsPerTileU = studs
+		tex.StudsPerTileV = studs
+		tex.Transparency = 0.14
+		tex.Parent = part
+	end
+end
+
 -- Auto-loader for Studio-imported 3D FBX models placed under `ReplicatedStorage.CustomModels`
 function PlanetGenerator.TryCloneCustomModel(
 	modelName: string,
@@ -316,20 +363,48 @@ function PlanetGenerator.TryCloneCustomModel(
 
 	clonedModel.Name = "Custom_" .. modelName
 	local fallbackMat: Enum.Material? = nil
+	local fallbackColor: Color3? = nil
+	local fallbackTexUrl: string? = nil
+	local texturesTable = (AssetManifest :: any).Textures or {}
+	local isDroneAsset = string.find(modelName, "Drone", 1, true) ~= nil
+		or modelName == "RapidPulse"
+		or modelName == "HeavyCannon"
+		or modelName == "LongRangeScout"
+		or modelName == "SpreadShot"
+		or modelName == "StickyBomber"
+
 	if modelName == "Shape_Meteorite" or modelName == "Asteroid_Standard" then
 		fallbackMat = Enum.Material.Rock
+		fallbackColor = Color3.fromRGB(168, 132, 78)
+		fallbackTexUrl = texturesTable.AsteroidRock
 	elseif modelName == "Shape_CrystalComet" or modelName == "Asteroid_Crystal" then
 		fallbackMat = Enum.Material.Glacier
+		fallbackColor = Color3.fromRGB(235, 112, 132)
+		fallbackTexUrl = texturesTable.CrystalGeode
 	elseif modelName == "Shape_NebulaGeode" then
-		fallbackMat = Enum.Material.Cobblestone
+		fallbackMat = Enum.Material.Granite
+		fallbackColor = Color3.fromRGB(98, 92, 205)
+		fallbackTexUrl = texturesTable.CrystalGeode
 	elseif modelName == "Shape_RogueCore" then
 		fallbackMat = Enum.Material.CrackedLava
-	elseif string.find(modelName, "Drone", 1, true) or modelName == "RapidPulse" or modelName == "HeavyCannon" or modelName == "LongRangeScout" or modelName == "SpreadShot" or modelName == "StickyBomber" then
+		fallbackColor = Color3.fromRGB(128, 42, 118)
+		fallbackTexUrl = texturesTable.RogueLava
+	elseif isDroneAsset then
+		local dPal = getCustomDronePalette(modelName)
 		fallbackMat = Enum.Material.DiamondPlate
+		fallbackColor = dPal.Hull
+		fallbackTexUrl = texturesTable[dPal.TexKey]
+	elseif modelName == "Hub_DroneHangar" or modelName == "Hub_WarpGate" or modelName == "SpaceStation" then
+		fallbackMat = Enum.Material.Metal
+		fallbackColor = Color3.fromRGB(92, 128, 168)
+		fallbackTexUrl = texturesTable.HubMetalGrid
 	end
 
+	local dronePal = isDroneAsset and getCustomDronePalette(modelName) or nil
+	local partIdx = 0
 	for _, desc in ipairs(clonedModel:GetDescendants()) do
 		if desc:IsA("BasePart") then
+			partIdx += 1
 			desc.Anchored = true
 			desc.CanCollide = false
 			desc.Massless = true
@@ -349,11 +424,25 @@ function PlanetGenerator.TryCloneCustomModel(
 				if fallbackMat and desc.Material ~= Enum.Material.Neon then
 					desc.Material = fallbackMat
 				end
+				applySurfaceTextureUrl(desc, fallbackTexUrl, isDroneAsset and 4 or 10)
 				if isGolden then
-					desc.Color = Color3.fromRGB(255, 208, 48)
+					desc.Color = (partIdx % 3 == 0) and Color3.fromRGB(255, 238, 130) or Color3.fromRGB(255, 202, 46)
+				elseif dronePal then
+					local paintCol = tintColor or dronePal.Hull
+					if partIdx % 3 == 2 then
+						desc.Color = dronePal.Trim
+						desc.Material = Enum.Material.Metal
+					elseif partIdx % 4 == 0 then
+						desc.Color = dronePal.Glow
+						desc.Material = Enum.Material.Neon
+					else
+						desc.Color = paintCol
+					end
 				elseif tintColor then
-					local blend = (tintAlpha and tintAlpha > 0) and (tintAlpha :: number) or 0.78
+					local blend = (tintAlpha and tintAlpha > 0) and (tintAlpha :: number) or 0.85
 					desc.Color = desc.Color:Lerp(tintColor, blend)
+				elseif fallbackColor then
+					desc.Color = fallbackColor
 				end
 			end
 		end
@@ -1303,6 +1392,62 @@ local function attachProgressiveUpgradeModules(model: Model, resolvedId: string,
 	end
 end
 
+local function attachCustomDroneAccents(model: Model, pal: { Hull: Color3, Trim: Color3, Glow: Color3, TexKey: string }, isGolden: boolean?, scale: number)
+	local hasPrebakedTex = false
+	for _, desc in ipairs(model:GetDescendants()) do
+		if desc:IsA("MeshPart") and desc.TextureID ~= "" then
+			hasPrebakedTex = true
+			break
+		end
+	end
+	if hasPrebakedTex then
+		return
+	end
+	local boxCF, boxSize = model:GetBoundingBox()
+	local glowCol = isGolden and Color3.fromRGB(255, 240, 120) or pal.Glow
+	local trimCol = isGolden and Color3.fromRGB(115, 88, 28) or pal.Trim
+
+	-- Glowing cockpit dome on untextured single-mesh FBX drones
+	createPart({
+		Name = "SciFiCanopy",
+		Shape = Enum.PartType.Ball,
+		Size = Vector3.new(math.max(0.6, boxSize.X * 0.28), math.max(0.45, boxSize.Y * 0.36), math.max(0.8, boxSize.Z * 0.32)),
+		CFrame = boxCF * CFrame.new(0, boxSize.Y * 0.34, -boxSize.Z * 0.12),
+		Color = glowCol:Lerp(Color3.fromRGB(22, 34, 52), 0.25),
+		Material = Enum.Material.Glass,
+		Transparency = 0.15,
+		Parent = model,
+	})
+	-- Twin glowing engine thrusters & wingtip plasma rails
+	for _, sideSign in ipairs({ -1, 1 }) do
+		createPart({
+			Name = "SciFiThruster_" .. tostring(sideSign),
+			Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(0.42 * scale, math.max(0.48, boxSize.Y * 0.42), math.max(0.48, boxSize.Y * 0.42)),
+			CFrame = boxCF * CFrame.new(sideSign * boxSize.X * 0.17, -boxSize.Y * 0.05, boxSize.Z * 0.44) * CFrame.Angles(0, math.rad(90), 0),
+			Color = glowCol,
+			Material = Enum.Material.Neon,
+			Parent = model,
+		})
+		createPart({
+			Name = "SciFiWingRail_" .. tostring(sideSign),
+			Size = Vector3.new(0.24 * scale, 0.22 * scale, math.max(0.8, boxSize.Z * 0.36)),
+			CFrame = boxCF * CFrame.new(sideSign * boxSize.X * 0.46, 0, boxSize.Z * 0.04),
+			Color = glowCol,
+			Material = Enum.Material.Neon,
+			Parent = model,
+		})
+	end
+	createPart({
+		Name = "SciFiSpinePlate",
+		Size = Vector3.new(math.max(0.5, boxSize.X * 0.22), 0.22 * scale, math.max(1.0, boxSize.Z * 0.48)),
+		CFrame = boxCF * CFrame.new(0, boxSize.Y * 0.32, boxSize.Z * 0.18),
+		Color = trimCol,
+		Material = Enum.Material.Metal,
+		Parent = model,
+	})
+end
+
 function PlanetGenerator.BuildCompanionDroneModel(companionId: string, isGolden: boolean?, level: number?): Model
 	local resolvedId = LEGACY_VOXEL_CLASS_MAP[companionId] or companionId
 	local cDef = PlanetConfig.Companions[resolvedId] or PlanetConfig.Companions.BasicDrone
@@ -1310,11 +1455,13 @@ function PlanetGenerator.BuildCompanionDroneModel(companionId: string, isGolden:
 	local tierScale = 1.0 + tier * 0.14
 	local lvScale = 1.0 + math.clamp((tonumber(level) or 1) - 1, 0, 24) * 0.015
 	local totalScale = tierScale * lvScale
+	local dPal = getCustomDronePalette(resolvedId)
 
 	-- Check Studio-imported / Blender progressive 3D FBX model in ReplicatedStorage.CustomModels first!
-	local customDrone = tryCloneCustomModel(resolvedId, 4.9 * totalScale, nil, 0, isGolden)
+	local customDrone = tryCloneCustomModel(resolvedId, 4.9 * totalScale, dPal.Hull, 0.90, isGolden)
 	if customDrone then
 		customDrone.Name = "CustomDrone_" .. resolvedId
+		attachCustomDroneAccents(customDrone, dPal, isGolden, totalScale)
 		local cRoot = customDrone.PrimaryPart
 		if cRoot then
 			local muzzle = Instance.new("Attachment")
@@ -1328,9 +1475,10 @@ function PlanetGenerator.BuildCompanionDroneModel(companionId: string, isGolden:
 	-- Fallback: if exact Tier 2/3 model wasn't imported yet, clone its Parent custom mesh scaled up + progressive barrels!
 	local ancestorId = cDef.ParentId
 	while ancestorId do
-		local customParent = tryCloneCustomModel(ancestorId, 4.9 * totalScale, nil, 0, isGolden)
+		local customParent = tryCloneCustomModel(ancestorId, 4.9 * totalScale, dPal.Hull, 0.90, isGolden)
 		if customParent then
 			customParent.Name = "CustomUpgradedDrone_" .. resolvedId
+			attachCustomDroneAccents(customParent, dPal, isGolden, totalScale)
 			attachProgressiveUpgradeModules(customParent, resolvedId, cDef, totalScale)
 			local cRoot = customParent.PrimaryPart
 			if cRoot then
@@ -2022,13 +2170,112 @@ end
 -- ============================================================================
 -- 5. COMPLETE 3D PLANET MODEL GENERATOR (Uses Imported Planet_* Skins!)
 -- ============================================================================
+local function attachPlanetEvolutionUpgrades(model: Model, originCF: CFrame, radius: number, evoTier: number, atmoColor: Color3, ringColor: Color3)
+	if evoTier < 2 then
+		return
+	end
+	-- Tier 2+ (Lv.5+): Luminous Atmospheric Halo + Equatorial Ring + Evo Moon 1
+	createPart({
+		Name = "EvoAtmoHalo",
+		Shape = Enum.PartType.Ball,
+		Size = Vector3.new(radius * 2.16, radius * 2.16, radius * 2.16),
+		CFrame = originCF,
+		Color = atmoColor,
+		Material = Enum.Material.Neon,
+		Transparency = 0.87,
+		Parent = model,
+	})
+
+	local function buildEvoRing(prefix: string, ringR: number, segs: number, col: Color3, tiltCF: CFrame, thickness: number)
+		local segLen = (2 * math.pi * ringR) / segs * 1.12
+		for i = 1, segs do
+			local a = (i / segs) * math.pi * 2
+			createPart({
+				Name = prefix .. "_" .. i,
+				Size = Vector3.new(radius * thickness, radius * 0.045, segLen),
+				CFrame = originCF * tiltCF * CFrame.Angles(0, a, 0) * CFrame.new(ringR, 0, 0),
+				Color = (i % 3 == 0) and atmoColor or col,
+				Material = (i % 3 == 0) and Enum.Material.Neon or Enum.Material.Glass,
+				Transparency = 0.15,
+				Parent = model,
+			})
+		end
+	end
+
+	buildEvoRing("EvoRing1", radius * 1.48, 18, ringColor, CFrame.Angles(math.rad(14), 0, math.rad(10)), 0.12)
+
+	local maxEvoMoons = math.min(4, evoTier - 1)
+	for m = 1, maxEvoMoons do
+		local a = ((m - 1) / maxEvoMoons) * math.pi * 2 + 0.4
+		local d = radius * (1.88 + m * 0.18)
+		local y = ((m % 2 == 0) and 1 or -1) * (radius * 0.25)
+		createPart({
+			Name = "EvoMoon_" .. m,
+			Shape = Enum.PartType.Ball,
+			Size = Vector3.new(radius * 0.28, radius * 0.28, radius * 0.28),
+			CFrame = originCF * CFrame.new(math.cos(a) * d, y, math.sin(a) * d),
+			Color = (m % 2 == 0) and atmoColor:Lerp(Color3.fromRGB(235, 245, 255), 0.35) or ringColor,
+			Material = (m >= 3) and Enum.Material.Neon or Enum.Material.Glacier,
+			Parent = model,
+		})
+	end
+
+	if evoTier >= 3 then
+		-- Tier 3+ (Lv.15+): Super-Titan Dual Cross-Tilted Ring + Glowing Equatorial Belt
+		buildEvoRing("EvoRing2", radius * 1.66, 20, atmoColor, CFrame.Angles(math.rad(-26), 0, math.rad(-18)), 0.10)
+		createPart({
+			Name = "EvoEquatorBelt",
+			Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(radius * 0.16, radius * 2.08, radius * 2.08),
+			CFrame = originCF * CFrame.Angles(0, 0, math.rad(90)),
+			Color = atmoColor,
+			Material = Enum.Material.Neon,
+			Transparency = 0.45,
+			Parent = model,
+		})
+	end
+
+	if evoTier >= 4 then
+		-- Tier 4+ (Lv.30+): Starforge Sovereign Corona + 4 Orbital Defense Satellites
+		createPart({
+			Name = "EvoSolarCorona",
+			Shape = Enum.PartType.Ball,
+			Size = Vector3.new(radius * 2.34, radius * 2.34, radius * 2.34),
+			CFrame = originCF,
+			Color = Color3.fromRGB(255, 212, 85):Lerp(atmoColor, 0.45),
+			Material = Enum.Material.Neon,
+			Transparency = 0.89,
+			Parent = model,
+		})
+		for s = 1, 4 do
+			local sa = ((s - 1) / 4) * math.pi * 2
+			createPart({
+				Name = "EvoSentinel_" .. s,
+				Size = Vector3.new(radius * 0.18, radius * 0.18, radius * 0.32),
+				CFrame = originCF * CFrame.Angles(0, sa, 0) * CFrame.new(radius * 1.56, radius * 0.34, 0),
+				Color = Color3.fromRGB(255, 224, 92),
+				Material = Enum.Material.Neon,
+				Parent = model,
+			})
+		end
+	end
+
+	if evoTier >= 5 then
+		-- Tier 5 (Lv.45): Apex Dyson Galaxy Golden Containment Rings!
+		local goldCol = Color3.fromRGB(255, 212, 68)
+		buildEvoRing("EvoDysonRingA", radius * 1.82, 22, goldCol, CFrame.Angles(math.rad(68), math.rad(22), 0), 0.11)
+		buildEvoRing("EvoDysonRingB", radius * 1.82, 22, goldCol, CFrame.Angles(math.rad(-68), math.rad(-22), 0), 0.11)
+	end
+end
+
 function PlanetGenerator.BuildPlanetModel(
 	playerName: string,
 	look: any,
 	_unusedSpeciesId: string?,
 	_unusedEvoId: string?,
 	planetTierScale: number,
-	hideBillboard: boolean?
+	hideBillboard: boolean?,
+	evolutionTier: number?
 ): Model
 	local model = Instance.new("Model")
 	model.Name = "Planet_" .. playerName
@@ -2107,6 +2354,7 @@ function PlanetGenerator.BuildPlanetModel(
 		planetLight.Shadows = false
 		planetLight.Parent = pRoot
 
+		attachPlanetEvolutionUpgrades(model, originCF, radius, math.max(1, math.floor(evolutionTier or 1)), atmoColor, ringColor)
 		if not hideBillboard then
 			attachPlanetaryFlightVFX(pRoot, radius, atmoColor, ringColor)
 			attachPlanetWorldHUD(pRoot, model, radius, playerName, accentGlow)
@@ -2460,7 +2708,8 @@ function PlanetGenerator.BuildPlanetModel(
 		end
 	end
 
-	-- 8. World-Space Diep.io Planet Name, Level & Live HP Bar
+	-- 8. Level Milestone Planet Evolution Rings / Moons / Corona & World-Space HUD
+	attachPlanetEvolutionUpgrades(model, originCF, radius, math.max(1, math.floor(evolutionTier or 1)), atmoColor, ringColor)
 	if not hideBillboard then
 		attachPlanetWorldHUD(root, model, radius, playerName, accentGlow)
 	end

@@ -157,6 +157,29 @@ def sync_asset_manifest(cache: dict[str, str]) -> None:
                 text,
             )
 
+    # 3. Patch Custom Texture Pack if uploaded
+    tex_map = {
+        "DroneBasic": "assets/textures/drone_hull_basic.png",
+        "DroneRapid": "assets/textures/drone_hull_rapid.png",
+        "DroneHeavy": "assets/textures/drone_hull_heavy.png",
+        "DroneSniper": "assets/textures/drone_hull_sniper.png",
+        "DroneSpread": "assets/textures/drone_hull_spread.png",
+        "DroneTrapper": "assets/textures/drone_hull_trapper.png",
+        "AsteroidRock": "assets/textures/asteroid_rock.png",
+        "CrystalGeode": "assets/textures/crystal_geode.png",
+        "RogueLava": "assets/textures/rogue_lava.png",
+        "HubMetalGrid": "assets/textures/hub_metal_grid.png",
+        "PlanetSurface": "assets/textures/planet_surface_detail.png",
+        "UIForgeMetal": "assets/textures/ui_forge_metal.png",
+    }
+    for key, rel in tex_map.items():
+        if rel in cache:
+            text = re.sub(
+                rf'(\t{key}\s*=\s*)"rbxassetid://[^"]*"',
+                rf'\1"{cache[rel]}"',
+                text,
+            )
+
     MANIFEST_PATH.write_text(text, encoding="utf-8")
     print(f"SYNC updated {MANIFEST_PATH.relative_to(ROOT).as_posix()} from {len(cache)} cached assets.")
 
@@ -177,6 +200,8 @@ def main():
     for p in sorted((ROOT / "assets" / "skybox").glob("*.png")):
         targets.append((p, "Image"))
     for p in sorted((ROOT / "assets" / "ui" / "vectors").glob("*.png")):
+        targets.append((p, "Image"))
+    for p in sorted((ROOT / "assets" / "textures").glob("*.png")):
         targets.append((p, "Image"))
     for p in sorted((ROOT / "assets" / "sfx" / "custom").glob("*.wav")):
         targets.append((p, "Audio"))

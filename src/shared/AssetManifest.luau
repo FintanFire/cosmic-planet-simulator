@@ -6,14 +6,30 @@
 
 local AssetManifest = {}
 
--- 6-Face Deep-Space Nebula + Starfield Cubemap (defaulting to verified space skybox until cubemap faces upload)
+-- 6-Face Deep-Space Purple Galaxy Nebula Skybox (Verified bright Roblox Image IDs)
 AssetManifest.Skybox = {
-	Bk = "rbxassetid://103459716540800",
-	Dn = "rbxassetid://118730362291908",
-	Ft = "rbxassetid://94152307828868",
-	Lf = "rbxassetid://76422699621157",
-	Rt = "rbxassetid://89319919810443",
-	Up = "rbxassetid://123120870868143",
+	Bk = "rbxassetid://159454299",
+	Dn = "rbxassetid://159454296",
+	Ft = "rbxassetid://159454293",
+	Lf = "rbxassetid://159454288",
+	Rt = "rbxassetid://159454300",
+	Up = "rbxassetid://159454286",
+}
+
+-- Custom 512x512 Sci-Fi & Cosmic Textures (generated in assets/textures/*.png, run upload_roblox_assets.py to bind live IDs)
+AssetManifest.Textures = {
+	DroneBasic = "rbxassetid://",
+	DroneRapid = "rbxassetid://",
+	DroneHeavy = "rbxassetid://",
+	DroneSniper = "rbxassetid://",
+	DroneSpread = "rbxassetid://",
+	DroneTrapper = "rbxassetid://",
+	AsteroidRock = "rbxassetid://",
+	CrystalGeode = "rbxassetid://",
+	RogueLava = "rbxassetid://",
+	HubMetalGrid = "rbxassetid://",
+	PlanetSurface = "rbxassetid://",
+	UIForgeMetal = "rbxassetid://",
 }
 
 -- Expressive Classic Roblox Face Decals for Hub NPCs
@@ -46,21 +62,19 @@ AssetManifest.Animations = {
 	R15Wave = "rbxassetid://507770239",
 }
 
--- Official Roblox Catalog IDs for Unique R15 Hub NPCs (loaded via HumanoidDescription)
+-- Live Verified Roblox Marketplace IDs for Unique R15 Hub NPCs (loaded via HumanoidDescription)
 AssetManifest.CatalogOutfits = {
 	Hats = {
-		FieryHorns = 1340441,
-		BlackIronAntlers = 12851508,
-		CrownOfOmsis = 1217590,
-		KingOfNight = 17735345,
-		Wizard = 1049198,
-		Astronaut = 1081366,
-		PoliceCap = 1028793,
-		CheckeredFedora = 11738734,
-		SciFiHelmet = 35310136,
-		CyberHeadset = 16882954,
-		RobloxVisor = 912961,
-		RedCap = 102611803,
+		CyberSigilCrown = 12922571644,
+		CyberHeadphones = 14985764590,
+		AbyssHorns = 7485912398,
+		WickedHorns = 5621576440,
+		MushroomWizard = 4875714918,
+		OverseerWizard = 928828560,
+		AstronautHelmet = 1081366,
+		AstronautVisor = 5973905651,
+		WhiteRoseCrown = 4998742293,
+		PlumeraCrown = 73806172412277,
 	},
 	Hair = {
 		PalHair = 63690008,
@@ -69,32 +83,44 @@ AssetManifest.CatalogOutfits = {
 		GirlHair = 48474294,
 	},
 	Face = {
+		SamuraiVisor = 7391254943,
+		GreenNeonVisor = 6132620800,
+		BlueNeonVisor = 6127648562,
+		ColorShiftVisor = 6459545485,
+		BanditMask = 20642008,
 		StylishAviators = 376526673,
-		MotherboardVisor = 2309347317,
-		VintageGlasses = 4143016822,
-		BlackShades = 1096735,
+		OrangeShades = 376527500,
 	},
 	Back = {
-		ClassicSwordpack = 11425444,
-		SpineBackpack = 3302591859,
-		ParanormalBackpack = 4942702740,
-		TatteredCape = 12845358,
-	},
-	Neck = {
-		NeckHeadphones = 4599383915,
-		JadePendant = 376527115,
+		CyberJetpackWings = 14148489827,
+		DivineWingArmor = 113768037040946,
+		SeraphWing = 11725736975,
+		CursedFlames = 3756389957,
+		LinkedSwordBack = 17337169716,
+		NetheriteSword = 124998908508519,
 	},
 	Shoulders = {
-		SpiderCola = 3164811019,
+		SCPRightArmor = 11515333598,
+		SCPLeftArmor = 11515337829,
+		PaladinRightArmor = 11398507661,
+		ScarfWrapArmor = 86234433480708,
 	},
 	Shirts = {
+		CyberVamp = 6170187890,
+		CyberBlackJacket = 5748563757,
+		CyberWhiteSleeve = 14170222665,
+		RobloxJacket = 607785314,
+		BluePlaid = 398635081,
+		PastelStarburst = 398634295,
 		MotoBlue = 144076358,
 		DenimHoodie = 398633584,
-		ClassicShirt = 382537569,
 	},
 	Pants = {
+		CyberCargos = 6492207261,
+		SkaterPants = 398635338,
+		BlackSneakers = 382538503,
+		BlackWhiteShoes = 398633812,
 		DarkJeans = 144076760,
-		WhiteShoesJeans = 382537950,
 	},
 }
 

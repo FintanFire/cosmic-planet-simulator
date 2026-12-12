@@ -57,6 +57,7 @@ local diepHUD: { [string]: any } = {
 	StorePurchase = Remotes:WaitForChild("StorePurchase") :: RemoteEvent,
 	KillFeed = Remotes:WaitForChild("KillFeed") :: RemoteEvent,
 	BossTelegraphFX = Remotes:WaitForChild("BossTelegraphFX") :: RemoteEvent,
+	DamageTickFX = Remotes:WaitForChild("DamageTickFX") :: RemoteEvent,
 	WasInSpaceArena = false,
 	WasBoosting = false,
 	LastBoostSfx = 0,
@@ -330,6 +331,7 @@ local function getRotationSpeedValue(): number
 end
 
 local function getLocalPlanetScaleFactor(): number
+	local evoSpec = PlanetConfig.GetPlanetEvolutionTier(currentState.Level or 1)
 	local sum = 0
 	if type(currentState.PlanetUpgrades) == "table" then
 		for _, lvl in pairs(currentState.PlanetUpgrades) do
@@ -338,7 +340,7 @@ local function getLocalPlanetScaleFactor(): number
 	end
 	local rankDef = PlanetConfig.PlanetaryRanks[currentState.RankIndex or 1] or PlanetConfig.PlanetaryRanks[1]
 	local rankBonus = rankDef.SizeBonus or 0
-	return 1.0 + math.min(sum * 0.018 + rankBonus, 1.85)
+	return evoSpec.ScaleMult * (1.0 + math.min(sum * 0.015 + rankBonus * 0.35, 0.75))
 end
 
 -- ============================================================================
@@ -461,7 +463,7 @@ local function computePlanetSignature(): string
 	local cc = l.CloudColor or { 0, 0, 0 }
 	local rgc = l.RingColor or { 0, 0, 0 }
 	return string.format(
-		"%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%.3f|%d_%d_%d|%d_%d_%d|%d_%d_%d|%d_%d_%d|%d_%d_%d|%d_%d_%d|%d_%d_%d",
+		"%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%d|%.3f|%d_%d_%d|%d_%d_%d|%d_%d_%d|%d_%d_%d|%d_%d_%d|%d_%d_%d|%d_%d_%d",
 		tostring(l.PlanetName),
 		tostring(l.Biome),
 		tostring(l.CoreShape),
@@ -475,6 +477,7 @@ local function computePlanetSignature(): string
 		tostring(l.RockMaterial),
 		tostring(currentState.SpeciesId),
 		tostring(currentState.ActiveEvolutionId),
+		PlanetConfig.GetPlanetEvolutionTier(currentState.Level or 1).Tier,
 		getLocalPlanetScaleFactor(),
 		wc[1] or 0, wc[2] or 0, wc[3] or 0,
 		lc[1] or 0, lc[2] or 0, lc[3] or 0,
@@ -606,10 +609,39 @@ local UITheme = {
 }
 
 function UITheme.StyleSlatePanel(frame: GuiObject, radius: number?)
+	local rad = radius or 16
 	frame.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	addCorner(frame, radius or 16)
+	addCorner(frame, rad)
 	addBorderStroke(frame, UITheme.Outline, 3.2)
 	addGradient(frame, UITheme.SlateTop, UITheme.SlateBot, 90)
+
+	if not frame:FindFirstChild("ForgeInnerRim") then
+		local rim = Instance.new("Frame")
+		rim.Name = "ForgeInnerRim"
+		rim.Size = UDim2.new(1, -6, 1, -6)
+		rim.Position = UDim2.new(0, 3, 0, 3)
+		rim.BackgroundTransparency = 1
+		rim.ZIndex = math.max(1, frame.ZIndex)
+		rim.Parent = frame
+		addCorner(rim, math.max(4, rad - 3))
+		local rimStroke = Instance.new("UIStroke")
+		rimStroke.Color = Color3.fromRGB(108, 174, 240)
+		rimStroke.Thickness = 1.25
+		rimStroke.Transparency = 0.56
+		rimStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		rimStroke.Parent = rim
+
+		local topSpec = Instance.new("Frame")
+		topSpec.Name = "ForgeTopSpecular"
+		topSpec.Size = UDim2.new(1, -18, 0, 2)
+		topSpec.Position = UDim2.new(0, 9, 0, 2)
+		topSpec.BackgroundColor3 = Color3.fromRGB(178, 224, 255)
+		topSpec.BackgroundTransparency = 0.62
+		topSpec.BorderSizePixel = 0
+		topSpec.ZIndex = math.max(1, frame.ZIndex)
+		topSpec.Parent = frame
+		addCorner(topSpec, 2)
+	end
 end
 
 function UITheme.StyleBevelButton(btn: TextButton, paletteKey: string, radius: number?): UIStroke
@@ -807,13 +839,15 @@ local function refreshShowroomAndActivePlanetModels()
 			if localActivePlanetModel then
 				localActivePlanetModel:Destroy()
 			end
+			local evoTier = PlanetConfig.GetPlanetEvolutionTier(currentState.Level or 1).Tier
 			local newActive = PlanetGenerator.BuildPlanetModel(
 				localPlayer.DisplayName,
 				currentState.Look,
 				nil,
 				nil,
 				getLocalPlanetScaleFactor(),
-				true
+				true,
+				evoTier
 			)
 			newActive:PivotTo(CFrame.new(localPlanetPos) * CFrame.Angles(0, spinAngle, math.rad(8)))
 			newActive.Parent = activeClientPlanetFolder
@@ -3164,16 +3198,17 @@ do
 	leftScrollList.SortOrder = Enum.SortOrder.LayoutOrder
 	leftScrollList.Parent = leftScroll
 
-	-- Section 1: 4 Vertical Roll Pod Cards (Styled exactly like the 4 top row cards in the screenshot!)
+	-- Section 1: 4 Vertical Roll Pod Cards (Auto-sized so Tier 1..4 never overlap Owned Drones!)
 	local podSectionRow = Instance.new("Frame")
 	podSectionRow.LayoutOrder = 1
-	podSectionRow.Size = UDim2.new(1, -4, 0, 154)
+	podSectionRow.Size = UDim2.new(1, -4, 0, 148)
+	podSectionRow.AutomaticSize = Enum.AutomaticSize.Y
 	podSectionRow.BackgroundTransparency = 1
 	podSectionRow.Parent = leftScroll
 
 	local podGrid = Instance.new("UIGridLayout")
-	podGrid.CellSize = UDim2.new(0, 118, 0, 148)
-	podGrid.CellPadding = UDim2.new(0, 8, 0, 8)
+	podGrid.CellSize = UDim2.new(0, 108, 0, 148)
+	podGrid.CellPadding = UDim2.new(0, 6, 0, 8)
 	podGrid.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	podGrid.SortOrder = Enum.SortOrder.LayoutOrder
 	podGrid.Parent = podSectionRow
@@ -5928,6 +5963,67 @@ do
 	end)
 end
 
+-- Damage Flash Tick, Elastic Recoil Bounce & Mutual Body Ram Feedback
+do
+	local function flashModelRed(mdl: Model?)
+		if not mdl or not mdl.Parent then
+			return
+		end
+		local hl = mdl:FindFirstChild("DamageFlashHL") :: Highlight?
+		if not hl then
+			hl = Instance.new("Highlight")
+			hl.Name = "DamageFlashHL"
+			hl.DepthMode = Enum.HighlightDepthMode.Occluded
+			hl.Parent = mdl
+		end
+		hl.FillColor = Color3.fromRGB(255, 38, 38)
+		hl.OutlineColor = Color3.fromRGB(255, 138, 112)
+		hl.FillTransparency = 0.14
+		hl.OutlineTransparency = 0.06
+		TweenService:Create(hl, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			FillTransparency = 1,
+			OutlineTransparency = 1,
+		}):Play()
+	end
+
+	diepHUD.DamageTickFX.OnClientEvent:Connect(function(data: any)
+		if type(data) ~= "table" then
+			return
+		end
+		flashModelRed(localActivePlanetModel)
+		if typeof(data.TargetModel) == "Instance" and data.TargetModel:IsA("Model") then
+			flashModelRed(data.TargetModel)
+		end
+
+		local awayDir = Vector3.new(0, 0, 1)
+		if typeof(data.SourcePos) == "Vector3" then
+			local delta = localPlanetPos - data.SourcePos
+			if delta.Magnitude > 0.1 then
+				awayDir = delta.Unit
+			end
+		end
+		local kb = tonumber(data.KnockbackForce) or 0
+		if kb > 0 then
+			localVelocity += awayDir * kb
+		end
+		diepHUD.DamageBounceAt = os.clock()
+		diepHUD.DamageBounceDir = awayDir
+		diepHUD.DamageBounceAmp = (data.IsBodyRam == true) and 4.8 or 2.2
+
+		local selfDmg = tonumber(data.SelfDamage) or 0
+		if selfDmg > 0 then
+			local txt = "-" .. PlanetConfig.FormatNumber(selfDmg)
+			spawnHitImpactFX(localPlanetPos + Vector3.new(0, 12, 0), Color3.fromRGB(255, 48, 48), 4.8, txt, Color3.fromRGB(255, 72, 72), 0.45)
+		end
+		if data.IsBodyRam == true then
+			diepHUD.PlayKenneySFX("explosionCrunch_000.ogg", 0.28, 1.25)
+			diepHUD.AddScreenShake(0.68)
+		else
+			diepHUD.AddScreenShake(0.28)
+		end
+	end)
+end
+
 DroneBeamFXEvent.OnClientEvent:Connect(function(
 	shooterUserId: number,
 	targetModel: Model?,
@@ -7358,8 +7454,20 @@ RunService.RenderStepped:Connect(function(dt: number)
 		* CFrame.Angles(currentBankPitch, 0, currentBankRoll)
 		* CFrame.Angles(0, spinAngle - camCtrl.Yaw, math.rad(8))
 
+	local bounceOffset = Vector3.zero
+	if diepHUD.DamageBounceAt then
+		local bt = os.clock() - (diepHUD.DamageBounceAt :: number)
+		if bt < 0.36 then
+			local bDir = typeof(diepHUD.DamageBounceDir) == "Vector3" and diepHUD.DamageBounceDir or Vector3.new(0, 1, 0)
+			local bAmp = tonumber(diepHUD.DamageBounceAmp) or 3.0
+			bounceOffset = bDir * (math.sin(bt * 34) * math.exp(-bt * 11) * bAmp)
+		else
+			diepHUD.DamageBounceAt = nil
+		end
+	end
+
 	if localActivePlanetModel then
-		localActivePlanetModel:PivotTo(CFrame.new(localPlanetPos) * planetTiltCF)
+		localActivePlanetModel:PivotTo(CFrame.new(localPlanetPos + bounceOffset) * planetTiltCF)
 		local rootPart = localActivePlanetModel.PrimaryPart
 		if rootPart then
 			local wake = rootPart:FindFirstChild("PlanetarySlipstreamVFX") :: ParticleEmitter?

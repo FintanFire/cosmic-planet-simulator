@@ -72,6 +72,7 @@ local extraRemotes = {
 	StorePurchase = makeRemoteEvent("StorePurchase"),
 	KillFeed = makeRemoteEvent("KillFeed"),
 	BossTelegraphFX = makeRemoteEvent("BossTelegraphFX"),
+	DamageTickFX = makeRemoteEvent("DamageTickFX"),
 }
 local extraModules = {
 	Prog = require(script.Parent:WaitForChild("ProgressionManager")),
@@ -674,10 +675,11 @@ local function syncStateToClient(player: Player)
 end
 
 local function getPlanetScaleFactor(state: PlayerState): number
-	local lvlBonus = math.max(0, (state.Level or 1) - 1) * 0.022
+	local evoSpec = PlanetConfig.GetPlanetEvolutionTier(state.Level or 1)
+	local lvlBonus = math.max(0, (state.Level or 1) - 1) * 0.016
 	local rankDef = PlanetConfig.PlanetaryRanks[state.RankIndex] or PlanetConfig.PlanetaryRanks[1]
 	local rankBonus = rankDef.SizeBonus or 0
-	return 1.0 + math.min(lvlBonus + rankBonus * 0.45, 1.35)
+	return evoSpec.ScaleMult * (1.0 + math.min(lvlBonus + rankBonus * 0.35, 0.75))
 end
 
 local function rebuildPlayerPlanet(player: Player)
@@ -697,13 +699,16 @@ local function rebuildPlayerPlanet(player: Player)
 	end
 
 	local scaleFactor = getPlanetScaleFactor(state)
+	local evoSpec = PlanetConfig.GetPlanetEvolutionTier(state.Level or 1)
 
 	local model = PlanetGenerator.BuildPlanetModel(
 		player.DisplayName,
 		state.Look,
 		nil,
 		nil,
-		scaleFactor
+		scaleFactor,
+		nil,
+		evoSpec.Tier
 	)
 	model:SetAttribute("OwnerUserId", player.UserId)
 	model:SetAttribute("IsCloaked", state.IsCloaked)
@@ -1738,6 +1743,7 @@ local function grantPlayerXP(player: Player, state: PlayerState, xpGain: number)
 	state.XP += cleanXP
 	state.TotalScore += cleanXP
 
+	local prevEvo = PlanetConfig.GetPlanetEvolutionTier(state.Level)
 	local leveledUp = false
 	local levelsGainedNow = 0
 	local maxLv = PlanetConfig.MaxPlayerLevel or 45
@@ -1770,7 +1776,17 @@ local function grantPlayerXP(player: Player, state: PlayerState, xpGain: number)
 	state.BestLevel = math.max(state.BestLevel or 1, state.Level)
 	state.BestScore = math.max(state.BestScore or 0, math.floor(math.max(state.TotalScore or 0, state.PlanetValueScore or 0)))
 	if leveledUp then
-		extraRemotes.SoundCue:FireClient(player, "LevelUp", 1.0)
+		local newEvo = PlanetConfig.GetPlanetEvolutionTier(state.Level)
+		if newEvo.Tier > prevEvo.Tier then
+			extraRemotes.SoundCue:FireClient(player, "ClassEvolve", 1.12)
+			NotificationEvent:FireClient(
+				player,
+				string.format("🌍 PLANET EVOLVED TO TIER %d: %s! Larger Planet & New Orbital Rings!", newEvo.Tier, string.upper(newEvo.Name)),
+				Color3.fromRGB(85, 245, 255)
+			)
+		else
+			extraRemotes.SoundCue:FireClient(player, "LevelUp", 1.0)
+		end
 		local doneContracts = extraModules.Prog.RecordContractProgress(state, "LevelsGained", levelsGainedNow)
 		for _, cTitle in ipairs(doneContracts) do
 			extraRemotes.SoundCue:FireClient(player, "ContractComplete", 1.0)
@@ -2015,7 +2031,17 @@ local function applyBotDamage(attacker: Player?, attackerState: PlayerState?, bo
 	return dmg, destroyed
 end
 
-local function applyPvPDamage(attacker: Player?, attackerState: PlayerState?, victim: Player, rawDmg: number, externalKillerName: string?): (number, boolean)
+local function applyPvPDamage(
+	attacker: Player?,
+	attackerState: PlayerState?,
+	victim: Player,
+	rawDmg: number,
+	externalKillerName: string?,
+	sourcePos: Vector3?,
+	isBodyRam: boolean?,
+	ramTargetModel: Model?,
+	knockbackOverride: number?
+): (number, boolean)
 	local vState = playerStates[victim]
 	if not vState or not vState.InSpaceArena or victim == attacker then
 		return 0, false
@@ -2034,6 +2060,14 @@ local function applyPvPDamage(attacker: Player?, attackerState: PlayerState?, vi
 			vState.PlanetModel:SetAttribute("IsCloaked", false)
 		end
 	end
+
+	extraRemotes.DamageTickFX:FireClient(victim, {
+		SelfDamage = dmg,
+		SourcePos = sourcePos or (attackerState and attackerState.PlanetPosition or nil),
+		KnockbackForce = knockbackOverride or (isBodyRam and 92 or 0),
+		IsBodyRam = (isBodyRam == true),
+		TargetModel = ramTargetModel or (attackerState and attackerState.PlanetModel or nil),
+	})
 
 	local destroyed = (vState.HP <= 0)
 	if destroyed then
@@ -4031,7 +4065,7 @@ task.spawn(function()
 					applyPvPDamage(nil, nil, player, 12)
 				end
 
-				-- Rammer Planet Body Collision Damage (Shapes + Rival Planets)
+				-- Rammer Planet Body Collision Damage (Shapes, Rival Planets, Bots, Boss & Pylons)
 				local planetRad = 18 * getPlanetScaleFactor(state)
 				local bodyDmg = state.Rates.BodyDamage or 24
 				if (now - (state.LastRamTime or 0)) >= 0.35 then
@@ -4039,35 +4073,85 @@ task.spawn(function()
 					if #nearbyShapes > 0 then
 						state.LastRamTime = now
 						for _, item in ipairs(nearbyShapes) do
-							applyDamageToNode(player, state, item.Model, item.Root, bodyDmg, math.max(1, state.Rates.DrillPower or 1))
-							if now >= (state.ShieldUntil or 0) then
-								local selfChip = math.max(1, math.floor(12 / (1 + (state.PlanetUpgrades.BodyDamage or 0) * 0.45)))
-								state.HP = math.max(1, state.HP - selfChip)
-								state.LastDamageTime = now
-								syncPlanetWorldHUD(state)
+							local _, shapeBroken = applyDamageToNode(player, state, item.Model, item.Root, bodyDmg, math.max(1, state.Rates.DrillPower or 1))
+							local nodeType = tostring(item.Model:GetAttribute("NodeType") or "Meteorite")
+							local baseShapeDmg = (nodeType == "RogueCore") and 42
+								or ((nodeType == "NebulaGeode") and 26
+								or ((nodeType == "CrystalComet") and 16 or 9))
+							local selfContactDmg = math.max(2, math.floor(baseShapeDmg / (1 + (state.PlanetUpgrades.BodyDamage or 0) * 0.25) + 0.5))
+							applyPvPDamage(
+								nil,
+								nil,
+								player,
+								selfContactDmg,
+								item.Model.Name,
+								item.Root.Position,
+								true,
+								shapeBroken and nil or item.Model,
+								78
+							)
+							if not state.InSpaceArena then
+								break
 							end
 						end
 					end
 
-					for rivalPlr, rState in pairs(playerStates) do
-						if rivalPlr ~= player and rState.InSpaceArena then
-							local rivalRad = 18 * getPlanetScaleFactor(rState)
-							if (state.PlanetPosition - rState.PlanetPosition).Magnitude <= (planetRad + rivalRad - 2) then
-								state.LastRamTime = now
-								applyPvPDamage(player, state, rivalPlr, bodyDmg)
-								applyPvPDamage(rivalPlr, rState, player, rState.Rates.BodyDamage or 24)
+					if state.InSpaceArena then
+						for rivalPlr, rState in pairs(playerStates) do
+							if rivalPlr ~= player and rState.InSpaceArena then
+								local rivalRad = 18 * getPlanetScaleFactor(rState)
+								if (state.PlanetPosition - rState.PlanetPosition).Magnitude <= (planetRad + rivalRad - 2) then
+									state.LastRamTime = now
+									local rivalPos = rState.PlanetPosition
+									local myPos = state.PlanetPosition
+									applyPvPDamage(player, state, rivalPlr, bodyDmg, nil, myPos, true, state.PlanetModel, 98)
+									applyPvPDamage(rivalPlr, rState, player, rState.Rates.BodyDamage or 24, nil, rivalPos, true, rState.PlanetModel, 98)
+								end
 							end
 						end
 					end
 
-					for _, bot in pairs(aiBots) do
-						if bot.Alive then
-							local botRad = 18 * math.clamp(0.95 + ((bot.Level or 1) - 1) * 0.025, 0.95, 2.2)
-							if (state.PlanetPosition - bot.Position).Magnitude <= (planetRad + botRad - 2) then
-								state.LastRamTime = now
-								applyBotDamage(player, state, bot, bodyDmg)
-								applyPvPDamage(nil, nil, player, bot.BodyDamage or 22, bot.Name)
+					if state.InSpaceArena then
+						for _, bot in pairs(aiBots) do
+							if bot.Alive then
+								local botRad = 18 * math.clamp(0.95 + ((bot.Level or 1) - 1) * 0.025, 0.95, 2.2)
+								if (state.PlanetPosition - bot.Position).Magnitude <= (planetRad + botRad - 2) then
+									state.LastRamTime = now
+									local _, botDead = applyBotDamage(player, state, bot, bodyDmg)
+									applyPvPDamage(
+										nil,
+										nil,
+										player,
+										bot.BodyDamage or 22,
+										bot.Name,
+										bot.Position,
+										true,
+										botDead and nil or bot.PlanetModel,
+										96
+									)
+								end
 							end
+						end
+					end
+
+					if state.InSpaceArena then
+						for _, pEntry in ipairs(extraModules.Boss.GetActivePylons()) do
+							local pyPos = pEntry.Root.Position
+							if (state.PlanetPosition - pyPos).Magnitude <= (planetRad + 10) then
+								state.LastRamTime = now
+								local _, pyBroken = extraModules.Boss.ApplyPylonDamage(player, pEntry.Model, bodyDmg)
+								applyPvPDamage(nil, nil, player, 28, "Boss Shield Pylon", pyPos, true, pyBroken and nil or pEntry.Model, 110)
+								break
+							end
+						end
+					end
+
+					if state.InSpaceArena then
+						local activeBoss = extraModules.Boss.GetActiveBoss()
+						if activeBoss and (state.PlanetPosition - activeBoss.Position).Magnitude <= (planetRad + 22) then
+							state.LastRamTime = now
+							extraModules.Boss.ApplyDamage(player, bodyDmg)
+							applyPvPDamage(nil, nil, player, 46, activeBoss.Name, activeBoss.Position, true, activeBoss.Model, 125)
 						end
 					end
 				end

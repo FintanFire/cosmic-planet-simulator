@@ -247,10 +247,10 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		child:Destroy()
 	end
 
-	Lighting.ClockTime = 0.0
-	Lighting.Ambient = Color3.fromRGB(115, 124, 148)
-	Lighting.OutdoorAmbient = Color3.fromRGB(132, 142, 166)
-	Lighting.Brightness = 1.25
+	Lighting.ClockTime = 14.0
+	Lighting.Ambient = Color3.fromRGB(115, 128, 158)
+	Lighting.OutdoorAmbient = Color3.fromRGB(132, 146, 174)
+	Lighting.Brightness = 1.35
 	Lighting.GlobalShadows = false
 	Lighting.EnvironmentSpecularScale = 0.0
 	Lighting.EnvironmentDiffuseScale = 0.35
@@ -804,11 +804,12 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		FaceAssetId = AssetManifest.NPCFaceIds.WinningSmile,
 		SkinColor = Color3.fromRGB(246, 206, 170),
 		PantsColor = Color3.fromRGB(48, 56, 76),
-		ShirtId = AssetManifest.CatalogOutfits.Shirts.ClassicShirt,
-		PantsId = AssetManifest.CatalogOutfits.Pants.DarkJeans,
-		HatAccessory = tostring(AssetManifest.CatalogOutfits.Hats.SciFiHelmet),
-		FaceAccessory = tostring(AssetManifest.CatalogOutfits.Face.MotherboardVisor),
-		BackAccessory = tostring(AssetManifest.CatalogOutfits.Back.ParanormalBackpack),
+		ShirtId = AssetManifest.CatalogOutfits.Shirts.RobloxJacket,
+		PantsId = AssetManifest.CatalogOutfits.Pants.BlackSneakers,
+		HatAccessory = tostring(AssetManifest.CatalogOutfits.Hats.AstronautVisor),
+		FaceAccessory = tostring(AssetManifest.CatalogOutfits.Face.BlueNeonVisor),
+		BackAccessory = tostring(AssetManifest.CatalogOutfits.Back.CyberJetpackWings),
+		ShouldersAccessory = tostring(AssetManifest.CatalogOutfits.Shoulders.SCPRightArmor) .. "," .. tostring(AssetManifest.CatalogOutfits.Shoulders.SCPLeftArmor),
 	})
 
 	-- ========================================================================
@@ -863,12 +864,12 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		FaceAssetId = AssetManifest.NPCFaceIds.Wink,
 		SkinColor = Color3.fromRGB(252, 218, 196),
 		PantsColor = Color3.fromRGB(42, 24, 58),
-		ShirtId = AssetManifest.CatalogOutfits.Shirts.DenimHoodie,
-		PantsId = AssetManifest.CatalogOutfits.Pants.WhiteShoesJeans,
-		HatAccessory = tostring(AssetManifest.CatalogOutfits.Hats.CrownOfOmsis),
+		ShirtId = AssetManifest.CatalogOutfits.Shirts.PastelStarburst,
+		PantsId = AssetManifest.CatalogOutfits.Pants.CyberCargos,
+		HatAccessory = tostring(AssetManifest.CatalogOutfits.Hats.WhiteRoseCrown),
 		HairAccessory = tostring(AssetManifest.CatalogOutfits.Hair.GirlHair),
-		FaceAccessory = tostring(AssetManifest.CatalogOutfits.Face.VintageGlasses),
-		NeckAccessory = tostring(AssetManifest.CatalogOutfits.Neck.JadePendant),
+		FaceAccessory = tostring(AssetManifest.CatalogOutfits.Face.ColorShiftVisor),
+		BackAccessory = tostring(AssetManifest.CatalogOutfits.Back.SeraphWing),
 	})
 
 	-- ========================================================================
@@ -908,11 +909,11 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		FaceAssetId = AssetManifest.NPCFaceIds.Confident,
 		SkinColor = Color3.fromRGB(240, 200, 168),
 		PantsColor = Color3.fromRGB(26, 38, 66),
-		ShirtId = AssetManifest.CatalogOutfits.Shirts.MotoBlue,
-		PantsId = AssetManifest.CatalogOutfits.Pants.DarkJeans,
-		HatAccessory = tostring(AssetManifest.CatalogOutfits.Hats.PoliceCap),
-		FaceAccessory = tostring(AssetManifest.CatalogOutfits.Face.StylishAviators),
-		NeckAccessory = tostring(AssetManifest.CatalogOutfits.Neck.NeckHeadphones),
+		ShirtId = AssetManifest.CatalogOutfits.Shirts.CyberBlackJacket,
+		PantsId = AssetManifest.CatalogOutfits.Pants.BlackWhiteShoes,
+		HatAccessory = tostring(AssetManifest.CatalogOutfits.Hats.CyberHeadphones),
+		FaceAccessory = tostring(AssetManifest.CatalogOutfits.Face.GreenNeonVisor),
+		ShouldersAccessory = tostring(AssetManifest.CatalogOutfits.Shoulders.SCPRightArmor) .. "," .. tostring(AssetManifest.CatalogOutfits.Shoulders.SCPLeftArmor),
 	})
 
 	-- ========================================================================
@@ -949,14 +950,15 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		FacingPos = hubCenter + Vector3.new(0, 3, 52),
 		ArmorColor = Color3.fromRGB(28, 164, 102),
 		VisorColor = Color3.fromRGB(88, 248, 165),
-		UserId = 734385521, -- Loads real Roblox Avatar look with automatic R15 fallback!
 		FaceAssetId = AssetManifest.NPCFaceIds.EpicGrin,
 		SkinColor = Color3.fromRGB(235, 192, 152),
 		PantsColor = Color3.fromRGB(24, 52, 42),
-		ShirtId = AssetManifest.CatalogOutfits.Shirts.DenimHoodie,
-		PantsId = AssetManifest.CatalogOutfits.Pants.DarkJeans,
-		HatAccessory = tostring(AssetManifest.CatalogOutfits.Hats.KingOfNight),
-		BackAccessory = tostring(AssetManifest.CatalogOutfits.Back.TatteredCape),
+		ShirtId = AssetManifest.CatalogOutfits.Shirts.CyberWhiteSleeve,
+		PantsId = AssetManifest.CatalogOutfits.Pants.SkaterPants,
+		HatAccessory = tostring(AssetManifest.CatalogOutfits.Hats.CyberSigilCrown),
+		FaceAccessory = tostring(AssetManifest.CatalogOutfits.Face.StylishAviators),
+		BackAccessory = tostring(AssetManifest.CatalogOutfits.Back.DivineWingArmor),
+		ShouldersAccessory = tostring(AssetManifest.CatalogOutfits.Shoulders.PaladinRightArmor),
 	})
 
 	-- ========================================================================
@@ -982,10 +984,10 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		SkinColor = Color3.fromRGB(245, 210, 178),
 		PantsColor = Color3.fromRGB(32, 42, 68),
 		ShirtId = AssetManifest.CatalogOutfits.Shirts.MotoBlue,
-		PantsId = AssetManifest.CatalogOutfits.Pants.WhiteShoesJeans,
-		HatAccessory = tostring(AssetManifest.CatalogOutfits.Hats.CheckeredFedora),
-		FaceAccessory = tostring(AssetManifest.CatalogOutfits.Face.BlackShades),
-		ShouldersAccessory = tostring(AssetManifest.CatalogOutfits.Shoulders.SpiderCola),
+		PantsId = AssetManifest.CatalogOutfits.Pants.BlackSneakers,
+		HatAccessory = tostring(AssetManifest.CatalogOutfits.Hats.AstronautHelmet),
+		FaceAccessory = tostring(AssetManifest.CatalogOutfits.Face.OrangeShades),
+		BackAccessory = tostring(AssetManifest.CatalogOutfits.Back.CursedFlames),
 	})
 
 	-- ========================================================================
@@ -1010,10 +1012,12 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		FaceAssetId = AssetManifest.NPCFaceIds.Determined,
 		SkinColor = Color3.fromRGB(242, 202, 166),
 		PantsColor = Color3.fromRGB(48, 24, 30),
-		ShirtId = AssetManifest.CatalogOutfits.Shirts.ClassicShirt,
-		PantsId = AssetManifest.CatalogOutfits.Pants.DarkJeans,
-		HatAccessory = tostring(AssetManifest.CatalogOutfits.Hats.FieryHorns),
-		BackAccessory = tostring(AssetManifest.CatalogOutfits.Back.ClassicSwordpack),
+		ShirtId = AssetManifest.CatalogOutfits.Shirts.CyberVamp,
+		PantsId = AssetManifest.CatalogOutfits.Pants.BlackWhiteShoes,
+		HatAccessory = tostring(AssetManifest.CatalogOutfits.Hats.AbyssHorns),
+		FaceAccessory = tostring(AssetManifest.CatalogOutfits.Face.SamuraiVisor),
+		BackAccessory = tostring(AssetManifest.CatalogOutfits.Back.NetheriteSword),
+		ShouldersAccessory = tostring(AssetManifest.CatalogOutfits.Shoulders.PaladinRightArmor),
 	})
 
 	-- ========================================================================
@@ -1035,11 +1039,12 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		FaceAssetId = AssetManifest.NPCFaceIds.Smile,
 		SkinColor = Color3.fromRGB(250, 214, 180),
 		PantsColor = Color3.fromRGB(32, 46, 78),
-		ShirtId = AssetManifest.CatalogOutfits.Shirts.DenimHoodie,
-		PantsId = AssetManifest.CatalogOutfits.Pants.WhiteShoesJeans,
-		HatAccessory = tostring(AssetManifest.CatalogOutfits.Hats.RobloxVisor),
+		ShirtId = AssetManifest.CatalogOutfits.Shirts.BluePlaid,
+		PantsId = AssetManifest.CatalogOutfits.Pants.SkaterPants,
+		HatAccessory = tostring(AssetManifest.CatalogOutfits.Hats.PlumeraCrown),
 		HairAccessory = tostring(AssetManifest.CatalogOutfits.Hair.BlondeSpiky),
-		BackAccessory = tostring(AssetManifest.CatalogOutfits.Back.SpineBackpack),
+		FaceAccessory = tostring(AssetManifest.CatalogOutfits.Face.BlueNeonVisor),
+		BackAccessory = tostring(AssetManifest.CatalogOutfits.Back.LinkedSwordBack),
 	})
 
 	-- ========================================================================
@@ -1061,11 +1066,12 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		FaceAssetId = AssetManifest.NPCFaceIds.Chill,
 		SkinColor = Color3.fromRGB(224, 182, 144),
 		PantsColor = Color3.fromRGB(44, 34, 28),
-		ShirtId = AssetManifest.CatalogOutfits.Shirts.MotoBlue,
+		ShirtId = AssetManifest.CatalogOutfits.Shirts.CyberBlackJacket,
 		PantsId = AssetManifest.CatalogOutfits.Pants.DarkJeans,
-		HatAccessory = tostring(AssetManifest.CatalogOutfits.Hats.BlackIronAntlers),
-		FaceAccessory = tostring(AssetManifest.CatalogOutfits.Face.StylishAviators),
-		BackAccessory = tostring(AssetManifest.CatalogOutfits.Back.TatteredCape),
+		HatAccessory = tostring(AssetManifest.CatalogOutfits.Hats.WickedHorns),
+		FaceAccessory = tostring(AssetManifest.CatalogOutfits.Face.BanditMask),
+		BackAccessory = tostring(AssetManifest.CatalogOutfits.Back.CursedFlames),
+		ShouldersAccessory = tostring(AssetManifest.CatalogOutfits.Shoulders.ScarfWrapArmor),
 	})
 
 	-- ========================================================================
@@ -1087,12 +1093,11 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		FaceAssetId = AssetManifest.NPCFaceIds.SillyFun,
 		SkinColor = Color3.fromRGB(246, 212, 180),
 		PantsColor = Color3.fromRGB(28, 42, 64),
-		ShirtId = AssetManifest.CatalogOutfits.Shirts.ClassicShirt,
-		PantsId = AssetManifest.CatalogOutfits.Pants.WhiteShoesJeans,
-		HatAccessory = tostring(AssetManifest.CatalogOutfits.Hats.Wizard),
-		HairAccessory = tostring(AssetManifest.CatalogOutfits.Hair.BrownHair),
-		FaceAccessory = tostring(AssetManifest.CatalogOutfits.Face.VintageGlasses),
-		NeckAccessory = tostring(AssetManifest.CatalogOutfits.Neck.JadePendant),
+		ShirtId = AssetManifest.CatalogOutfits.Shirts.DenimHoodie,
+		PantsId = AssetManifest.CatalogOutfits.Pants.BlackSneakers,
+		HatAccessory = tostring(AssetManifest.CatalogOutfits.Hats.OverseerWizard) .. "," .. tostring(AssetManifest.CatalogOutfits.Hats.MushroomWizard),
+		FaceAccessory = tostring(AssetManifest.CatalogOutfits.Face.ColorShiftVisor),
+		BackAccessory = tostring(AssetManifest.CatalogOutfits.Back.DivineWingArmor),
 	})
 
 	-- ========================================================================

@@ -3160,4 +3160,37 @@ PlanetConfig.DailyLoginRewards = {
 	{ Day = 7, Title = "GALACTIC JACKPOT", Gems = 500, Minerals = 3500, Spins = 3, Color = { 255, 215, 65 } },
 } :: { DailyRewardSpec }
 
+-- ============================================================================
+-- PLANET LEVEL MILESTONE EVOLUTIONS (Bigger & Visually Upgraded Worlds!)
+-- ============================================================================
+export type PlanetEvolutionSpec = {
+	Tier: number,
+	MinLevel: number,
+	Name: string,
+	ScaleMult: number,
+	RingCount: number,
+	MoonCount: number,
+	HasCorona: boolean,
+	HasDyson: boolean,
+}
+
+PlanetConfig.PlanetEvolutionTiers = {
+	{ Tier = 1, MinLevel = 1, Name = "Proto-World", ScaleMult = 1.00, RingCount = 0, MoonCount = 0, HasCorona = false, HasDyson = false },
+	{ Tier = 2, MinLevel = 5, Name = "Ringed World", ScaleMult = 1.18, RingCount = 1, MoonCount = 1, HasCorona = false, HasDyson = false },
+	{ Tier = 3, MinLevel = 15, Name = "Super-Titan", ScaleMult = 1.36, RingCount = 2, MoonCount = 2, HasCorona = false, HasDyson = false },
+	{ Tier = 4, MinLevel = 30, Name = "Starforge Sovereign", ScaleMult = 1.56, RingCount = 2, MoonCount = 3, HasCorona = true, HasDyson = false },
+	{ Tier = 5, MinLevel = 45, Name = "Apex Dyson Galaxy", ScaleMult = 1.78, RingCount = 3, MoonCount = 4, HasCorona = true, HasDyson = true },
+} :: { PlanetEvolutionSpec }
+
+function PlanetConfig.GetPlanetEvolutionTier(level: number): PlanetEvolutionSpec
+	local lv = math.max(1, math.floor(level or 1))
+	local chosen = PlanetConfig.PlanetEvolutionTiers[1]
+	for _, spec in ipairs(PlanetConfig.PlanetEvolutionTiers) do
+		if lv >= spec.MinLevel then
+			chosen = spec
+		end
+	end
+	return chosen
+end
+
 return PlanetConfig
