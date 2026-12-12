@@ -65,10 +65,20 @@ end
 
 PlanetConfig.MaxPlayerLevel = 45
 
+local EARLY_XP_CURVE: { [number]: number } = {
+	[1] = 35,
+	[2] = 65,
+	[3] = 105,
+	[4] = 155,
+}
+
 function PlanetConfig.GetXPForLevel(level: number): number
 	local lv = math.max(1, math.floor(tonumber(level) or 1))
-	-- Classic Diep.io-paced progression: smooth early levels, steady climb to Tier 2 (Lv.15) & Tier 3 (Lv.30)
-	return math.floor(45 + (lv - 1) * 38 + math.pow(lv - 1, 2) * 14 + 0.5)
+	if EARLY_XP_CURVE[lv] then
+		return EARLY_XP_CURVE[lv]
+	end
+	-- Snappy early hook to Lv.5 evolution, then classic Diep.io climb to Tier 2 (Lv.15) & Tier 3 (Lv.30)
+	return math.floor(45 + (lv - 1) * 42 + math.pow(lv - 1, 2) * 13 + 0.5)
 end
 
 -- Cumulative XP earned from Level 1 up to `level`
@@ -2682,6 +2692,336 @@ PlanetConfig.DefaultPlanetLook = {
 	AtmosphereColor = { 95, 180, 240 },
 	CloudColor = { 242, 246, 250 },
 	RingColor = { 215, 185, 130 },
+}
+
+-- ============================================================================
+-- INTERACTIVE 7-STEP ACADEMY TUTORIAL
+-- ============================================================================
+export type TutorialStepSpec = {
+	Step: number,
+	Key: string,
+	Title: string,
+	Instruction: string,
+	ControlHint: string,
+	RewardXP: number,
+	RewardMinerals: number,
+	RewardGems: number,
+	RewardSpins: number?,
+}
+
+PlanetConfig.TutorialSteps = {
+	{
+		Step = 1,
+		Key = "LaunchSpace",
+		Title = "Launch Into the Space Arena",
+		Instruction = "Follow the cyan beam to the Space Arena Launch Gate (or click ENTER SPACE ARENA above) to enter orbit.",
+		ControlHint = "WALK + [E] / TOP BUTTON",
+		RewardXP = 15,
+		RewardMinerals = 100,
+		RewardGems = 25,
+	},
+	{
+		Step = 2,
+		Key = "BoostFlight",
+		Title = "Engage Thrusters & Warp Boost",
+		Instruction = "Steer your planet with [WASD] and hold [SHIFT] to ignite Warp Boosters across the starfield!",
+		ControlHint = "HOLD [SHIFT] + [WASD]",
+		RewardXP = 25,
+		RewardMinerals = 150,
+		RewardGems = 20,
+	},
+	{
+		Step = 3,
+		Key = "MineShapes",
+		Title = "Blast 3 Cosmic Shapes",
+		Instruction = "Aim with your mouse and hold [Left Click] (or press [E] for Auto-Fire) to destroy 3 Meteorites or Comets!",
+		ControlHint = "HOLD [LMB] OR PRESS [E]",
+		RewardXP = 45,
+		RewardMinerals = 250,
+		RewardGems = 30,
+	},
+	{
+		Step = 4,
+		Key = "ComboStreak",
+		Title = "Chain a 3x Mining Combo",
+		Instruction = "Destroy 3 space shapes within 5 seconds of each other to ignite your XP & Loot Combo Multiplier!",
+		ControlHint = "FAST KILLS < 5.5s",
+		RewardXP = 60,
+		RewardMinerals = 300,
+		RewardGems = 40,
+	},
+	{
+		Step = 5,
+		Key = "SpendStat",
+		Title = "Build Your Diep.io Stats",
+		Instruction = "Press [Q] (or click [Q] STATS bottom-right) and invest a Stat Point into Bullet Damage, Reload, or Regen!",
+		ControlHint = "PRESS [Q] -> CLICK [+]",
+		RewardXP = 55,
+		RewardMinerals = 320,
+		RewardGems = 35,
+	},
+	{
+		Step = 6,
+		Key = "EvolveClass",
+		Title = "Reach Lv.5 & Evolve Your Drone",
+		Instruction = "Level up to Lv.5 and pick 1 of 5 signature Diep.io Drone Evolutions (Rapid, Heavy, Sniper, Flank, Trapper)!",
+		ControlHint = "CHOOSE CLASS AT LV.5",
+		RewardXP = 150,
+		RewardMinerals = 600,
+		RewardGems = 75,
+	},
+	{
+		Step = 7,
+		Key = "ClaimContract",
+		Title = "Claim a Galactic Contract",
+		Instruction = "Open CONTRACTS on the left bar (or Hub Bounty Master Rex) and claim any completed Contract or hit the World Boss!",
+		ControlHint = "CONTRACTS -> CLAIM",
+		RewardXP = 250,
+		RewardMinerals = 1000,
+		RewardGems = 150,
+		RewardSpins = 1,
+	},
+} :: { TutorialStepSpec }
+
+-- ============================================================================
+-- ROTATING GALACTIC CONTRACTS (LIVE PURPOSEFUL GAMEPLAY LOOP)
+-- ============================================================================
+export type ContractTemplateSpec = {
+	Id: string,
+	Title: string,
+	Desc: string,
+	TrackKey: string, -- "ShapesDestroyed" | "CenterNestDestroyed" | "RivalsDestroyed" | "ComboReached" | "BossDamage" | "LevelsGained"
+	Goal: number,
+	RewardXP: number,
+	RewardMinerals: number,
+	RewardGems: number,
+	Tier: string, -- "BRONZE" | "SILVER" | "GOLD"
+}
+
+PlanetConfig.ContractPool = {
+	{
+		Id = "AsteroidSweep",
+		Title = "Meteorite Sweeper",
+		Desc = "Destroy 8 Space Shapes anywhere in the arena.",
+		TrackKey = "ShapesDestroyed",
+		Goal = 8,
+		RewardXP = 140,
+		RewardMinerals = 450,
+		RewardGems = 35,
+		Tier = "BRONZE",
+	},
+	{
+		Id = "HeavyHarvester",
+		Title = "Deep Space Harvester",
+		Desc = "Destroy 16 Cosmic Shapes across any sector.",
+		TrackKey = "ShapesDestroyed",
+		Goal = 16,
+		RewardXP = 320,
+		RewardMinerals = 1100,
+		RewardGems = 70,
+		Tier = "SILVER",
+	},
+	{
+		Id = "ChainReaction",
+		Title = "Chain Reaction",
+		Desc = "Reach a 5x Mining Combo Streak (< 5.5s between kills).",
+		TrackKey = "ComboReached",
+		Goal = 5,
+		RewardXP = 180,
+		RewardMinerals = 600,
+		RewardGems = 55,
+		Tier = "BRONZE",
+	},
+	{
+		Id = "InfernoStreak",
+		Title = "Supernova Streak",
+		Desc = "Reach a 10x Mining Combo Streak without breaking pace.",
+		TrackKey = "ComboReached",
+		Goal = 10,
+		RewardXP = 480,
+		RewardMinerals = 1600,
+		RewardGems = 120,
+		Tier = "GOLD",
+	},
+	{
+		Id = "CenterRaider",
+		Title = "Black Hole Raider",
+		Desc = "Destroy 5 high-yield Geodes or Rogue Cores in the Center Nest.",
+		TrackKey = "CenterNestDestroyed",
+		Goal = 5,
+		RewardXP = 420,
+		RewardMinerals = 1400,
+		RewardGems = 95,
+		Tier = "SILVER",
+	},
+	{
+		Id = "RivalHunter",
+		Title = "Orbit Duelist",
+		Desc = "Defeat 2 rival planets (AI bots or enemy players).",
+		TrackKey = "RivalsDestroyed",
+		Goal = 2,
+		RewardXP = 360,
+		RewardMinerals = 1200,
+		RewardGems = 90,
+		Tier = "SILVER",
+	},
+	{
+		Id = "SolarChampion",
+		Title = "System Sovereign",
+		Desc = "Defeat 4 rival planets in combat.",
+		TrackKey = "RivalsDestroyed",
+		Goal = 4,
+		RewardXP = 820,
+		RewardMinerals = 2800,
+		RewardGems = 180,
+		Tier = "GOLD",
+	},
+	{
+		Id = "AscendantClimb",
+		Title = "Rapid Ascension",
+		Desc = "Gain 3 Planet Levels during combat or mining.",
+		TrackKey = "LevelsGained",
+		Goal = 3,
+		RewardXP = 240,
+		RewardMinerals = 750,
+		RewardGems = 60,
+		Tier = "BRONZE",
+	},
+	{
+		Id = "BossChallenger",
+		Title = "Titan Striker",
+		Desc = "Deal 600 damage to an active Cosmic World Boss.",
+		TrackKey = "BossDamage",
+		Goal = 600,
+		RewardXP = 550,
+		RewardMinerals = 1800,
+		RewardGems = 140,
+		Tier = "GOLD",
+	},
+	{
+		Id = "VoidCracker",
+		Title = "Core Cracker",
+		Desc = "Destroy 30 Cosmic Shapes across a single bounty cycle.",
+		TrackKey = "ShapesDestroyed",
+		Goal = 30,
+		RewardXP = 680,
+		RewardMinerals = 2400,
+		RewardGems = 150,
+		Tier = "GOLD",
+	},
+} :: { ContractTemplateSpec }
+
+-- ============================================================================
+-- PERMANENT STAR MASTERY META-UPGRADES (HUB PROGRESSION ACROSS RUNS)
+-- ============================================================================
+export type StarMasterySpec = {
+	Id: string,
+	Name: string,
+	Desc: string,
+	BonusPerLevelText: string,
+	BonusPerLevel: number,
+	MaxLevel: number,
+	BaseGems: number,
+	BaseMinerals: number,
+	Color: { number },
+}
+
+PlanetConfig.StarMasteryUpgrades = {
+	XPBoost = {
+		Id = "XPBoost",
+		Name = "Star Scholar",
+		Desc = "Permanently increases all XP earned from shapes, kills, contracts & bosses.",
+		BonusPerLevelText = "+8% XP / Lv",
+		BonusPerLevel = 0.08,
+		MaxLevel = 10,
+		BaseGems = 45,
+		BaseMinerals = 200,
+		Color = { 85, 215, 255 },
+	},
+	GemFinder = {
+		Id = "GemFinder",
+		Name = "Gem Magnet",
+		Desc = "Permanently boosts Minerals & Gems extracted across the galaxy.",
+		BonusPerLevelText = "+10% Loot / Lv",
+		BonusPerLevel = 0.10,
+		MaxLevel = 10,
+		BaseGems = 50,
+		BaseMinerals = 250,
+		Color = { 75, 240, 155 },
+	},
+	HullPlating = {
+		Id = "HullPlating",
+		Name = "Reinforced Crust",
+		Desc = "Permanently reinforces your Planet Core Max Health.",
+		BonusPerLevelText = "+8% Max HP / Lv",
+		BonusPerLevel = 0.08,
+		MaxLevel = 10,
+		BaseGems = 40,
+		BaseMinerals = 220,
+		Color = { 255, 138, 72 },
+	},
+	WarpThrusters = {
+		Id = "WarpThrusters",
+		Name = "Hyper Thrusters",
+		Desc = "Permanently increases base Flight Speed & Boost maneuverability.",
+		BonusPerLevelText = "+5% Speed / Lv",
+		BonusPerLevel = 0.05,
+		MaxLevel = 10,
+		BaseGems = 40,
+		BaseMinerals = 180,
+		Color = { 215, 115, 255 },
+	},
+} :: { [string]: StarMasterySpec }
+
+PlanetConfig.StarMasteryOrder = { "XPBoost", "GemFinder", "HullPlating", "WarpThrusters" }
+
+-- ============================================================================
+-- COSMIC WORLD BOSSES & KILLSTREAK BOUNTIES
+-- ============================================================================
+export type WorldBossTemplate = {
+	Id: string,
+	Name: string,
+	Title: string,
+	MaxHP: number,
+	CoreColor: { number },
+	RingColor: { number },
+	AttackDamage: number,
+	RewardXP: number,
+	RewardMinerals: number,
+	RewardGems: number,
+}
+
+PlanetConfig.WorldBossTemplates = {
+	{
+		Id = "SolarDreadnought",
+		Name = "SOLAR DREADNOUGHT",
+		Title = "Ancient Ignition Titan",
+		MaxHP = 8500,
+		CoreColor = { 255, 145, 38 },
+		RingColor = { 255, 222, 65 },
+		AttackDamage = 24,
+		RewardXP = 1500,
+		RewardMinerals = 4500,
+		RewardGems = 200,
+	},
+	{
+		Id = "VoidLeviathan",
+		Name = "VOID LEVIATHAN",
+		Title = "Singularity Apex Sovereign",
+		MaxHP = 10500,
+		CoreColor = { 175, 65, 255 },
+		RingColor = { 56, 235, 255 },
+		AttackDamage = 28,
+		RewardXP = 1900,
+		RewardMinerals = 6000,
+		RewardGems = 250,
+	},
+} :: { WorldBossTemplate }
+
+PlanetConfig.KillstreakBounties = {
+	[3] = { Gems = 60, Title = "DOMINATING" },
+	[5] = { Gems = 150, Title = "COSMIC WARLORD" },
+	[10] = { Gems = 400, Title = "GALACTIC MYTH" },
 }
 
 return PlanetConfig

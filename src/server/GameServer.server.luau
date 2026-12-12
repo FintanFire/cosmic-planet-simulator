@@ -62,6 +62,19 @@ local PlanetConfig = require(Shared:WaitForChild("PlanetConfig"))
 local PlanetGenerator = require(Shared:WaitForChild("PlanetGenerator"))
 local SpaceWorldBuilder = require(script.Parent:WaitForChild("SpaceWorldBuilder"))
 
+local extraRemotes = {
+	TutorialAction = makeRemoteEvent("TutorialAction"),
+	ClaimContract = makeRemoteEvent("ClaimContract"),
+	BuyMastery = makeRemoteEvent("BuyMastery"),
+	BossEventSync = makeRemoteEvent("BossEventSync"),
+	SoundCue = makeRemoteEvent("SoundCue"),
+}
+local extraModules = {
+	Prog = require(script.Parent:WaitForChild("ProgressionManager")),
+	Boss = require(script.Parent:WaitForChild("WorldEventsManager")),
+	AdvanceTutorial = nil :: ((Player, any, string) -> ())?,
+}
+
 -- 2. Build Open Deep Space Environment, Walkable Hub Deck, Center Black Hole Nest & Outpost Stations
 local cosmosModel = SpaceWorldBuilder.BuildCosmos()
 local nodesFolder = cosmosModel:WaitForChild("CosmicResourceNodes")
@@ -194,6 +207,15 @@ type PlayerState = {
 	LastFireTime: number,
 	DroneFireTimes: { [string]: number },
 	StickyBombs: { StickyBombRecord },
+	TutorialStep: number?,
+	TutorialCompleted: boolean?,
+	TutorialMineCount: number?,
+	Contracts: { any }?,
+	StarMastery: { [string]: number }?,
+	ComboCount: number?,
+	BestCombo: number?,
+	LastComboTime: number?,
+	ComboMult: number?,
 }
 
 local playerStates: { [Player]: PlayerState } = {}
@@ -332,7 +354,8 @@ local function recalculateRates(player: Player, state: PlayerState)
 	local reloadLvl = state.PlanetUpgrades.DroneReloadSpeed or 0
 	local moveSpdLvl = state.PlanetUpgrades.MovementSpeed or 0
 
-	local computedMaxHP = 150 + (maxHpLvl * 55) + math.max(0, (state.Level or 1) - 1) * 5
+	local mMult = extraModules.Prog.GetMasteryMultipliers(state)
+	local computedMaxHP = math.floor((150 + (maxHpLvl * 55) + math.max(0, (state.Level or 1) - 1) * 5) * mMult.MaxHP + 0.5)
 	state.MaxHP = computedMaxHP
 	state.HP = math.min(state.HP or computedMaxHP, computedMaxHP)
 	state.Rates.MaxHP = computedMaxHP
@@ -340,6 +363,8 @@ local function recalculateRates(player: Player, state: PlayerState)
 	state.Rates.BodyDamage = math.floor(24 + bodyDmgLvl * 26)
 	state.Rates.BulletSpeedMult = 1 + bSpeedLvl * 0.16
 	state.Rates.PenetrationMult = 1 + bPenLvl * 0.22
+	speedMult *= mMult.Speed
+	gemMult *= mMult.Yield
 
 	local unlockedCount = math.max(1, getUnlockedEvolutionCount(state))
 	local masteryBonus = 1.0
@@ -520,6 +545,7 @@ local function recalculateRates(player: Player, state: PlayerState)
 		* companionYieldMult
 		* ascensionMult
 		* boosterYieldMult
+		* mMult.Yield
 
 	state.Rates.GlobalYieldMult = totalMult
 	state.Rates.CompanionMult = companionYieldMult
@@ -618,6 +644,14 @@ local function syncStateToClient(player: Player)
 		MachineTiers = state.MachineTiers,
 		Rates = state.Rates,
 		PlanetPosition = state.PlanetPosition,
+		TutorialStep = state.TutorialStep or 1,
+		TutorialCompleted = state.TutorialCompleted == true,
+		TutorialMineCount = state.TutorialMineCount or 0,
+		Contracts = state.Contracts or {},
+		StarMastery = state.StarMastery or {},
+		ComboCount = state.ComboCount or 0,
+		ComboMult = state.ComboMult or 1.0,
+		BestCombo = state.BestCombo or 0,
 	})
 end
 
@@ -798,6 +832,10 @@ local function enterSpaceArena(player: Player)
 	setCharacterVisibility(player, false, spawnPos)
 	SpaceWorldBuilder.UpdateProceduralChunks({ spawnPos })
 	rebuildPlayerPlanet(player)
+	extraRemotes.BossEventSync:FireClient(player, extraModules.Boss.GetSyncPayload())
+	if extraModules.AdvanceTutorial then
+		extraModules.AdvanceTutorial(player, state, "LaunchSpace")
+	end
 
 	NotificationEvent:FireClient(
 		player,
@@ -1010,6 +1048,7 @@ local function onPlayerAdded(player: Player)
 		DroneFireTimes = {},
 		StickyBombs = {},
 	}
+	extraModules.Prog.InitPlayerProgression(playerStates[player])
 
 	player.CharacterAdded:Connect(function(char)
 		applyCharacterMode(player, char)
@@ -1043,6 +1082,7 @@ end
 
 RequestInitialStateEvent.OnServerEvent:Connect(function(player: Player)
 	syncStateToClient(player)
+	extraRemotes.BossEventSync:FireClient(player, extraModules.Boss.GetSyncPayload())
 end)
 
 EnterSpaceArenaEvent.OnServerEvent:Connect(function(player: Player)
@@ -1211,6 +1251,10 @@ UpgradePlanetValueEvent.OnServerEvent:Connect(function(player: Player, upgradeId
 	end
 
 	rebuildPlayerPlanet(player)
+	extraRemotes.SoundCue:FireClient(player, "Purchase", 1.08)
+	if extraModules.AdvanceTutorial then
+		extraModules.AdvanceTutorial(player, state, "SpendStat")
+	end
 	NotificationEvent:FireClient(
 		player,
 		string.format("⬆️ %s Upgraded to %d / 7!", upgDef.Name, state.PlanetUpgrades[upgradeId]),
@@ -1632,15 +1676,18 @@ local function setModelVisibility(model: Model, visible: boolean)
 end
 
 local function grantPlayerXP(player: Player, state: PlayerState, xpGain: number): boolean
-	local cleanXP = math.max(0, math.floor(xpGain + 0.5))
+	local mMult = extraModules.Prog.GetMasteryMultipliers(state)
+	local cleanXP = math.max(0, math.floor(xpGain * mMult.XP + 0.5))
 	state.XP += cleanXP
 	state.TotalScore += cleanXP
 
 	local leveledUp = false
+	local levelsGainedNow = 0
 	local maxLv = PlanetConfig.MaxPlayerLevel or 45
 	while state.Level < maxLv and state.XP >= PlanetConfig.GetXPForLevel(state.Level) do
 		state.XP -= PlanetConfig.GetXPForLevel(state.Level)
 		state.Level += 1
+		levelsGainedNow += 1
 		local pts = PlanetConfig.GetStatPointsForLevelUp(state.Level)
 		state.UpgradePoints = (state.UpgradePoints or 0) + pts
 		leveledUp = true
@@ -1664,9 +1711,40 @@ local function grantPlayerXP(player: Player, state: PlayerState, xpGain: number)
 	end
 	state.XPToNextLevel = PlanetConfig.GetXPForLevel(state.Level)
 	if leveledUp then
+		extraRemotes.SoundCue:FireClient(player, "LevelUp", 1.0)
+		local doneContracts = extraModules.Prog.RecordContractProgress(state, "LevelsGained", levelsGainedNow)
+		for _, cTitle in ipairs(doneContracts) do
+			extraRemotes.SoundCue:FireClient(player, "ContractComplete", 1.0)
+			NotificationEvent:FireClient(player, "🎯 CONTRACT READY TO CLAIM: " .. cTitle .. "!", Color3.fromRGB(78, 245, 165))
+		end
 		rebuildPlayerPlanet(player)
 	end
 	return leveledUp
+end
+
+extraModules.AdvanceTutorial = function(player: Player, state: PlayerState, actionKey: string)
+	local advanced, spec, isAllDone = extraModules.Prog.AdvanceTutorialIfMatch(state, actionKey)
+	if not advanced or not spec then
+		return
+	end
+	if spec.RewardMinerals and spec.RewardMinerals > 0 then
+		state.Resources.Minerals += spec.RewardMinerals
+	end
+	if spec.RewardGems and spec.RewardGems > 0 then
+		state.Gems += spec.RewardGems
+	end
+	if spec.RewardSpins and spec.RewardSpins > 0 then
+		state.FreeSpins = (state.FreeSpins or 0) + spec.RewardSpins
+	end
+	if spec.RewardXP and spec.RewardXP > 0 then
+		grantPlayerXP(player, state, spec.RewardXP)
+	end
+	extraRemotes.SoundCue:FireClient(player, isAllDone and "ClassEvolve" or "ContractComplete", 1.06)
+	local banner = isAllDone
+		and string.format("🎓 ACADEMY GRADUATED! Final Bonus: +%d XP, +%d Minerals, +%d 💎 & +1 Spin!", spec.RewardXP, spec.RewardMinerals, spec.RewardGems)
+		or string.format("📘 STEP %d COMPLETE (%s)! +%d XP, +%d Minerals, +%d 💎!", spec.Step, spec.Title, spec.RewardXP, spec.RewardMinerals, spec.RewardGems)
+	NotificationEvent:FireClient(player, banner, Color3.fromRGB(72, 248, 195))
+	syncStateToClient(player)
 end
 
 local function awardDestroyedNodeLoot(player: Player, state: PlayerState, collectible: Model, root: BasePart)
@@ -1677,10 +1755,14 @@ local function awardDestroyedNodeLoot(player: Player, state: PlayerState, collec
 		or (PlanetConfig.MaterialNodes and PlanetConfig.MaterialNodes.Meteorite)
 		or PlanetConfig.MaterialNodes.Iron
 	local baseYield = (root:GetAttribute("BaseResourceYield") :: number) or 14
-	local xpGain = math.max(8, (root:GetAttribute("XPReward") :: number) or matDef.BaseXP or 20)
+	local rawXP = math.max(8, (root:GetAttribute("XPReward") :: number) or matDef.BaseXP or 20)
 
-	local yieldMult = math.max(1.0, state.Rates.GlobalYieldMult)
+	local combo = extraModules.Prog.RegisterComboHit(state, os.clock())
+	local comboMult = state.ComboMult or 1.0
+
+	local yieldMult = math.max(1.0, state.Rates.GlobalYieldMult) * comboMult
 	local resGain = math.max(4, math.floor(baseYield * yieldMult * (0.9 + math.random() * 0.25)))
+	local xpGain = math.max(8, math.floor(rawXP * comboMult + 0.5))
 
 	local gemGain = 0
 	local gemChance = isGreen and 1.0 or (matDef.GemChance or 0.5)
@@ -1696,16 +1778,45 @@ local function awardDestroyedNodeLoot(player: Player, state: PlayerState, collec
 	state.Resources.Minerals += resGain
 	local leveledUp = grantPlayerXP(player, state, xpGain)
 
+	-- Track Contracts & Tutorial Progress
+	local newlyDone: { string } = {}
+	for _, ct in ipairs(extraModules.Prog.RecordContractProgress(state, "ShapesDestroyed", 1)) do
+		table.insert(newlyDone, ct)
+	end
+	if root.Position.Magnitude <= 315 then
+		for _, ct in ipairs(extraModules.Prog.RecordContractProgress(state, "CenterNestDestroyed", 1)) do
+			table.insert(newlyDone, ct)
+		end
+	end
+	for _, ct in ipairs(extraModules.Prog.RecordContractProgress(state, "ComboReached", combo, true)) do
+		table.insert(newlyDone, ct)
+	end
+	if extraModules.AdvanceTutorial then
+		extraModules.AdvanceTutorial(player, state, "MineShapes")
+		if combo >= 3 then
+			extraModules.AdvanceTutorial(player, state, "ComboStreak")
+		end
+	end
+
+	if #newlyDone > 0 then
+		extraRemotes.SoundCue:FireClient(player, "ContractComplete", 1.0)
+		NotificationEvent:FireClient(player, "🎯 CONTRACT READY: " .. newlyDone[1] .. " (Open CONTRACTS to Claim!)", Color3.fromRGB(78, 245, 165))
+	elseif combo >= 2 then
+		extraRemotes.SoundCue:FireClient(player, "ComboChime", math.min(1.42, 0.96 + combo * 0.04))
+	end
+
 	if not leveledUp then
 		local gemStr = (gemGain > 0) and string.format(" & +%s 💎", PlanetConfig.FormatNumber(gemGain)) or ""
+		local comboStr = (combo >= 2) and string.format(" [🔥%dx %.1fx]", combo, comboMult) or ""
 		NotificationEvent:FireClient(
 			player,
 			string.format(
-				"💥 Destroyed %s! +%s XP, +%s Minerals%s",
+				"💥 %s! +%s XP, +%s Minerals%s%s",
 				nodeTitle,
 				PlanetConfig.FormatNumber(xpGain),
 				PlanetConfig.FormatNumber(resGain),
-				gemStr
+				gemStr,
+				comboStr
 			),
 			isGreen and Color3.fromRGB(72, 255, 138) or (matDef.Color or Color3.fromRGB(115, 240, 175))
 		)
@@ -1799,14 +1910,20 @@ local function applyBotDamage(attacker: Player?, attackerState: PlayerState?, bo
 			local xpBounty = PlanetConfig.GetKillXPForLevel(victimLvl)
 			local mineralBounty = 80 + victimLvl * 22
 			local gemBounty = 12 + victimLvl * 2
+			local ksSpec = PlanetConfig.KillstreakBounties and PlanetConfig.KillstreakBounties[attackerState.Killstreak]
+			if ksSpec then
+				gemBounty += (ksSpec.Gems or 0)
+			end
 			attackerState.Resources.Minerals += mineralBounty
 			attackerState.Gems += gemBounty
+			extraModules.Prog.RecordContractProgress(attackerState, "RivalsDestroyed", 1)
 			grantPlayerXP(attacker, attackerState, xpBounty)
+			extraRemotes.SoundCue:FireClient(attacker, "KillConfirmed", 1.0)
 			syncStateToClient(attacker)
 
-			local ksText = (attackerState.Killstreak >= 2)
-				and string.format(" (%d KILLSTREAK!)", attackerState.Killstreak)
-				or ""
+			local ksText = ksSpec
+				and string.format(" [🔥 %d STREAK: %s +%d 💎!]", attackerState.Killstreak, ksSpec.Title, ksSpec.Gems)
+				or ((attackerState.Killstreak >= 2) and string.format(" (%d KILLSTREAK!)", attackerState.Killstreak) or "")
 			NotificationEvent:FireAllClients(
 				string.format("⚔️ %s DESTROYED Lv.%d %s!%s", attacker.DisplayName, victimLvl, bot.Name, ksText),
 				Color3.fromRGB(255, 115, 75)
@@ -1858,14 +1975,20 @@ local function applyPvPDamage(attacker: Player?, attackerState: PlayerState?, vi
 			local xpBounty = PlanetConfig.GetKillXPForLevel(victimLvl)
 			local mineralBounty = 100 + victimLvl * 25
 			local gemBounty = 15 + victimLvl * 3
+			local ksSpec = PlanetConfig.KillstreakBounties and PlanetConfig.KillstreakBounties[attackerState.Killstreak]
+			if ksSpec then
+				gemBounty += (ksSpec.Gems or 0)
+			end
 			attackerState.Resources.Minerals += mineralBounty
 			attackerState.Gems += gemBounty
+			extraModules.Prog.RecordContractProgress(attackerState, "RivalsDestroyed", 1)
 			grantPlayerXP(attacker, attackerState, xpBounty)
+			extraRemotes.SoundCue:FireClient(attacker, "KillConfirmed", 1.0)
 			syncStateToClient(attacker)
 
-			local ksText = (attackerState.Killstreak >= 2)
-				and string.format(" (%d KILLSTREAK!)", attackerState.Killstreak)
-				or ""
+			local ksText = ksSpec
+				and string.format(" [🔥 %d STREAK: %s +%d 💎!]", attackerState.Killstreak, ksSpec.Title, ksSpec.Gems)
+				or ((attackerState.Killstreak >= 2) and string.format(" (%d KILLSTREAK!)", attackerState.Killstreak) or "")
 			NotificationEvent:FireAllClients(
 				string.format("⚔️ %s DESTROYED Lv.%d %s in Space Arena!%s", attacker.DisplayName, victimLvl, victim.DisplayName, ksText),
 				Color3.fromRGB(255, 115, 75)
@@ -2115,6 +2238,10 @@ EvolveDronePathEvent.OnServerEvent:Connect(function(player: Player, targetClassI
 		state.DronePathClassId = targetClassId
 	end
 
+	extraRemotes.SoundCue:FireClient(player, "ClassEvolve", 1.0)
+	if extraModules.AdvanceTutorial then
+		extraModules.AdvanceTutorial(player, state, "EvolveClass")
+	end
 	syncStateToClient(player)
 	NotificationEvent:FireClient(
 		player,
@@ -2211,6 +2338,24 @@ local function findBestAutoTrackTarget(
 		end
 	end
 
+	local activeBoss = extraModules.Boss.GetActiveBoss()
+	if activeBoss then
+		local offset = activeBoss.Position - origin
+		local dist = offset.Magnitude
+		if dist > 1 and dist <= (maxRange + 45) then
+			local dot = offset.Unit:Dot(desiredDir)
+			if dot >= minDotCos then
+				local score = dot * 195 - dist * 0.35 + 65
+				if score > bestScore then
+					bestScore = score
+					bestModel = activeBoss.Model
+					bestRoot = activeBoss.Root
+					bestPos = activeBoss.Position
+				end
+			end
+		end
+	end
+
 	return bestModel, bestRoot, bestPos
 end
 
@@ -2292,10 +2437,11 @@ SetDroneTargetEvent.OnServerEvent:Connect(function(
 	local targetRoot: BasePart? = nil
 	if targetModelArg and targetModelArg:IsA("Model") and targetModelArg.Parent and targetModelArg ~= state.PlanetModel then
 		local r = targetModelArg.PrimaryPart
-		if r and (r.Position - pPos).Magnitude <= (maxRange + 40) then
+		if r and (r.Position - pPos).Magnitude <= (maxRange + 45) then
 			local isAvailNode = (r:GetAttribute("IsSpaceCollectible") == true and r:GetAttribute("Available") == true)
 			local isRival = (targetModelArg.Parent == planetsFolder)
-			if isAvailNode or isRival then
+			local isWorldBoss = (targetModelArg:GetAttribute("IsWorldBoss") == true)
+			if isAvailNode or isRival or isWorldBoss then
 				targetModel = targetModelArg
 				targetRoot = r
 			end
@@ -2393,6 +2539,22 @@ SetDroneTargetEvent.OnServerEvent:Connect(function(
 			end
 		end
 
+		local activeBoss = extraModules.Boss.GetActiveBoss()
+		if activeBoss then
+			local center = activeBoss.Position
+			local proj = (center - pPos):Dot(rayDir)
+			if proj > 0 and proj <= (rayLen + 30) then
+				local perpDist = distPointToSegment(center, pPos, rayEnd)
+				local hitRadius = 24
+				if perpDist <= hitRadius and proj < closestDist then
+					closestDist = proj
+					closestModel = activeBoss.Model
+					closestRoot = activeBoss.Root
+					hitPt = pPos + rayDir * math.max(6, proj - 12)
+				end
+			end
+		end
+
 		return closestModel, closestRoot, hitPt
 	end
 
@@ -2432,7 +2594,9 @@ SetDroneTargetEvent.OnServerEvent:Connect(function(
 
 		for hitModel, info in pairs(hitCounts) do
 			local dealt, destroyed = 0, false
-			if hitModel.Parent == planetsFolder then
+			if hitModel:GetAttribute("IsWorldBoss") == true then
+				dealt, destroyed = extraModules.Boss.ApplyDamage(player, rawPerShotDmg * info.Count)
+			elseif hitModel.Parent == planetsFolder then
 				local vPlr = findPlayerByPlanetModel(hitModel)
 				if vPlr then
 					dealt, destroyed = applyPvPDamage(player, state, vPlr, rawPerShotDmg * info.Count)
@@ -2526,7 +2690,16 @@ SetDroneTargetEvent.OnServerEvent:Connect(function(
 			local worldPos = clampedAimPos + Vector3.new((math.random() - 0.5) * 6, (math.random() - 0.5) * 4, (math.random() - 0.5) * 6)
 
 			if targetModel and targetRoot then
-				if targetModel.Parent == planetsFolder then
+				if targetModel:GetAttribute("IsWorldBoss") == true then
+					local _, killed = extraModules.Boss.ApplyDamage(player, tapDmg)
+					if not killed and targetRoot.Parent then
+						attachModel = targetModel
+						attachRoot = targetRoot
+						local stickWorld = targetRoot.Position - aimDir * 14
+						localOff = targetRoot.CFrame:PointToObjectSpace(stickWorld)
+						worldPos = stickWorld
+					end
+				elseif targetModel.Parent == planetsFolder then
 					local vPlr = findPlayerByPlanetModel(targetModel)
 					if vPlr then
 						local _, killed = applyPvPDamage(player, state, vPlr, tapDmg)
@@ -2637,7 +2810,9 @@ SetDroneTargetEvent.OnServerEvent:Connect(function(
 	local hitPos = targetRoot.Position
 	local dmg, destroyed = 0, false
 
-	if targetModel.Parent == planetsFolder then
+	if targetModel:GetAttribute("IsWorldBoss") == true then
+		dmg, destroyed = extraModules.Boss.ApplyDamage(player, rawPerDrone)
+	elseif targetModel.Parent == planetsFolder then
 		local vPlr = findPlayerByPlanetModel(targetModel)
 		if vPlr then
 			dmg, destroyed = applyPvPDamage(player, state, vPlr, rawPerDrone)
@@ -2677,7 +2852,9 @@ SetDroneTargetEvent.OnServerEvent:Connect(function(
 	if dStats.HybridAutoDrones then
 		local autoM, autoR, autoP = findBestAutoTrackTarget(pPos, -aimDir, 220, -1.0, player, nil)
 		if autoM and autoR and autoP and autoM ~= targetModel then
-			if autoM.Parent == planetsFolder then
+			if autoM:GetAttribute("IsWorldBoss") == true then
+				extraModules.Boss.ApplyDamage(player, rawPerDrone * 0.35)
+			elseif autoM.Parent == planetsFolder then
 				local vPlr = findPlayerByPlanetModel(autoM)
 				if vPlr then
 					applyPvPDamage(player, state, vPlr, rawPerDrone * 0.35)
@@ -2731,9 +2908,12 @@ DetonateStickyBombsEvent.OnServerEvent:Connect(function(player: Player)
 		end
 
 		local bombDamage = 0
-		-- Always hit attached target first (Shape or Rival Planet)
+		-- Always hit attached target first (World Boss, Shape or Rival Planet)
 		if b.TargetModel and b.TargetRoot and b.TargetRoot.Parent then
-			if b.TargetModel.Parent == planetsFolder then
+			if b.TargetModel:GetAttribute("IsWorldBoss") == true then
+				local dealt = extraModules.Boss.ApplyDamage(player, b.Damage * comboMult)
+				bombDamage += dealt
+			elseif b.TargetModel.Parent == planetsFolder then
 				local vPlr = findPlayerByPlanetModel(b.TargetModel)
 				if vPlr then
 					local dealt = applyPvPDamage(player, state, vPlr, b.Damage * comboMult)
@@ -2751,7 +2931,16 @@ DetonateStickyBombsEvent.OnServerEvent:Connect(function(player: Player)
 			end
 		end
 
-		-- AoE Splash across nearby Space Shapes & Rival Planets within BlastRadius
+		-- AoE Splash across nearby Space Shapes, World Boss & Rival Planets within BlastRadius
+		local activeBoss = extraModules.Boss.GetActiveBoss()
+		if activeBoss and activeBoss.Model ~= b.TargetModel then
+			local bDist = (activeBoss.Position - blastPos).Magnitude
+			if bDist <= (b.BlastRadius + 24) then
+				local falloff = math.clamp(1.0 - (bDist / math.max(1, b.BlastRadius + 24)) * 0.4, 0.55, 1.0)
+				local dealt = extraModules.Boss.ApplyDamage(player, b.Damage * comboMult * falloff)
+				bombDamage += dealt
+			end
+		end
 		local nearby = findAvailableNodesInRadius(blastPos, b.BlastRadius, b.TargetModel)
 		for _, item in ipairs(nearby) do
 			local falloff = math.clamp(1.0 - (item.Dist / math.max(1, b.BlastRadius)) * 0.4, 0.55, 1.0)
@@ -3001,6 +3190,9 @@ AdminCommandEvent.OnServerEvent:Connect(function(player: Player, cmd: string, ar
 			state.UnlockedStations[st.Id] = true
 		end
 		toastMsg = "Unlocked all Deep-Space Stations!"
+	elseif cmd == "SpawnWorldBoss" then
+		extraModules.Boss.ForceSpawnNextBoss()
+		toastMsg = "Summoning Cosmic World Boss near Center Nest!"
 	else
 		return
 	end
@@ -3008,6 +3200,167 @@ AdminCommandEvent.OnServerEvent:Connect(function(player: Player, cmd: string, ar
 	syncStateToClient(player)
 	NotificationEvent:FireClient(player, "🛠️ [ADMIN] " .. toastMsg, Color3.fromRGB(255, 215, 65))
 end)
+
+-- H2F. Interactive Tutorial Actions, Galactic Contracts Claim & Permanent Star Mastery
+extraRemotes.TutorialAction.OnServerEvent:Connect(function(player: Player, action: string)
+	local state = playerStates[player]
+	if not state or not state.HasCompletedSetup or type(action) ~= "string" then
+		return
+	end
+	if action == "Boosted" then
+		if extraModules.AdvanceTutorial then
+			extraModules.AdvanceTutorial(player, state, "BoostFlight")
+		end
+	elseif action == "Skip" then
+		state.TutorialCompleted = true
+		syncStateToClient(player)
+		NotificationEvent:FireClient(player, "📘 Tutorial skipped. Visit Cadet Guide at the Hub anytime to replay!", Color3.fromRGB(165, 200, 245))
+	elseif action == "Restart" then
+		state.TutorialStep = 1
+		state.TutorialCompleted = false
+		state.TutorialMineCount = 0
+		syncStateToClient(player)
+		NotificationEvent:FireClient(player, "📘 Interactive Academy Tutorial restarted at Step 1!", Color3.fromRGB(56, 235, 255))
+	end
+end)
+
+extraRemotes.ClaimContract.OnServerEvent:Connect(function(player: Player, slotIdx: number)
+	local state = playerStates[player]
+	if not state or not state.HasCompletedSetup or type(slotIdx) ~= "number" then
+		return
+	end
+	local ok, claimed = extraModules.Prog.ClaimContract(state, math.floor(slotIdx))
+	if not ok or not claimed then
+		return
+	end
+	state.Resources.Minerals += (claimed.RewardMinerals or 0)
+	state.Gems += (claimed.RewardGems or 0)
+	grantPlayerXP(player, state, claimed.RewardXP or 0)
+	extraRemotes.SoundCue:FireClient(player, "ContractComplete", 1.1)
+	NotificationEvent:FireClient(
+		player,
+		string.format(
+			"🎯 CONTRACT CLAIMED (%s)! +%d XP, +%d Minerals, +%d 💎 (New Contract Rolled!)",
+			claimed.Title,
+			claimed.RewardXP,
+			claimed.RewardMinerals,
+			claimed.RewardGems
+		),
+		Color3.fromRGB(78, 248, 165)
+	)
+	if extraModules.AdvanceTutorial then
+		extraModules.AdvanceTutorial(player, state, "ClaimContract")
+	end
+	syncStateToClient(player)
+end)
+
+extraRemotes.BuyMastery.OnServerEvent:Connect(function(player: Player, upgradeId: string)
+	local state = playerStates[player]
+	if not state or not state.HasCompletedSetup or type(upgradeId) ~= "string" then
+		return
+	end
+	local spec = PlanetConfig.StarMasteryUpgrades[upgradeId]
+	if not spec then
+		return
+	end
+	state.StarMastery = state.StarMastery or {}
+	local curLv = tonumber((state.StarMastery :: any)[upgradeId]) or 0
+	if curLv >= (spec.MaxLevel or 10) then
+		NotificationEvent:FireClient(player, spec.Name .. " is already at MAX Lv.10!", Color3.fromRGB(255, 215, 75))
+		return
+	end
+	local cost = extraModules.Prog.GetMasteryCost(upgradeId, curLv)
+	if state.Gems < cost.Gems or state.Resources.Minerals < cost.Minerals then
+		NotificationEvent:FireClient(
+			player,
+			string.format("Need %s 💎 & %s Minerals for %s!", PlanetConfig.FormatNumber(cost.Gems), PlanetConfig.FormatNumber(cost.Minerals), spec.Name),
+			Color3.fromRGB(255, 95, 95)
+		)
+		return
+	end
+	state.Gems -= cost.Gems
+	state.Resources.Minerals -= cost.Minerals;
+	(state.StarMastery :: any)[upgradeId] = curLv + 1
+	extraRemotes.SoundCue:FireClient(player, "Purchase", 1.15)
+	syncStateToClient(player)
+	NotificationEvent:FireClient(
+		player,
+		string.format("⭐ STAR MASTERY UPGRADED: %s -> Lv.%d (%s)!", spec.Name, curLv + 1, spec.BonusPerLevelText),
+		Color3.fromRGB(85, 235, 255)
+	)
+end)
+
+-- Start Cosmic World Boss Cycle (Solar Dreadnought & Void Leviathan)
+extraModules.Boss.Start({
+	SyncRemote = extraRemotes.BossEventSync,
+	NotificationRemote = NotificationEvent,
+	SoundCueRemote = extraRemotes.SoundCue,
+	DroneBeamFXRemote = DroneBeamFXEvent,
+	IsPlayerInArena = function(plr: Player): boolean
+		local st = playerStates[plr]
+		return st ~= nil and st.InSpaceArena == true
+	end,
+	GetPlayerPlanetPos = function(plr: Player): Vector3?
+		local st = playerStates[plr]
+		return st and st.PlanetPosition or nil
+	end,
+	GetPlayerPlanetModel = function(plr: Player): Model?
+		local st = playerStates[plr]
+		return st and st.PlanetModel or nil
+	end,
+	DamagePlayer = function(plr: Player, dmg: number, sourceName: string)
+		applyPvPDamage(nil, nil, plr, dmg, sourceName)
+	end,
+	OnPlayerHitBoss = function(plr: Player, dmg: number)
+		local st = playerStates[plr]
+		if not st then
+			return
+		end
+		local doneContracts = extraModules.Prog.RecordContractProgress(st, "BossDamage", dmg)
+		if #doneContracts > 0 then
+			extraRemotes.SoundCue:FireClient(plr, "ContractComplete", 1.0)
+			NotificationEvent:FireClient(plr, "🎯 CONTRACT READY TO CLAIM: " .. doneContracts[1] .. "!", Color3.fromRGB(78, 245, 165))
+		else
+			extraRemotes.SoundCue:FireClient(plr, "HitMarker", 0.95)
+		end
+		if (st.TutorialStep or 1) == 7 and not st.TutorialCompleted and extraModules.AdvanceTutorial then
+			extraModules.AdvanceTutorial(plr, st, "ClaimContract")
+		end
+	end,
+	OnBossDefeated = function(killer: Player?, tmpl: any, contributions: { [number]: number }, totalDmg: number)
+		for uid, dmg in pairs(contributions) do
+			local p = Players:GetPlayerByUserId(uid)
+			local st = p and playerStates[p]
+			if p and st then
+				local share = math.clamp(dmg / math.max(1, totalDmg), 0.15, 1.0)
+				local isKiller = (killer == p)
+				local bonusMult = share + (isKiller and 0.65 or 0)
+				local xpPay = math.max(150, math.floor(tmpl.RewardXP * bonusMult + 0.5))
+				local minPay = math.max(400, math.floor(tmpl.RewardMinerals * bonusMult + 0.5))
+				local gemPay = math.max(30, math.floor(tmpl.RewardGems * bonusMult + 0.5))
+				st.Resources.Minerals += minPay
+				st.Gems += gemPay
+				if isKiller then
+					st.FreeSpins = (st.FreeSpins or 0) + 1
+				end
+				grantPlayerXP(p, st, xpPay)
+				extraRemotes.SoundCue:FireClient(p, "ClassEvolve", 1.05)
+				local killerTag = isKiller and " (+FINAL BLOW JACKPOT +1 SPIN!)" or ""
+				NotificationEvent:FireClient(
+					p,
+					string.format("👑 WORLD BOSS DEFEATED! +%s XP, +%s Minerals, +%d 💎%s", PlanetConfig.FormatNumber(xpPay), PlanetConfig.FormatNumber(minPay), gemPay, killerTag),
+					Color3.fromRGB(255, 215, 65)
+				)
+				syncStateToClient(p)
+			end
+		end
+		local kName = killer and killer.DisplayName or "The Arena Fleet"
+		NotificationEvent:FireAllClients(
+			string.format("🏆 %s vanquished %s at Center Nest!", kName, tmpl.Name),
+			Color3.fromRGB(255, 220, 75)
+		)
+	end,
+})
 
 -- H3. Buy Timed Booster with Star Gems
 BuyBoosterEvent.OnServerEvent:Connect(function(player: Player, boosterId: string)
@@ -3865,9 +4218,8 @@ task.spawn(function()
 		for i = 1, math.min(10, #board) do
 			table.insert(top10, board[i])
 		end
-		LeaderboardSyncEvent:FireAllClients(top10)
 
-		-- Attach/Update #1 King Leader Crown on top-ranked Space Arena planet!
+		-- Attach/Update #1 King Leader Crown & Compass Data
 		local kingRec = top10[1]
 		local kingModel: Model? = nil
 		if kingRec then
@@ -3878,7 +4230,15 @@ task.spawn(function()
 				end
 			end
 		end
-		if kingModel and kingModel.PrimaryPart then
+		local kingInfo: { [string]: any }? = nil
+		if kingRec and kingModel and kingModel.PrimaryPart then
+			local kp = kingModel:GetPivot().Position
+			kingInfo = {
+				UserId = kingRec.UserId,
+				Name = kingRec.Name,
+				Level = kingRec.Level,
+				Position = kp,
+			}
 			if (not leaderCrown) or (not leaderCrown.Parent) or lastLeaderId ~= kingRec.UserId then
 				if leaderCrown then
 					leaderCrown:Destroy()
@@ -3887,7 +4247,6 @@ task.spawn(function()
 				leaderCrown.Parent = kingModel
 				lastLeaderId = kingRec.UserId
 			end
-			local kp = kingModel:GetPivot().Position
 			local kr = kingModel.PrimaryPart.Size.Y * 0.5
 			leaderCrown:PivotTo(CFrame.new(kp + Vector3.new(0, kr + 6, 0)))
 		elseif leaderCrown then
@@ -3895,6 +4254,8 @@ task.spawn(function()
 			leaderCrown = nil
 			lastLeaderId = nil
 		end
+
+		LeaderboardSyncEvent:FireAllClients(top10, kingInfo)
 
 		-- Update 3D Hub Leaderboard Monument
 		local hubWall = cosmosModel:FindFirstChild("HubLeaderboardSurfaceGui", true)
@@ -3937,6 +4298,7 @@ task.spawn(function()
 				end
 			end
 
+			extraModules.Prog.DecayCombo(state, now)
 			recalculateRates(player, state)
 			syncStateToClient(player)
 		end

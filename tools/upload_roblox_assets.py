@@ -1,5 +1,7 @@
 """
-Upload local images (.png) and 3D models (.fbx) to Roblox Open Cloud Assets API.
+Upload local images (.png), 3D models (.fbx), and clean audio (.wav / .ogg)
+to the Roblox Open Cloud Assets API, then automatically patch
+src/shared/AssetManifest.luau with the newly uploaded cubemap & audio asset IDs.
 
 Usage (in PowerShell where $env:ROBLOX_API_KEY is set):
     python tools/upload_roblox_assets.py
@@ -7,6 +9,7 @@ Usage (in PowerShell where $env:ROBLOX_API_KEY is set):
 
 import json
 import os
+import re
 import time
 import uuid
 import urllib.error
@@ -15,11 +18,19 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CACHE_PATH = ROOT / "tools" / "uploaded_assets.json"
+MANIFEST_PATH = ROOT / "src" / "shared" / "AssetManifest.luau"
 USER_ID = os.environ.get("ROBLOX_USER_ID", "734385521")
 API_KEY = os.environ.get("ROBLOX_API_KEY", "").strip()
 
 ASSETS_ENDPOINT = "https://apis.roblox.com/assets/v1/assets"
 OPERATIONS_ENDPOINT = "https://apis.roblox.com/assets/v1/operations/"
+
+MIME_MAP = {
+    ".png": "image/png",
+    ".fbx": "model/fbx",
+    ".wav": "audio/wav",
+    ".ogg": "audio/ogg",
+}
 
 
 def build_multipart(fields: dict[str, str], file_field: str, filename: str, file_bytes: bytes, mime: str):
@@ -42,7 +53,7 @@ def build_multipart(fields: dict[str, str], file_field: str, filename: str, file
 
 
 def upload_asset(file_path: Path, asset_type: str, display_name: str) -> str:
-    mime = "image/png" if file_path.suffix.lower() == ".png" else "model/fbx"
+    mime = MIME_MAP.get(file_path.suffix.lower(), "application/octet-stream")
     payload = {
         "assetType": asset_type,
         "displayName": display_name[:50],
@@ -91,6 +102,65 @@ def upload_asset(file_path: Path, asset_type: str, display_name: str) -> str:
     raise TimeoutError(f"Timed out waiting for operation {op_id}")
 
 
+def sync_asset_manifest(cache: dict[str, str]) -> None:
+    if not MANIFEST_PATH.exists():
+        return
+    text = MANIFEST_PATH.read_text(encoding="utf-8")
+
+    # 1. Patch Skybox cubemap faces if uploaded
+    face_map = {
+        "Bk": "assets/skybox/cubemap/skybox_bk.png",
+        "Dn": "assets/skybox/cubemap/skybox_dn.png",
+        "Ft": "assets/skybox/cubemap/skybox_ft.png",
+        "Lf": "assets/skybox/cubemap/skybox_lf.png",
+        "Rt": "assets/skybox/cubemap/skybox_rt.png",
+        "Up": "assets/skybox/cubemap/skybox_up.png",
+    }
+    for key, rel in face_map.items():
+        if rel in cache:
+            text = re.sub(
+                rf'(\t{key}\s*=\s*)"rbxassetid://\d+"',
+                rf'\1"{cache[rel]}"',
+                text,
+            )
+
+    # 2. Patch Audio cues if uploaded
+    audio_map = {
+        "UIClick": "assets/sfx/custom/ui_click.wav",
+        "Purchase": "assets/sfx/custom/purchase_chime.wav",
+        "CoinPickup": "assets/sfx/custom/purchase_chime.wav",
+        "SpinTick": "assets/sfx/custom/spin_tick.wav",
+        "SpinWin": "assets/sfx/custom/spin_win.wav",
+        "LevelUp": "assets/sfx/custom/level_up.wav",
+        "ClassEvolve": "assets/sfx/custom/class_evolve.wav",
+        "ContractComplete": "assets/sfx/custom/contract_complete.wav",
+        "ComboChime": "assets/sfx/custom/combo_chime.wav",
+        "PortalLaunch": "assets/sfx/doorOpen_000.ogg",
+        "BossWarning": "assets/sfx/custom/boss_klaxon.wav",
+        "KillConfirmed": "assets/sfx/custom/contract_complete.wav",
+        "LaserRapid": "assets/sfx/laserSmall_000.ogg",
+        "LaserStandard": "assets/sfx/laserSmall_002.ogg",
+        "LaserHeavy": "assets/sfx/laserLarge_000.ogg",
+        "LaserSniper": "assets/sfx/laserLarge_004.ogg",
+        "HitMarker": "assets/sfx/custom/hit_marker.wav",
+        "ExplosionSmall": "assets/sfx/explosionCrunch_000.ogg",
+        "ExplosionBig": "assets/sfx/explosionCrunch_004.ogg",
+        "BoostWhoosh": "assets/sfx/custom/boost_whoosh.wav",
+        "ThrusterLoop": "assets/sfx/thrusterFire_000.ogg",
+        "SpaceAmbient": "assets/sfx/custom/space_ambient.wav",
+    }
+    for key, rel in audio_map.items():
+        if rel in cache:
+            text = re.sub(
+                rf'(\t{key}\s*=\s*\{{\s*Id\s*=\s*)"rbxassetid://\d+"',
+                rf'\1"{cache[rel]}"',
+                text,
+            )
+
+    MANIFEST_PATH.write_text(text, encoding="utf-8")
+    print(f"SYNC updated {MANIFEST_PATH.relative_to(ROOT).as_posix()} from {len(cache)} cached assets.")
+
+
 def main():
     if not API_KEY:
         print("ERROR: ROBLOX_API_KEY environment variable is not set.")
@@ -102,10 +172,18 @@ def main():
         cache = json.loads(CACHE_PATH.read_text(encoding="utf-8"))
 
     targets: list[tuple[Path, str]] = []
+    for p in sorted((ROOT / "assets" / "skybox" / "cubemap").glob("*.png")):
+        targets.append((p, "Image"))
     for p in sorted((ROOT / "assets" / "skybox").glob("*.png")):
         targets.append((p, "Image"))
     for p in sorted((ROOT / "assets" / "ui" / "vectors").glob("*.png")):
         targets.append((p, "Image"))
+    for p in sorted((ROOT / "assets" / "sfx" / "custom").glob("*.wav")):
+        targets.append((p, "Audio"))
+    for p in sorted((ROOT / "assets" / "sfx").glob("*.ogg")):
+        if "computernoise" in p.name.lower():
+            continue  # Explicitly banned harsh noise files!
+        targets.append((p, "Audio"))
     for p in sorted((ROOT / "assets" / "models" / "studio_import").glob("*.fbx")):
         targets.append((p, "Model"))
 
@@ -126,6 +204,8 @@ def main():
             print(f"FAIL {rel} ({e.code}): {err_body}")
         except Exception as e:
             print(f"FAIL {rel}: {e}")
+
+    sync_asset_manifest(cache)
 
 
 if __name__ == "__main__":

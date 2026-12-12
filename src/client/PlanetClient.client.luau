@@ -15,6 +15,7 @@ local camera = Workspace.CurrentCamera
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local PlanetConfig = require(Shared:WaitForChild("PlanetConfig"))
 local PlanetGenerator = require(Shared:WaitForChild("PlanetGenerator"))
+local AssetManifest = require(Shared:WaitForChild("AssetManifest"))
 
 local Remotes = ReplicatedStorage:WaitForChild("PlanetRemotes")
 local UpgradePlanetValueEvent = Remotes:WaitForChild("UpgradePlanetValue") :: RemoteEvent
@@ -47,21 +48,32 @@ local diepHUD: { [string]: any } = {
 	SpinResult = Remotes:WaitForChild("SpinResult") :: RemoteEvent,
 	ClaimGroupReward = Remotes:WaitForChild("ClaimGroupReward") :: RemoteEvent,
 	SelectPlanetSkin = Remotes:WaitForChild("SelectPlanetSkin") :: RemoteEvent,
+	TutorialAction = Remotes:WaitForChild("TutorialAction") :: RemoteEvent,
+	ClaimContract = Remotes:WaitForChild("ClaimContract") :: RemoteEvent,
+	BuyMastery = Remotes:WaitForChild("BuyMastery") :: RemoteEvent,
+	BossEventSync = Remotes:WaitForChild("BossEventSync") :: RemoteEvent,
+	SoundCue = Remotes:WaitForChild("SoundCue") :: RemoteEvent,
 	WasInSpaceArena = false,
 	WasBoosting = false,
 	LastBoostSfx = 0,
+	SentBoostTutorial = false,
 	AutoFireEnabled = false,
 	LastAutoOpenPts = 0,
+	ShakeIntensity = 0,
+	BossState = nil,
+	KingInfo = nil,
 	ActiveProjectiles = {},
 }
 
 -- ============================================================================
--- 1. USER SETTINGS & AUTHENTIC KENNEY SCI-FI SFX ENGINE (`assets/sfx/*.ogg`)
+-- 1. USER SETTINGS & CURATED ZERO-POLLUTION AUDIO ENGINE
 -- ============================================================================
 local userSettings = {
-	SfxVolume = 0.75, -- 0.0, 0.4, 0.75, 1.0
-	ThrusterHum = 0.5, -- 0.0 (Off), 0.5 (Subtle), 1.0 (Standard)
-	StarDensity = 90, -- 90, 140, 200 (Space Skybox provides sky stars cleanly)
+	SfxVolume = 0.75, -- 0.0..1.0
+	MusicVolume = 0.55, -- Ambient cosmic space pad
+	ThrusterHum = 0.5, -- 0.0 (Off), 0.5 (Subtle)
+	ScreenShake = true,
+	StarDensity = 90,
 	ShowCollectibleIcons = true,
 	BaseFOV = 70,
 }
@@ -85,48 +97,121 @@ local function createSound(name: string, soundId: string, baseVolume: number, sp
 	return s
 end
 
--- Clean non-intrusive audio (computerNoise removed!)
-local sfxClick = createSound("Click", "rbxassetid://6895079853", 0.18, 1.05)
-local sfxHover = createSound("Hover", "rbxassetid://6895079853", 0.0, 1.35)
-local sfxUpgrade = createSound("Upgrade", "rbxasset://cosmic_sfx/forceField_000.ogg", 0.24, 1.15)
-local sfxEvolve = createSound("Evolve", "rbxasset://cosmic_sfx/forceField_001.ogg", 0.30, 1.0)
-local sfxLaunch = createSound("Launch", "rbxasset://cosmic_sfx/doorOpen_000.ogg", 0.32, 1.0)
-local sfxThrusterLoop = createSound("DeepSpaceThrusterHum", "rbxasset://cosmic_sfx/thrusterFire_000.ogg", 0.0, 0.72, true)
+-- Named marker handles (mapped cleanly to curated AssetManifest cues inside playSFX)
+local sfxClick = createSound("UIClick", AssetManifest.Audio.UIClick.Id, 0.18, 1.0)
+local sfxHover = createSound("UIHover", AssetManifest.Audio.UIClick.Id, 0.0, 1.35)
+local sfxUpgrade = createSound("Purchase", AssetManifest.Audio.Purchase.Id, 0.24, 1.0)
+local sfxEvolve = createSound("ClassEvolve", AssetManifest.Audio.ClassEvolve.Id, 0.34, 1.12)
+local sfxLaunch = createSound("PortalLaunch", AssetManifest.Audio.PortalLaunch.Id, 0.28, 0.92)
+local sfxThrusterLoop = createSound("ThrusterLoop", AssetManifest.Audio.ThrusterLoop.Id, 0.0, 0.45, true)
+local sfxAmbientLoop = createSound("SpaceAmbient", AssetManifest.Audio.SpaceAmbient.Id, 0.04, 1.0, true)
 pcall(function()
 	sfxThrusterLoop:Play()
+	sfxAmbientLoop:Play()
 end)
 
-local function playSFX(snd: Sound, baseVol: number, pitchJitter: number?)
-	if userSettings.SfxVolume <= 0.01 or snd == sfxHover then
-		return
-	end
-	pcall(function()
-		snd.Volume = baseVol * userSettings.SfxVolume
-		if pitchJitter then
-			snd.PlaybackSpeed = 1.0 + (math.random() - 0.5) * pitchJitter
-		end
-		snd:Play()
-	end)
-end
-
 do
-	local sfxPool: { [string]: Sound } = {}
-	function diepHUD.PlayKenneySFX(filename: string, baseVol: number?, pitch: number?)
+	local lastPlayed: { [string]: number } = {}
+	local soundPool: { [string]: Sound } = {}
+	local activeVoices = 0
+
+	function diepHUD.AddScreenShake(amount: number)
+		if userSettings.ScreenShake then
+			diepHUD.ShakeIntensity = math.min(2.4, (diepHUD.ShakeIntensity or 0) + amount)
+		end
+	end
+
+	function diepHUD.PlayAudio(eventKey: string, pitchOverride: number?, volScale: number?)
+		local spec = AssetManifest.Audio[eventKey]
+		if not spec then
+			return
+		end
+		if (spec.Category or "SFX") == "Music" then
+			return
+		end
 		if userSettings.SfxVolume <= 0.01 then
 			return
 		end
-		local snd = sfxPool[filename]
-		if not snd then
-			snd = createSound("KSFX_" .. filename, "rbxasset://cosmic_sfx/" .. filename, (baseVol or 0.3), pitch or 1.0)
-			sfxPool[filename] = snd
+
+		local now = os.clock()
+		local cd = spec.Cooldown or 0.05
+		if lastPlayed[eventKey] and (now - lastPlayed[eventKey]) < cd then
+			return
 		end
+		if activeVoices >= 6 then
+			return
+		end
+		lastPlayed[eventKey] = now
+
+		local snd = soundPool[eventKey]
+		if not snd then
+			snd = createSound("Cue_" .. eventKey, spec.Id, spec.Volume, spec.Pitch, false)
+			soundPool[eventKey] = snd
+		end
+
+		activeVoices += 1
+		task.delay(0.45, function()
+			activeVoices = math.max(0, activeVoices - 1)
+		end)
+
 		pcall(function()
-			snd.Volume = (baseVol or 0.3) * userSettings.SfxVolume
-			snd.PlaybackSpeed = (pitch or 1.0) + (math.random() - 0.5) * 0.1
+			local v = spec.Volume * (volScale or 1.0) * userSettings.SfxVolume
+			snd.Volume = math.clamp(v, 0, 0.55)
+			local jitter = (eventKey == "LaserRapid" or eventKey == "LaserStandard" or eventKey == "HitMarker")
+				and ((math.random() - 0.5) * 0.08)
+				or 0
+			snd.PlaybackSpeed = math.clamp((pitchOverride or spec.Pitch) + jitter, 0.4, 2.2)
 			snd:Play()
 		end)
 	end
+
+	function diepHUD.PlayKenneySFX(filename: string, baseVol: number?, pitch: number?)
+		local lower = string.lower(filename or "")
+		if string.find(lower, "computernoise", 1, true) then
+			return -- Permanently muted!
+		end
+		local mapped = "UIClick"
+		if string.find(lower, "lasersmall", 1, true) then
+			mapped = (pitch and pitch > 1.15) and "LaserRapid" or "LaserStandard"
+		elseif string.find(lower, "laserlarge", 1, true) then
+			mapped = (pitch and pitch > 1.15) and "LaserSniper" or "LaserHeavy"
+		elseif string.find(lower, "explosion", 1, true) then
+			mapped = (baseVol and baseVol >= 0.4) and "ExplosionBig" or "ExplosionSmall"
+		elseif string.find(lower, "thruster", 1, true) then
+			mapped = "BoostWhoosh"
+		elseif string.find(lower, "door", 1, true) then
+			mapped = "PortalLaunch"
+		elseif string.find(lower, "forcefield", 1, true) then
+			mapped = "Purchase"
+		end
+		diepHUD.PlayAudio(mapped, pitch, baseVol and (baseVol / 0.35) or 1.0)
+	end
 end
+
+local function playSFX(snd: Sound, baseVol: number, _pitchJitter: number?)
+	if snd == sfxHover or userSettings.SfxVolume <= 0.01 then
+		return
+	end
+	if snd and snd.Name and AssetManifest.Audio[snd.Name] then
+		diepHUD.PlayAudio(snd.Name, nil, baseVol and (baseVol / 0.30) or 1.0)
+	end
+end
+
+diepHUD.SoundCue.OnClientEvent:Connect(function(cueName: string, pitch: number?)
+	if type(cueName) ~= "string" then
+		return
+	end
+	diepHUD.PlayAudio(cueName, pitch, 1.0)
+	if cueName == "ClassEvolve" then
+		diepHUD.AddScreenShake(1.1)
+	elseif cueName == "LevelUp" then
+		diepHUD.AddScreenShake(0.65)
+	elseif cueName == "KillConfirmed" then
+		diepHUD.AddScreenShake(0.95)
+	elseif cueName == "BossWarning" then
+		diepHUD.AddScreenShake(0.8)
+	end
+end)
 
 -- ============================================================================
 -- 2. LOCAL STATE MIRROR
@@ -530,33 +615,54 @@ function UITheme.StyleBevelButton(btn: TextButton, paletteKey: string, radius: n
 	btn.BackgroundColor3 = p.Top
 	btn.BorderSizePixel = 0
 	btn.TextColor3 = p.Ink
-	addCorner(btn, radius or 11)
-	local stroke = addBorderStroke(btn, UITheme.Outline, 3.0)
-	addGradient(btn, Color3.fromRGB(255, 255, 255), Color3.fromRGB(206, 214, 224), 90)
 
-	local topGloss = Instance.new("Frame")
-	topGloss.Name = "TopGloss"
-	topGloss.Size = UDim2.new(1, -10, 0.34, 0)
-	topGloss.Position = UDim2.new(0, 5, 0, 3)
-	topGloss.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	topGloss.BackgroundTransparency = 0.72
-	topGloss.BorderSizePixel = 0
-	topGloss.ZIndex = btn.ZIndex + 1
-	topGloss.Parent = btn
-	addCorner(topGloss, math.max(4, (radius or 11) - 3))
+	local corner = btn:FindFirstChildOfClass("UICorner")
+	if corner then
+		corner.CornerRadius = UDim.new(0, radius or 11)
+	else
+		addCorner(btn, radius or 11)
+	end
 
-	local bottomLip = Instance.new("Frame")
-	bottomLip.Name = "BottomLip"
-	bottomLip.Size = UDim2.new(1, -4, 0, 5)
-	bottomLip.Position = UDim2.new(0, 2, 1, -5)
-	bottomLip.BackgroundColor3 = p.Lip
-	bottomLip.BackgroundTransparency = 0.15
-	bottomLip.BorderSizePixel = 0
-	bottomLip.ZIndex = btn.ZIndex + 1
-	bottomLip.Parent = btn
-	addCorner(bottomLip, 4)
+	local stroke = btn:FindFirstChildOfClass("UIStroke") :: UIStroke?
+	if not stroke then
+		stroke = addBorderStroke(btn, UITheme.Outline, 3.0)
+	end
 
-	return stroke
+	if not btn:FindFirstChildOfClass("UIGradient") then
+		addGradient(btn, Color3.fromRGB(255, 255, 255), Color3.fromRGB(206, 214, 224), 90)
+	end
+
+	local topGloss = btn:FindFirstChild("TopGloss") :: Frame?
+	if not topGloss then
+		topGloss = Instance.new("Frame")
+		topGloss.Name = "TopGloss"
+		topGloss.Size = UDim2.new(1, -10, 0.34, 0)
+		topGloss.Position = UDim2.new(0, 5, 0, 3)
+		topGloss.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+		topGloss.BackgroundTransparency = 0.72
+		topGloss.BorderSizePixel = 0
+		topGloss.ZIndex = btn.ZIndex + 1
+		topGloss.Parent = btn
+		addCorner(topGloss, math.max(4, (radius or 11) - 3))
+	end
+
+	local bottomLip = btn:FindFirstChild("BottomLip") :: Frame?
+	if bottomLip then
+		bottomLip.BackgroundColor3 = p.Lip
+	else
+		bottomLip = Instance.new("Frame")
+		bottomLip.Name = "BottomLip"
+		bottomLip.Size = UDim2.new(1, -4, 0, 5)
+		bottomLip.Position = UDim2.new(0, 2, 1, -5)
+		bottomLip.BackgroundColor3 = p.Lip
+		bottomLip.BackgroundTransparency = 0.15
+		bottomLip.BorderSizePixel = 0
+		bottomLip.ZIndex = btn.ZIndex + 1
+		bottomLip.Parent = btn
+		addCorner(bottomLip, 4)
+	end
+
+	return stroke :: UIStroke
 end
 
 function UITheme.BuildBlueHeaderBar(parent: GuiObject, titleText: string, height: number?, onClose: (() -> ())?): (Frame, TextLabel)
@@ -1426,7 +1532,7 @@ end
 do
 	local topCatLayout = Instance.new("UIListLayout")
 	topCatLayout.FillDirection = Enum.FillDirection.Horizontal
-	topCatLayout.Padding = UDim.new(0, 6)
+	topCatLayout.Padding = UDim.new(0, 4)
 	topCatLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	topCatLayout.VerticalAlignment = Enum.VerticalAlignment.Center
 	topCatLayout.Parent = topCategoryBar
@@ -1435,17 +1541,18 @@ do
 		{ Order = 1, Key = "Drones", Label = "DRONES", Title = "DRONE SHOP" },
 		{ Order = 2, Key = "DronePath", Label = "CLASS PATH", Title = "DIEP.IO DRONE PATH" },
 		{ Order = 3, Key = "PlanetValue", Label = "ATTRIBUTES", Title = "8-STAT ATTRIBUTES" },
-		{ Order = 4, Key = "PlanetSkins", Label = "SKINS", Title = "PLANET SKINS" },
-		{ Order = 5, Key = "SpinWheel", Label = "SPIN", Title = "LUCKY SPIN WHEEL" },
-		{ Order = 6, Key = "BoostsRewards", Label = "CODES", Title = "CODES & REWARDS" },
-		{ Order = 7, Key = "WarpAscend", Label = "STATIONS", Title = "STATIONS & WARP" },
-		{ Order = 8, Key = "Settings", Label = "SETTINGS", Title = "SETTINGS & CREDITS" },
+		{ Order = 4, Key = "Contracts", Label = "CONTRACTS", Title = "CONTRACTS & STAR MASTERY" },
+		{ Order = 5, Key = "PlanetSkins", Label = "SKINS", Title = "PLANET SKINS" },
+		{ Order = 6, Key = "SpinWheel", Label = "SPIN", Title = "LUCKY SPIN WHEEL" },
+		{ Order = 7, Key = "BoostsRewards", Label = "CODES", Title = "CODES & REWARDS" },
+		{ Order = 8, Key = "WarpAscend", Label = "STATIONS", Title = "STATIONS & WARP" },
+		{ Order = 9, Key = "Settings", Label = "SETTINGS", Title = "SETTINGS & CREDITS" },
 	}
 
 	for _, cDef in ipairs(topCategoryDefs) do
 		local tBtn = Instance.new("TextButton")
 		tBtn.LayoutOrder = cDef.Order
-		tBtn.Size = UDim2.new(0, 96, 0, 36)
+		tBtn.Size = UDim2.new(0, 86, 0, 36)
 		tBtn.BackgroundColor3 = Color3.fromRGB(64, 82, 102)
 		tBtn.Text = cDef.Label
 		tBtn.TextColor3 = Color3.fromRGB(244, 248, 255)
@@ -1509,6 +1616,9 @@ toggleTab = function(tabKey: string, titleText: string)
 		if updateDiepEvoBanner then
 			updateDiepEvoBanner()
 		end
+		if diepHUD.RefreshProgressionHUD then
+			diepHUD.RefreshProgressionHUD()
+		end
 		return
 	end
 	activeTab = tabKey
@@ -1518,8 +1628,14 @@ toggleTab = function(tabKey: string, titleText: string)
 	end
 	updateTopCategoryTabVisuals()
 	modalFrame.Visible = true
+	if diepHUD.RefreshContractsAndMastery then
+		diepHUD.RefreshContractsAndMastery()
+	end
 	if updateDiepEvoBanner then
 		updateDiepEvoBanner()
+	end
+	if diepHUD.RefreshProgressionHUD then
+		diepHUD.RefreshProgressionHUD()
 	end
 end
 
@@ -1529,6 +1645,9 @@ closeBtn.MouseButton1Click:Connect(function()
 	activeTab = nil
 	if updateDiepEvoBanner then
 		updateDiepEvoBanner()
+	end
+	if diepHUD.RefreshProgressionHUD then
+		diepHUD.RefreshProgressionHUD()
 	end
 end)
 
@@ -1890,13 +2009,22 @@ do
 	makeSettingPillToggle(1, "SOUND EFFECTS (SFX)", true, function(isOn)
 		userSettings.SfxVolume = isOn and 0.75 or 0.0
 	end)
-	makeSettingPillToggle(2, "THRUSTER AUDIO HUM", true, function(isOn)
+	makeSettingPillToggle(2, "COSMIC AMBIENT MUSIC", true, function(isOn)
+		userSettings.MusicVolume = isOn and 0.55 or 0.0
+		if not isOn then
+			sfxAmbientLoop.Volume = 0
+		end
+	end)
+	makeSettingPillToggle(3, "THRUSTER AUDIO HUM", true, function(isOn)
 		userSettings.ThrusterHum = isOn and 0.5 or 0.0
 		if not isOn then
 			sfxThrusterLoop.Volume = 0
 		end
 	end)
-	makeSettingPillToggle(3, "SPACE SHAPE NAMEPLATES", true, function(isOn)
+	makeSettingPillToggle(4, "CAMERA IMPACT SHAKE", true, function(isOn)
+		userSettings.ScreenShake = isOn
+	end)
+	makeSettingPillToggle(5, "SPACE SHAPE NAMEPLATES", true, function(isOn)
 		userSettings.ShowCollectibleIcons = isOn
 		local nodes = Workspace:FindFirstChild("CosmicEnvironment") and Workspace.CosmicEnvironment:FindFirstChild("CosmicResourceNodes")
 		if nodes then
@@ -1907,19 +2035,55 @@ do
 			end
 		end
 	end)
-	makeSettingCycleRow(4, "STARFIELD DENSITY:", {
+	makeSettingCycleRow(6, "STARFIELD DENSITY:", {
 		{ Label = "HIGH (220 STARS)", Apply = function() userSettings.StarDensity = 220 end },
 		{ Label = "ULTRA (240 STARS)", Apply = function() userSettings.StarDensity = 240 end },
 		{ Label = "STANDARD (120 STARS)", Apply = function() userSettings.StarDensity = 120 end },
 	}, 1)
-	makeSettingCycleRow(5, "CAMERA FOV:", {
+	makeSettingCycleRow(7, "CAMERA FOV:", {
 		{ Label = "70° STANDARD", Apply = function() userSettings.BaseFOV = 70 end },
 		{ Label = "78° WIDE COSMIC", Apply = function() userSettings.BaseFOV = 78 end },
 		{ Label = "64° CINEMATIC", Apply = function() userSettings.BaseFOV = 64 end },
 	}, 1)
 
+	local replayRow = Instance.new("Frame")
+	replayRow.LayoutOrder = 8
+	replayRow.Size = UDim2.new(1, -24, 0, 50)
+	replayRow.BackgroundColor3 = Color3.fromRGB(22, 32, 60)
+	replayRow.Parent = settingsPage
+	addCorner(replayRow, 10)
+	addBorderStroke(replayRow, UITheme.Outline, 2.2)
+
+	local replayLbl = Instance.new("TextLabel")
+	replayLbl.Size = UDim2.new(1, -180, 1, 0)
+	replayLbl.Position = UDim2.new(0, 14, 0, 0)
+	replayLbl.BackgroundTransparency = 1
+	replayLbl.Text = "INTERACTIVE ACADEMY TUTORIAL"
+	replayLbl.TextColor3 = Color3.fromRGB(244, 248, 255)
+	replayLbl.Font = Enum.Font.GothamBlack
+	replayLbl.TextSize = 14
+	replayLbl.TextXAlignment = Enum.TextXAlignment.Left
+	replayLbl.Parent = replayRow
+	addTextStroke(replayLbl, 1.5, UITheme.Outline)
+
+	local replayBtn = Instance.new("TextButton")
+	replayBtn.Size = UDim2.new(0, 152, 0, 34)
+	replayBtn.Position = UDim2.new(1, -162, 0.5, -17)
+	replayBtn.Text = "📘 REPLAY GUIDE"
+	replayBtn.Font = Enum.Font.GothamBlack
+	replayBtn.TextSize = 12
+	replayBtn.Parent = replayRow
+	UITheme.StyleBevelButton(replayBtn, "Ice", 9)
+	replayBtn.MouseButton1Click:Connect(function()
+		playSFX(sfxClick, 0.25)
+		diepHUD.SentBoostTutorial = false
+		diepHUD.TutorialAction:FireServer("Restart")
+		modalFrame.Visible = false
+		activeTab = nil
+	end)
+
 	local creditsCard = Instance.new("Frame")
-	creditsCard.LayoutOrder = 6
+	creditsCard.LayoutOrder = 9
 	creditsCard.Size = UDim2.new(1, -24, 0, 62)
 	creditsCard.BackgroundColor3 = Color3.fromRGB(16, 24, 48)
 	creditsCard.Parent = settingsPage
@@ -1936,6 +2100,298 @@ do
 	creditsLbl.TextSize = 12
 	creditsLbl.TextWrapped = true
 	creditsLbl.Parent = creditsCard
+end
+
+-- D) GALACTIC CONTRACTS & PERMANENT STAR MASTERY PAGE (`Contracts`)
+do
+	local contractsPage = createTabPage("Contracts")
+	local cLayout = Instance.new("UIListLayout")
+	cLayout.Padding = UDim.new(0, 10)
+	cLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	cLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	cLayout.Parent = contractsPage
+
+	local cPad = Instance.new("UIPadding")
+	cPad.PaddingTop = UDim.new(0, 10)
+	cPad.PaddingBottom = UDim.new(0, 14)
+	cPad.Parent = contractsPage
+
+	local secHdr1 = Instance.new("TextLabel")
+	secHdr1.LayoutOrder = 1
+	secHdr1.Size = UDim2.new(1, -24, 0, 24)
+	secHdr1.BackgroundTransparency = 1
+	secHdr1.Text = "🎯 ACTIVE GALACTIC CONTRACTS (CLAIM FOR INSTANT XP, MINERALS & GEMS!)"
+	secHdr1.TextColor3 = Color3.fromRGB(255, 220, 92)
+	secHdr1.Font = Enum.Font.GothamBlack
+	secHdr1.TextSize = 14
+	secHdr1.TextXAlignment = Enum.TextXAlignment.Left
+	secHdr1.Parent = contractsPage
+	addTextStroke(secHdr1, 1.5, UITheme.Outline)
+
+	local contractRowHolder = Instance.new("Frame")
+	contractRowHolder.LayoutOrder = 2
+	contractRowHolder.Size = UDim2.new(1, -24, 0, 168)
+	contractRowHolder.BackgroundTransparency = 1
+	contractRowHolder.Parent = contractsPage
+
+	local crGrid = Instance.new("UIGridLayout")
+	crGrid.CellSize = UDim2.new(0, 256, 0, 164)
+	crGrid.CellPadding = UDim2.new(0, 10, 0, 8)
+	crGrid.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	crGrid.Parent = contractRowHolder
+
+	local contractUIList: { any } = {}
+	for slot = 1, 3 do
+		local card = Instance.new("Frame")
+		card.BackgroundColor3 = Color3.fromRGB(16, 26, 52)
+		card.Parent = contractRowHolder
+		addCorner(card, 12)
+		local cStroke = addBorderStroke(card, Color3.fromRGB(95, 165, 255), 2.2)
+
+		local tierBadge = Instance.new("TextLabel")
+		tierBadge.Size = UDim2.new(0, 74, 0, 18)
+		tierBadge.Position = UDim2.new(0, 10, 0, 8)
+		tierBadge.BackgroundColor3 = Color3.fromRGB(36, 58, 104)
+		tierBadge.Text = "BRONZE"
+		tierBadge.TextColor3 = Color3.fromRGB(255, 225, 110)
+		tierBadge.Font = Enum.Font.GothamBlack
+		tierBadge.TextSize = 10
+		tierBadge.Parent = card
+		addCorner(tierBadge, 6)
+
+		local titleLbl = Instance.new("TextLabel")
+		titleLbl.Size = UDim2.new(1, -20, 0, 20)
+		titleLbl.Position = UDim2.new(0, 10, 0, 28)
+		titleLbl.BackgroundTransparency = 1
+		titleLbl.Text = "Loading Contract..."
+		titleLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+		titleLbl.Font = Enum.Font.GothamBlack
+		titleLbl.TextSize = 13
+		titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+		titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
+		titleLbl.Parent = card
+		addTextStroke(titleLbl, 1.4, UITheme.Outline)
+
+		local descLbl = Instance.new("TextLabel")
+		descLbl.Size = UDim2.new(1, -20, 0, 32)
+		descLbl.Position = UDim2.new(0, 10, 0, 48)
+		descLbl.BackgroundTransparency = 1
+		descLbl.Text = ""
+		descLbl.TextColor3 = Color3.fromRGB(190, 214, 245)
+		descLbl.Font = Enum.Font.GothamMedium
+		descLbl.TextSize = 10
+		descLbl.TextWrapped = true
+		descLbl.TextXAlignment = Enum.TextXAlignment.Left
+		descLbl.Parent = card
+
+		local barTrack = Instance.new("Frame")
+		barTrack.Size = UDim2.new(1, -20, 0, 16)
+		barTrack.Position = UDim2.new(0, 10, 0, 84)
+		barTrack.BackgroundColor3 = UITheme.InsetBg
+		barTrack.Parent = card
+		addCorner(barTrack, 6)
+
+		local barFill = Instance.new("Frame")
+		barFill.Size = UDim2.fromScale(0, 1)
+		barFill.BackgroundColor3 = Color3.fromRGB(56, 215, 255)
+		barFill.Parent = barTrack
+		addCorner(barFill, 6)
+
+		local barLbl = Instance.new("TextLabel")
+		barLbl.Size = UDim2.fromScale(1, 1)
+		barLbl.BackgroundTransparency = 1
+		barLbl.Text = "0 / 0"
+		barLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+		barLbl.Font = Enum.Font.GothamBlack
+		barLbl.TextSize = 10
+		barLbl.ZIndex = 2
+		barLbl.Parent = barTrack
+
+		local rewLbl = Instance.new("TextLabel")
+		rewLbl.Size = UDim2.new(1, -20, 0, 16)
+		rewLbl.Position = UDim2.new(0, 10, 0, 104)
+		rewLbl.BackgroundTransparency = 1
+		rewLbl.Text = ""
+		rewLbl.TextColor3 = Color3.fromRGB(115, 248, 175)
+		rewLbl.Font = Enum.Font.GothamBold
+		rewLbl.TextSize = 10
+		rewLbl.TextXAlignment = Enum.TextXAlignment.Left
+		rewLbl.Parent = card
+
+		local claimBtn = Instance.new("TextButton")
+		claimBtn.Size = UDim2.new(1, -20, 0, 32)
+		claimBtn.Position = UDim2.new(0, 10, 1, -40)
+		claimBtn.Text = "IN PROGRESS"
+		claimBtn.Font = Enum.Font.GothamBlack
+		claimBtn.TextSize = 12
+		claimBtn.Parent = card
+		UITheme.StyleBevelButton(claimBtn, "Slate", 9)
+
+		local slotCopy = slot
+		claimBtn.MouseButton1Click:Connect(function()
+			diepHUD.PlayAudio("UIClick")
+			diepHUD.ClaimContract:FireServer(slotCopy)
+		end)
+
+		contractUIList[slot] = {
+			Stroke = cStroke,
+			Tier = tierBadge,
+			Title = titleLbl,
+			Desc = descLbl,
+			Fill = barFill,
+			BarText = barLbl,
+			Reward = rewLbl,
+			Btn = claimBtn,
+		}
+	end
+
+	local secHdr2 = Instance.new("TextLabel")
+	secHdr2.LayoutOrder = 3
+	secHdr2.Size = UDim2.new(1, -24, 0, 24)
+	secHdr2.BackgroundTransparency = 1
+	secHdr2.Text = "⭐ PERMANENT STAR MASTERY (KEEP THESE UPGRADES FOREVER ACROSS RUNS!)"
+	secHdr2.TextColor3 = Color3.fromRGB(92, 232, 255)
+	secHdr2.Font = Enum.Font.GothamBlack
+	secHdr2.TextSize = 14
+	secHdr2.TextXAlignment = Enum.TextXAlignment.Left
+	secHdr2.Parent = contractsPage
+	addTextStroke(secHdr2, 1.5, UITheme.Outline)
+
+	local masteryHolder = Instance.new("Frame")
+	masteryHolder.LayoutOrder = 4
+	masteryHolder.Size = UDim2.new(1, -24, 0, 240)
+	masteryHolder.BackgroundTransparency = 1
+	masteryHolder.Parent = contractsPage
+
+	local mGrid = Instance.new("UIGridLayout")
+	mGrid.CellSize = UDim2.new(0, 386, 0, 110)
+	mGrid.CellPadding = UDim2.new(0, 10, 0, 10)
+	mGrid.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	mGrid.Parent = masteryHolder
+
+	local masteryUIList: { [string]: any } = {}
+	for _, mId in ipairs(PlanetConfig.StarMasteryOrder or {}) do
+		local spec = PlanetConfig.StarMasteryUpgrades[mId]
+		if spec then
+			local col = Color3.fromRGB(spec.Color[1], spec.Color[2], spec.Color[3])
+			local mCard = Instance.new("Frame")
+			mCard.BackgroundColor3 = Color3.fromRGB(16, 26, 52)
+			mCard.Parent = masteryHolder
+			addCorner(mCard, 12)
+			addBorderStroke(mCard, col, 2.0)
+
+			local mTitle = Instance.new("TextLabel")
+			mTitle.Size = UDim2.new(1, -110, 0, 22)
+			mTitle.Position = UDim2.new(0, 12, 0, 8)
+			mTitle.BackgroundTransparency = 1
+			mTitle.Text = "⭐ " .. spec.Name
+			mTitle.TextColor3 = col
+			mTitle.Font = Enum.Font.GothamBlack
+			mTitle.TextSize = 14
+			mTitle.TextXAlignment = Enum.TextXAlignment.Left
+			mTitle.Parent = mCard
+			addTextStroke(mTitle, 1.4, UITheme.Outline)
+
+			local mLv = Instance.new("TextLabel")
+			mLv.Size = UDim2.new(0, 96, 0, 22)
+			mLv.Position = UDim2.new(1, -106, 0, 8)
+			mLv.BackgroundTransparency = 1
+			mLv.Text = "Lv.0 / 10"
+			mLv.TextColor3 = Color3.fromRGB(255, 226, 95)
+			mLv.Font = Enum.Font.GothamBlack
+			mLv.TextSize = 12
+			mLv.TextXAlignment = Enum.TextXAlignment.Right
+			mLv.Parent = mCard
+
+			local mDesc = Instance.new("TextLabel")
+			mDesc.Size = UDim2.new(1, -24, 0, 30)
+			mDesc.Position = UDim2.new(0, 12, 0, 32)
+			mDesc.BackgroundTransparency = 1
+			mDesc.Text = spec.Desc .. " (" .. spec.BonusPerLevelText .. ")"
+			mDesc.TextColor3 = Color3.fromRGB(198, 218, 245)
+			mDesc.Font = Enum.Font.GothamMedium
+			mDesc.TextSize = 10
+			mDesc.TextWrapped = true
+			mDesc.TextXAlignment = Enum.TextXAlignment.Left
+			mDesc.Parent = mCard
+
+			local mBuy = Instance.new("TextButton")
+			mBuy.Size = UDim2.new(1, -24, 0, 34)
+			mBuy.Position = UDim2.new(0, 12, 1, -42)
+			mBuy.Text = "UPGRADE"
+			mBuy.Font = Enum.Font.GothamBlack
+			mBuy.TextSize = 11
+			mBuy.Parent = mCard
+			UITheme.StyleBevelButton(mBuy, "Gold", 9)
+
+			local idCopy = mId
+			mBuy.MouseButton1Click:Connect(function()
+				diepHUD.PlayAudio("UIClick")
+				diepHUD.BuyMastery:FireServer(idCopy)
+			end)
+
+			masteryUIList[mId] = { Lvl = mLv, Btn = mBuy }
+		end
+	end
+
+	diepHUD.RefreshContractsAndMastery = function()
+		local contracts = currentState.Contracts or {}
+		local tierColors: { [string]: Color3 } = {
+			BRONZE = Color3.fromRGB(225, 165, 92),
+			SILVER = Color3.fromRGB(130, 215, 255),
+			GOLD = Color3.fromRGB(255, 212, 68),
+		}
+		for slot = 1, 3 do
+			local c = contracts[slot]
+			local ui = contractUIList[slot]
+			if c and ui then
+				local tc = tierColors[c.Tier or "BRONZE"] or Color3.fromRGB(95, 165, 255)
+				ui.Stroke.Color = c.Completed and Color3.fromRGB(78, 245, 155) or tc
+				ui.Tier.Text = c.Tier or "CONTRACT"
+				ui.Tier.TextColor3 = tc
+				ui.Title.Text = c.Title or "Mission"
+				ui.Desc.Text = c.Desc or ""
+				local prog = tonumber(c.Progress) or 0
+				local goal = math.max(1, tonumber(c.Goal) or 1)
+				ui.Fill.Size = UDim2.fromScale(math.clamp(prog / goal, 0, 1), 1)
+				ui.Fill.BackgroundColor3 = c.Completed and Color3.fromRGB(72, 238, 138) or Color3.fromRGB(56, 215, 255)
+				ui.BarText.Text = string.format("%s / %s", PlanetConfig.FormatNumber(prog), PlanetConfig.FormatNumber(goal))
+				ui.Reward.Text = string.format("+%d XP • +%d Ore • +%d 💎", c.RewardXP or 0, c.RewardMinerals or 0, c.RewardGems or 0)
+				if c.Completed then
+					ui.Btn.Text = "✨ CLAIM REWARD!"
+					UITheme.StyleBevelButton(ui.Btn, "Teal", 9)
+				else
+					ui.Btn.Text = string.format("PROGRESS %d%%", math.floor(math.clamp(prog / goal, 0, 1) * 100))
+					UITheme.StyleBevelButton(ui.Btn, "Slate", 9)
+				end
+			end
+		end
+
+		local sm = currentState.StarMastery or {}
+		local gems = currentState.Gems or 0
+		local mins = (currentState.Resources and currentState.Resources.Minerals) or 0
+		for _, mId in ipairs(PlanetConfig.StarMasteryOrder or {}) do
+			local spec = PlanetConfig.StarMasteryUpgrades[mId]
+			local ui = masteryUIList[mId]
+			if spec and ui then
+				local curLv = tonumber(sm[mId]) or 0
+				local maxLv = spec.MaxLevel or 10
+				local pct = math.floor(curLv * spec.BonusPerLevel * 100 + 0.5)
+				ui.Lvl.Text = string.format("Lv.%d/%d (+%d%%)", curLv, maxLv, pct)
+				if curLv >= maxLv then
+					ui.Btn.Text = "✓ MAX LEVEL ACHIEVED"
+					UITheme.StyleBevelButton(ui.Btn, "Teal", 9)
+				else
+					local mult = math.pow(1.48, math.max(0, curLv))
+					local gemCost = math.floor(spec.BaseGems * mult + 0.5)
+					local minCost = math.floor(spec.BaseMinerals * mult + 0.5)
+					local canAfford = (gems >= gemCost) and (mins >= minCost)
+					ui.Btn.Text = string.format("UPGRADE (%s💎 + %s Ore)", PlanetConfig.FormatNumber(gemCost), PlanetConfig.FormatNumber(minCost))
+					UITheme.StyleBevelButton(ui.Btn, canAfford and "Gold" or "Slate", 9)
+				end
+			end
+		end
+	end
 end
 
 -- BUILD DEEP-SPACE STATIONS WARP GATE, PLANETARY ASCENSION & COSMIC SHARDS SHOP (`warpAscendPage`)
@@ -3313,7 +3769,8 @@ do
 	end
 
 	diepHUD.LeaderboardFrame = lbFrame
-	diepHUD.LeaderboardSync.OnClientEvent:Connect(function(topList: any)
+	diepHUD.LeaderboardSync.OnClientEvent:Connect(function(topList: any, kingInfo: any)
+		diepHUD.KingInfo = kingInfo
 		if type(topList) ~= "table" then
 			return
 		end
@@ -3332,6 +3789,484 @@ do
 			end
 		end
 	end)
+end
+
+-- ============================================================================
+-- 7B. INTERACTIVE TUTORIAL CARD, CONTRACTS MINI-TRACKER, BOSS BAR, COMPASS & COMBO BADGE
+-- ============================================================================
+do
+	-- 1) Interactive 7-Step Tutorial Spotlight Card (Bottom-Left) + 3D Hub Guide Beam
+	local tutFrame = Instance.new("Frame")
+	tutFrame.Name = "AcademyTutorialCard"
+	tutFrame.Size = UDim2.new(0, 254, 0, 134)
+	tutFrame.AnchorPoint = Vector2.new(0, 1)
+	tutFrame.Position = UDim2.new(0, 16, 1, -16)
+	tutFrame.ZIndex = 7
+	tutFrame.Parent = inGameHUD
+	UITheme.StyleSlatePanel(tutFrame, 12)
+
+	local tutStepPill = Instance.new("TextLabel")
+	tutStepPill.Size = UDim2.new(1, -66, 0, 20)
+	tutStepPill.Position = UDim2.new(0, 10, 0, 7)
+	tutStepPill.BackgroundTransparency = 1
+	tutStepPill.Text = "📘 GUIDE • STEP 1 / 7"
+	tutStepPill.TextColor3 = Color3.fromRGB(88, 235, 255)
+	tutStepPill.Font = Enum.Font.GothamBlack
+	tutStepPill.TextSize = 11
+	tutStepPill.TextXAlignment = Enum.TextXAlignment.Left
+	tutStepPill.ZIndex = 8
+	tutStepPill.Parent = tutFrame
+
+	local tutSkipBtn = Instance.new("TextButton")
+	tutSkipBtn.Size = UDim2.new(0, 48, 0, 20)
+	tutSkipBtn.Position = UDim2.new(1, -56, 0, 7)
+	tutSkipBtn.Text = "SKIP"
+	tutSkipBtn.Font = Enum.Font.GothamBlack
+	tutSkipBtn.TextSize = 9
+	tutSkipBtn.ZIndex = 9
+	tutSkipBtn.Parent = tutFrame
+	UITheme.StyleBevelButton(tutSkipBtn, "Slate", 6)
+	tutSkipBtn.MouseButton1Click:Connect(function()
+		diepHUD.PlayAudio("UIClick")
+		diepHUD.TutorialAction:FireServer("Skip")
+	end)
+
+	local tutTitle = Instance.new("TextLabel")
+	tutTitle.Size = UDim2.new(1, -20, 0, 18)
+	tutTitle.Position = UDim2.new(0, 10, 0, 27)
+	tutTitle.BackgroundTransparency = 1
+	tutTitle.Text = "Launch Into the Space Arena"
+	tutTitle.TextColor3 = Color3.fromRGB(255, 255, 255)
+	tutTitle.Font = Enum.Font.GothamBlack
+	tutTitle.TextSize = 12
+	tutTitle.TextXAlignment = Enum.TextXAlignment.Left
+	tutTitle.TextTruncate = Enum.TextTruncate.AtEnd
+	tutTitle.ZIndex = 8
+	tutTitle.Parent = tutFrame
+	addTextStroke(tutTitle, 1.4, UITheme.Outline)
+
+	local tutDesc = Instance.new("TextLabel")
+	tutDesc.Size = UDim2.new(1, -20, 0, 40)
+	tutDesc.Position = UDim2.new(0, 10, 0, 46)
+	tutDesc.BackgroundTransparency = 1
+	tutDesc.Text = ""
+	tutDesc.TextColor3 = Color3.fromRGB(205, 224, 250)
+	tutDesc.Font = Enum.Font.GothamMedium
+	tutDesc.TextSize = 10
+	tutDesc.TextWrapped = true
+	tutDesc.TextXAlignment = Enum.TextXAlignment.Left
+	tutDesc.ZIndex = 8
+	tutDesc.Parent = tutFrame
+
+	local tutBarTrack = Instance.new("Frame")
+	tutBarTrack.Size = UDim2.new(1, -20, 0, 8)
+	tutBarTrack.Position = UDim2.new(0, 10, 0, 90)
+	tutBarTrack.BackgroundColor3 = UITheme.InsetBg
+	tutBarTrack.ZIndex = 8
+	tutBarTrack.Parent = tutFrame
+	addCorner(tutBarTrack, 4)
+
+	local tutBarFill = Instance.new("Frame")
+	tutBarFill.Size = UDim2.fromScale(0.14, 1)
+	tutBarFill.BackgroundColor3 = Color3.fromRGB(72, 240, 158)
+	tutBarFill.ZIndex = 9
+	tutBarFill.Parent = tutBarTrack
+	addCorner(tutBarFill, 4)
+
+	local tutFooter = Instance.new("TextLabel")
+	tutFooter.Size = UDim2.new(1, -20, 0, 20)
+	tutFooter.Position = UDim2.new(0, 10, 1, -26)
+	tutFooter.BackgroundTransparency = 1
+	tutFooter.Text = "🎁 +100 Ore • +25 💎"
+	tutFooter.TextColor3 = Color3.fromRGB(255, 224, 92)
+	tutFooter.Font = Enum.Font.GothamBlack
+	tutFooter.TextSize = 10
+	tutFooter.TextXAlignment = Enum.TextXAlignment.Left
+	tutFooter.TextTruncate = Enum.TextTruncate.AtEnd
+	tutFooter.ZIndex = 8
+	tutFooter.Parent = tutFrame
+
+	-- 2) Collapsible Galactic Contracts HUD Mini-Tracker (Below Top-Right Leaderboard)
+	local miniTracker = Instance.new("Frame")
+	miniTracker.Name = "ContractsMiniTracker"
+	miniTracker.Size = UDim2.new(0, 224, 0, 148)
+	miniTracker.AnchorPoint = Vector2.new(1, 0)
+	miniTracker.Position = UDim2.new(1, -14, 0, 294)
+	miniTracker.ZIndex = 5
+	miniTracker.Parent = inGameHUD
+	UITheme.StyleSlatePanel(miniTracker, 12)
+
+	local miniHdr = Instance.new("TextButton")
+	miniHdr.Size = UDim2.new(1, -12, 0, 24)
+	miniHdr.Position = UDim2.new(0, 6, 0, 4)
+	miniHdr.BackgroundTransparency = 1
+	miniHdr.Text = "🎯 GALACTIC CONTRACTS   [—]"
+	miniHdr.TextColor3 = Color3.fromRGB(255, 222, 95)
+	miniHdr.Font = Enum.Font.GothamBlack
+	miniHdr.TextSize = 10
+	miniHdr.TextXAlignment = Enum.TextXAlignment.Left
+	miniHdr.ZIndex = 6
+	miniHdr.Parent = miniTracker
+
+	local miniCollapsed = false
+	local miniRowsBox = Instance.new("Frame")
+	miniRowsBox.Size = UDim2.new(1, -12, 1, -32)
+	miniRowsBox.Position = UDim2.new(0, 6, 0, 28)
+	miniRowsBox.BackgroundTransparency = 1
+	miniRowsBox.ZIndex = 6
+	miniRowsBox.Parent = miniTracker
+
+	miniHdr.MouseButton1Click:Connect(function()
+		diepHUD.PlayAudio("UIClick")
+		miniCollapsed = not miniCollapsed
+		miniRowsBox.Visible = not miniCollapsed
+		miniTracker.Size = miniCollapsed and UDim2.new(0, 224, 0, 32) or UDim2.new(0, 224, 0, 148)
+		miniHdr.Text = miniCollapsed and "🎯 GALACTIC CONTRACTS   [+]" or "🎯 GALACTIC CONTRACTS   [—]"
+	end)
+
+	local miniRows: { any } = {}
+	for slot = 1, 3 do
+		local rFrame = Instance.new("Frame")
+		rFrame.Size = UDim2.new(1, 0, 0, 36)
+		rFrame.Position = UDim2.new(0, 0, 0, (slot - 1) * 38)
+		rFrame.BackgroundColor3 = UITheme.InsetBg
+		rFrame.BackgroundTransparency = 0.2
+		rFrame.ZIndex = 7
+		rFrame.Parent = miniRowsBox
+		addCorner(rFrame, 7)
+
+		local rTitle = Instance.new("TextLabel")
+		rTitle.Size = UDim2.new(1, -68, 0, 16)
+		rTitle.Position = UDim2.new(0, 6, 0, 3)
+		rTitle.BackgroundTransparency = 1
+		rTitle.Text = "Contract"
+		rTitle.TextColor3 = Color3.fromRGB(235, 245, 255)
+		rTitle.Font = Enum.Font.GothamBold
+		rTitle.TextSize = 10
+		rTitle.TextXAlignment = Enum.TextXAlignment.Left
+		rTitle.TextTruncate = Enum.TextTruncate.AtEnd
+		rTitle.ZIndex = 8
+		rTitle.Parent = rFrame
+
+		local rProg = Instance.new("TextLabel")
+		rProg.Size = UDim2.new(1, -68, 0, 12)
+		rProg.Position = UDim2.new(0, 6, 0, 20)
+		rProg.BackgroundTransparency = 1
+		rProg.Text = "0 / 1"
+		rProg.TextColor3 = Color3.fromRGB(130, 225, 255)
+		rProg.Font = Enum.Font.GothamBlack
+		rProg.TextSize = 9
+		rProg.TextXAlignment = Enum.TextXAlignment.Left
+		rProg.ZIndex = 8
+		rProg.Parent = rFrame
+
+		local rBtn = Instance.new("TextButton")
+		rBtn.Size = UDim2.new(0, 56, 0, 24)
+		rBtn.Position = UDim2.new(1, -60, 0.5, -12)
+		rBtn.Text = "VIEW"
+		rBtn.Font = Enum.Font.GothamBlack
+		rBtn.TextSize = 9
+		rBtn.ZIndex = 9
+		rBtn.Parent = rFrame
+		UITheme.StyleBevelButton(rBtn, "Slate", 6)
+
+		local slotCopy = slot
+		rBtn.MouseButton1Click:Connect(function()
+			diepHUD.PlayAudio("UIClick")
+			local c = currentState.Contracts and currentState.Contracts[slotCopy]
+			if c and c.Completed then
+				diepHUD.ClaimContract:FireServer(slotCopy)
+			else
+				toggleTab("Contracts", "CONTRACTS & STAR MASTERY")
+			end
+		end)
+
+		miniRows[slot] = { Title = rTitle, Prog = rProg, Btn = rBtn }
+	end
+
+	-- 3) Bounty Hunter Edge Compass Pill (Space Arena: #1 King + World Boss Distance & Direction)
+	local compassPill = Instance.new("Frame")
+	compassPill.Name = "BountyHunterCompassPill"
+	compassPill.Size = UDim2.new(0, 390, 0, 24)
+	compassPill.AnchorPoint = Vector2.new(0.5, 0)
+	compassPill.Position = UDim2.new(0.5, 0, 0, 46)
+	compassPill.Visible = false
+	compassPill.ZIndex = 6
+	compassPill.Parent = inGameHUD
+	UITheme.StyleSlatePanel(compassPill, 8)
+
+	local compassLbl = Instance.new("TextLabel")
+	compassLbl.Size = UDim2.new(1, -12, 1, 0)
+	compassLbl.Position = UDim2.new(0, 6, 0, 0)
+	compassLbl.BackgroundTransparency = 1
+	compassLbl.Text = "🧭 SCANNING DEEP SPACE..."
+	compassLbl.TextColor3 = Color3.fromRGB(235, 245, 255)
+	compassLbl.Font = Enum.Font.GothamBlack
+	compassLbl.TextSize = 10
+	compassLbl.ZIndex = 7
+	compassLbl.Parent = compassPill
+
+	-- 4) World Boss Warning / Live HP Bar (Top-Center below Compass)
+	local bossBar = Instance.new("Frame")
+	bossBar.Name = "WorldBossEventBar"
+	bossBar.Size = UDim2.new(0, 386, 0, 34)
+	bossBar.AnchorPoint = Vector2.new(0.5, 0)
+	bossBar.Position = UDim2.new(0.5, 0, 0, 74)
+	bossBar.Visible = false
+	bossBar.ZIndex = 6
+	bossBar.Parent = inGameHUD
+	UITheme.StyleSlatePanel(bossBar, 10)
+
+	local bossFillBg = Instance.new("Frame")
+	bossFillBg.Size = UDim2.new(1, -10, 1, -10)
+	bossFillBg.Position = UDim2.new(0, 5, 0, 5)
+	bossFillBg.BackgroundColor3 = UITheme.InsetBg
+	bossFillBg.ZIndex = 7
+	bossFillBg.Parent = bossBar
+	addCorner(bossFillBg, 7)
+
+	local bossFill = Instance.new("Frame")
+	bossFill.Size = UDim2.fromScale(1, 1)
+	bossFill.BackgroundColor3 = Color3.fromRGB(235, 72, 72)
+	bossFill.ZIndex = 8
+	bossFill.Parent = bossFillBg
+	addCorner(bossFill, 7)
+
+	local bossText = Instance.new("TextLabel")
+	bossText.Size = UDim2.fromScale(1, 1)
+	bossText.BackgroundTransparency = 1
+	bossText.Text = "☠️ COSMIC BOSS"
+	bossText.TextColor3 = Color3.fromRGB(255, 255, 255)
+	bossText.Font = Enum.Font.GothamBlack
+	bossText.TextSize = 11
+	bossText.ZIndex = 9
+	bossText.Parent = bossBar
+	addTextStroke(bossText, 1.5, UITheme.Outline)
+
+	-- 5) Symmetrical Mining Combo Streak Badge (Right of Bottom HP Bar)
+	local comboBadge = Instance.new("Frame")
+	comboBadge.Name = "MiningComboBadge"
+	comboBadge.Size = UDim2.new(0, 162, 0, 28)
+	comboBadge.AnchorPoint = Vector2.new(0, 1)
+	comboBadge.Position = UDim2.new(0.5, 172, 1, -104)
+	comboBadge.Visible = false
+	comboBadge.ZIndex = 7
+	comboBadge.Parent = inGameHUD
+	UITheme.StyleSlatePanel(comboBadge, 9)
+
+	local comboLbl = Instance.new("TextLabel")
+	comboLbl.Size = UDim2.new(1, -10, 0, 20)
+	comboLbl.Position = UDim2.new(0, 5, 0, 1)
+	comboLbl.BackgroundTransparency = 1
+	comboLbl.Text = "🔥 2x COMBO • 1.1x XP"
+	comboLbl.TextColor3 = Color3.fromRGB(255, 224, 82)
+	comboLbl.Font = Enum.Font.GothamBlack
+	comboLbl.TextSize = 10
+	comboLbl.ZIndex = 8
+	comboLbl.Parent = comboBadge
+
+	local comboStrip = Instance.new("Frame")
+	comboStrip.Size = UDim2.new(1, -10, 0, 3)
+	comboStrip.Position = UDim2.new(0, 5, 1, -5)
+	comboStrip.BackgroundColor3 = Color3.fromRGB(255, 165, 58)
+	comboStrip.ZIndex = 8
+	comboStrip.Parent = comboBadge
+	addCorner(comboStrip, 2)
+
+	-- Hub 3D Cyan Guide Beam (Step 1 -> Space Arena Launch Gate)
+	local hubGuideAtt0: Attachment? = nil
+	local hubGuideAtt1: Attachment? = nil
+	local hubGuideBeam: Beam? = nil
+	diepHUD.UpdateHubGuideBeam = function()
+		local showBeam = (not currentState.InSpaceArena) and (not currentState.TutorialCompleted) and ((currentState.TutorialStep or 1) == 1)
+		local char = localPlayer.Character
+		local hrp = char and char:FindFirstChild("HumanoidRootPart")
+		local env = Workspace:FindFirstChild("CosmicEnvironment")
+		local pad = env and env:FindFirstChild("SpaceArenaLaunchPad", true)
+		if showBeam and hrp and hrp:IsA("BasePart") and pad and pad:IsA("BasePart") then
+			if (not hubGuideAtt0) or hubGuideAtt0.Parent ~= hrp then
+				if hubGuideAtt0 then hubGuideAtt0:Destroy() end
+				hubGuideAtt0 = Instance.new("Attachment")
+				hubGuideAtt0.Name = "TutorialGuideStart"
+				hubGuideAtt0.Parent = hrp
+			end
+			if (not hubGuideAtt1) or hubGuideAtt1.Parent ~= pad then
+				if hubGuideAtt1 then hubGuideAtt1:Destroy() end
+				hubGuideAtt1 = Instance.new("Attachment")
+				hubGuideAtt1.Name = "TutorialGuideEnd"
+				hubGuideAtt1.Position = Vector3.new(0, 3, 0)
+				hubGuideAtt1.Parent = pad
+			end
+			if (not hubGuideBeam) or (not hubGuideBeam.Parent) then
+				hubGuideBeam = Instance.new("Beam")
+				hubGuideBeam.Name = "TutorialGuideBeam"
+				hubGuideBeam.Color = ColorSequence.new(Color3.fromRGB(56, 245, 255), Color3.fromRGB(95, 255, 185))
+				hubGuideBeam.Width0 = 0.8
+				hubGuideBeam.Width1 = 1.4
+				hubGuideBeam.FaceCamera = true
+				hubGuideBeam.LightEmission = 1
+				hubGuideBeam.TextureSpeed = 2.0
+				hubGuideBeam.Parent = hrp
+			end
+			hubGuideBeam.Attachment0 = hubGuideAtt0
+			hubGuideBeam.Attachment1 = hubGuideAtt1
+			hubGuideBeam.Enabled = true
+		elseif hubGuideBeam then
+			hubGuideBeam.Enabled = false
+		end
+	end
+
+	local function getCompassArrow(fromPos: Vector3, targetPos: Vector3): string
+		if not camera then return "•" end
+		local flatDelta = Vector3.new(targetPos.X - fromPos.X, 0, targetPos.Z - fromPos.Z)
+		if flatDelta.Magnitude < 25 then return "★" end
+		local camFwd = Vector3.new(camera.CFrame.LookVector.X, 0, camera.CFrame.LookVector.Z)
+		local camRight = Vector3.new(camera.CFrame.RightVector.X, 0, camera.CFrame.RightVector.Z)
+		if camFwd.Magnitude < 0.01 then return "•" end
+		local uDir = flatDelta.Unit
+		local fwdDot = uDir:Dot(camFwd.Unit)
+		local rgtDot = uDir:Dot(camRight.Unit)
+		local ang = math.atan2(rgtDot, fwdDot) -- 0 = straight ahead
+		local oct = math.floor(((ang + math.pi / 8) % (math.pi * 2)) / (math.pi / 4)) + 1
+		local arrows = { "↑", "↗", "→", "↘", "↓", "↙", "←", "↖" }
+		return arrows[oct] or "↑"
+	end
+
+	local lastBossPhase = ""
+	diepHUD.BossEventSync.OnClientEvent:Connect(function(payload: any)
+		diepHUD.BossState = payload
+		if type(payload) == "table" and payload.Phase ~= lastBossPhase then
+			lastBossPhase = tostring(payload.Phase)
+			if lastBossPhase == "Active" then
+				diepHUD.AddScreenShake(1.2)
+			end
+		end
+	end)
+
+	local lastComboSeen = 0
+	local lastComboClock = 0
+	diepHUD.RefreshProgressionHUD = function()
+		-- 1. Tutorial Card
+		local isDone = (currentState.TutorialCompleted == true)
+		tutFrame.Visible = (not isDone) and (not modalFrame.Visible)
+		if tutFrame.Visible then
+			local stepIdx = math.clamp(tonumber(currentState.TutorialStep) or 1, 1, #PlanetConfig.TutorialSteps)
+			local spec = PlanetConfig.TutorialSteps[stepIdx]
+			if spec then
+				tutStepPill.Text = string.format("📘 GUIDE • STEP %d / %d", stepIdx, #PlanetConfig.TutorialSteps)
+				tutTitle.Text = spec.Title
+				local extraMine = (spec.Key == "MineShapes")
+					and string.format(" (%d/3 done)", tonumber(currentState.TutorialMineCount) or 0)
+					or ""
+				tutDesc.Text = spec.Instruction .. extraMine
+				tutBarFill.Size = UDim2.fromScale(stepIdx / #PlanetConfig.TutorialSteps, 1)
+				tutFooter.Text = string.format("🎁 +%d XP • +%d Ore • +%d 💎", spec.RewardXP, spec.RewardMinerals, spec.RewardGems)
+			end
+		end
+
+		-- 2. Contracts Mini-Tracker
+		local contracts = currentState.Contracts or {}
+		for slot = 1, 3 do
+			local c = contracts[slot]
+			local rUI = miniRows[slot]
+			if c and rUI then
+				rUI.Title.Text = c.Title or "Contract"
+				local p = tonumber(c.Progress) or 0
+				local g = math.max(1, tonumber(c.Goal) or 1)
+				rUI.Prog.Text = string.format("%s / %s", PlanetConfig.FormatNumber(p), PlanetConfig.FormatNumber(g))
+				if c.Completed then
+					rUI.Btn.Text = "CLAIM!"
+					UITheme.StyleBevelButton(rUI.Btn, "Teal", 6)
+				else
+					rUI.Btn.Text = string.format("%d%%", math.floor(math.clamp(p / g, 0, 1) * 100))
+					UITheme.StyleBevelButton(rUI.Btn, "Slate", 6)
+				end
+			end
+		end
+
+		-- 3. Combo Streak Badge
+		local combo = tonumber(currentState.ComboCount) or 0
+		if combo ~= lastComboSeen then
+			lastComboSeen = combo
+			if combo >= 2 then
+				lastComboClock = os.clock()
+			end
+		end
+		if currentState.InSpaceArena and combo >= 2 then
+			comboBadge.Visible = true
+			comboLbl.Text = string.format("🔥 %dx COMBO • %.1fx XP", combo, tonumber(currentState.ComboMult) or 1.0)
+		else
+			comboBadge.Visible = false
+		end
+	end
+
+	diepHUD.UpdateDynamicArenaOverlays = function()
+		local inSpace = (currentState.InSpaceArena == true)
+		local bState = diepHUD.BossState
+		local showBoss = inSpace and type(bState) == "table" and (bState.Phase == "Warning" or bState.Phase == "Active")
+		bossBar.Visible = showBoss
+		if showBoss then
+			if bState.Phase == "Warning" then
+				bossFill.Size = UDim2.fromScale(1, 1)
+				bossFill.BackgroundColor3 = Color3.fromRGB(245, 165, 45)
+				bossText.Text = string.format("⚠️ %s ARRIVING AT CENTER NEST IN %ds!", tostring(bState.BossName or "BOSS"), tonumber(bState.Countdown) or 0)
+			else
+				local hp = tonumber(bState.HP) or 0
+				local maxHP = math.max(1, tonumber(bState.MaxHP) or 1)
+				local myDmg = (type(bState.DamageByPlayer) == "table" and tonumber(bState.DamageByPlayer[localPlayer.UserId])) or 0
+				local bPos = typeof(bState.Position) == "Vector3" and bState.Position or Vector3.new(0, 48, 0)
+				local distM = math.floor((bPos - localPlanetPos).Magnitude)
+				bossFill.Size = UDim2.fromScale(math.clamp(hp / maxHP, 0, 1), 1)
+				bossFill.BackgroundColor3 = Color3.fromRGB(228, 62, 68)
+				bossText.Text = string.format(
+					"☠️ %s  •  %s / %s HP  •  DMG: %s  (%dm)",
+					tostring(bState.BossName or "WORLD BOSS"),
+					PlanetConfig.FormatNumber(hp),
+					PlanetConfig.FormatNumber(maxHP),
+					PlanetConfig.FormatNumber(myDmg),
+					distM
+				)
+			end
+		end
+
+		-- Bounty Compass Pill
+		if inSpace and not modalFrame.Visible then
+			local segs: { string } = {}
+			local king = diepHUD.KingInfo
+			if type(king) == "table" and typeof(king.Position) == "Vector3" and king.UserId ~= localPlayer.UserId then
+				local kd = math.floor((king.Position - localPlanetPos).Magnitude)
+				local ka = getCompassArrow(localPlanetPos, king.Position)
+				table.insert(segs, string.format("👑 KING %s %s %dm", tostring(king.Name or "#1"), ka, kd))
+			else
+				local nestPos = Vector3.new(0, 48, 0)
+				local nd = math.floor((nestPos - localPlanetPos).Magnitude)
+				local na = getCompassArrow(localPlanetPos, nestPos)
+				table.insert(segs, string.format("🌀 CENTER NEST %s %dm", na, nd))
+			end
+			if type(bState) == "table" and bState.Phase == "Active" and typeof(bState.Position) == "Vector3" then
+				local bd = math.floor((bState.Position - localPlanetPos).Magnitude)
+				local ba = getCompassArrow(localPlanetPos, bState.Position)
+				table.insert(segs, string.format("☠️ BOSS %s %dm", ba, bd))
+			elseif type(bState) == "table" and bState.Countdown then
+				table.insert(segs, string.format("☠️ BOSS IN %s", formatSecondsMMSS(tonumber(bState.Countdown) or 0)))
+			end
+			compassLbl.Text = table.concat(segs, "   |   ")
+			compassPill.Visible = true
+		else
+			compassPill.Visible = false
+		end
+
+		if diepToggleBtn and diepEvoPanel then
+			local topOffset = showBoss and 114 or 76
+			diepToggleBtn.Position = UDim2.new(0.5, 0, 0, topOffset)
+			diepEvoPanel.Position = UDim2.new(0.5, 0, 0, topOffset + 4)
+		end
+
+		if comboBadge.Visible then
+			local remFrac = math.clamp(1.0 - (os.clock() - lastComboClock) / 5.5, 0, 1)
+			comboStrip.Size = UDim2.new(remFrac, -10, 0, 3)
+		end
+	end
 end
 
 local nearestHubMachineId: string? = nil
@@ -3684,7 +4619,7 @@ end
 
 local bottomLeftDock = Instance.new("Frame")
 bottomLeftDock.Name = "LeftBeveledButtonGrid"
-bottomLeftDock.Size = UDim2.new(0, 218, 0, 246)
+bottomLeftDock.Size = UDim2.new(0, 218, 0, 308)
 bottomLeftDock.Position = UDim2.new(0, 16, 0, 154)
 bottomLeftDock.BackgroundTransparency = 1
 bottomLeftDock.Parent = inGameHUD
@@ -3771,8 +4706,16 @@ do
 		toggleTab("BoostsRewards", "CODES & REWARDS")
 	end)
 
+	makeSimulatorActionBtn("Gold", CUSTOM_UI_ICONS.Quests, "CONTRACTS", function()
+		toggleTab("Contracts", "CONTRACTS & STAR MASTERY")
+	end)
+
 	makeSimulatorActionBtn("Ice", CUSTOM_UI_ICONS.Hoverboard, "STATIONS", function()
 		toggleTab("WarpAscend", "STATIONS & WARP")
+	end)
+
+	makeSimulatorActionBtn("Teal", CUSTOM_UI_ICONS.Gear, "SETTINGS", function()
+		toggleTab("Settings", "SETTINGS & CREDITS")
 	end)
 
 	diepHUD.HubModeBtnLbl = makeSimulatorActionBtn("Pink", CUSTOM_UI_ICONS.Key, "LAUNCH SPACE", function()
@@ -4309,6 +5252,12 @@ do
 			toggleTab("PlanetSkins", "PLANET SKINS")
 		elseif action == "DronePath" then
 			toggleTab("DronePath", "DIEP.IO DRONE PATH")
+		elseif action == "Tutorial" then
+			diepHUD.PlayAudio("UIPop")
+			diepHUD.SentBoostTutorial = false
+			diepHUD.TutorialAction:FireServer("Restart")
+		elseif action == "Contracts" then
+			toggleTab("Contracts", "CONTRACTS & STAR MASTERY")
 		end
 	end)
 
@@ -4469,7 +5418,10 @@ DroneBeamFXEvent.OnClientEvent:Connect(function(
 		end
 		if destroyed then
 			diepHUD.PlayKenneySFX("explosionCrunch_00" .. tostring(math.random(0, 4)) .. ".ogg", 0.36, 1.1)
+			diepHUD.AddScreenShake(0.32)
 		end
+	elseif shooterUserId == -999 and type(fxData) == "table" and typeof(fxData.OriginPos) == "Vector3" then
+		originPos = fxData.OriginPos
 	else
 		local pFolder = Workspace:FindFirstChild("PlayerPlanets")
 		if pFolder then
@@ -5203,9 +6155,15 @@ refreshUI = function()
 		end
 	end
 
-	-- Update Top-Center Live Diep.io Evolution Banner
+	-- Update Top-Center Live Diep.io Evolution Banner, Contracts, Mastery & Tutorial HUD
 	if updateDiepEvoBanner then
 		updateDiepEvoBanner()
+	end
+	if diepHUD.RefreshContractsAndMastery then
+		diepHUD.RefreshContractsAndMastery()
+	end
+	if diepHUD.RefreshProgressionHUD then
+		diepHUD.RefreshProgressionHUD()
 	end
 end
 
@@ -5437,7 +6395,7 @@ local function getMouseAimData(camRot: CFrame): (Model?, Vector3, Vector3)
 	if hit and hit.Instance then
 		local inst: Instance? = hit.Instance
 		while inst and inst ~= Workspace do
-			if inst:IsA("Model") and (inst:GetAttribute("IsSpaceCollectible") == true or inst:GetAttribute("NodeType") ~= nil or inst:GetAttribute("OwnerUserId") ~= nil) then
+			if inst:IsA("Model") and (inst:GetAttribute("IsSpaceCollectible") == true or inst:GetAttribute("NodeType") ~= nil or inst:GetAttribute("OwnerUserId") ~= nil or inst:GetAttribute("IsWorldBoss") == true) then
 				if inst:GetAttribute("OwnerUserId") ~= localPlayer.UserId then
 					local hp = (inst:GetAttribute("HP") :: number?) or 1
 					if inst:GetAttribute("Available") ~= false and hp > 0 then
@@ -5622,17 +6580,96 @@ RunService.RenderStepped:Connect(function(dt: number)
 		camera.FieldOfView = userSettings.BaseFOV
 		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 		sfxThrusterLoop.Volume = 0
+		sfxAmbientLoop.Volume = math.clamp(0.045 * (userSettings.MusicVolume or 0), 0, 0.12)
 		targetLockCard.Visible = false
 		nearestSpaceStationId = nil
 		nearestHubMachineId = nil
 		proximityPromptBtn.Visible = false
+
+		if diepHUD.UpdateHubGuideBeam then
+			diepHUD.UpdateHubGuideBeam()
+		end
+		if diepHUD.UpdateDynamicArenaOverlays then
+			diepHUD.UpdateDynamicArenaOverlays()
+		end
 
 		local char = localPlayer.Character
 		local hum = char and char:FindFirstChildOfClass("Humanoid")
 		if hum and camera.CameraSubject ~= hum then
 			camera.CameraSubject = hum
 		end
+
+		-- Gentle 60 FPS Idle Breathing, Hand Waving & Head Tracking for Expressive Hub NPCs
+		do
+			local hrpChar = char and char:FindFirstChild("HumanoidRootPart")
+			local playerPos = (hrpChar and hrpChar:IsA("BasePart")) and hrpChar.Position or nil
+			local env = Workspace:FindFirstChild("CosmicEnvironment")
+			local lobby = env and env:FindFirstChild("CosmicHubLobby")
+			if lobby then
+				local tNow = os.clock()
+				for idx, npcModel in ipairs(lobby:GetChildren()) do
+					if npcModel:IsA("Model") and npcModel:GetAttribute("IsHubNPC") == true then
+						local torso = npcModel:FindFirstChild("Torso")
+						local head = npcModel:FindFirstChild("Head")
+						local rightArm = npcModel:FindFirstChild("RightArm")
+						local baseTorsoCF = torso and torso:GetAttribute("NPCTorsoBaseCF")
+						local baseHeadCF = head and head:GetAttribute("NPCHeadBaseCF")
+						local baseArmCF = rightArm and rightArm:GetAttribute("NPCRightArmBaseCF")
+						if torso and torso:IsA("BasePart") and typeof(baseTorsoCF) == "CFrame" then
+							local breathY = math.sin(tNow * 2.1 + idx) * 0.06
+							local newTorsoCF = baseTorsoCF * CFrame.new(0, breathY, 0)
+							torso.CFrame = newTorsoCF
+
+							local distToPlayer = playerPos and (playerPos - baseTorsoCF.Position).Magnitude or 999
+							local newHeadCF = typeof(baseHeadCF) == "CFrame" and (baseHeadCF * CFrame.new(0, breathY * 1.15, 0)) or nil
+							if newHeadCF and playerPos and distToPlayer <= 30 then
+								local localRel = baseHeadCF:PointToObjectSpace(playerPos)
+								local yawAngle = math.clamp(math.atan2(-localRel.X, -localRel.Z), -0.62, 0.62)
+								newHeadCF = newHeadCF * CFrame.Angles(0, yawAngle, 0)
+							end
+							if head and head:IsA("BasePart") and newHeadCF then
+								head.CFrame = newHeadCF
+							end
+
+							local newArmCF = typeof(baseArmCF) == "CFrame" and (baseArmCF * CFrame.new(0, breathY, 0)) or nil
+							if newArmCF then
+								if distToPlayer <= 24 then
+									local wave = math.sin(tNow * 5.2 + idx) * 0.24
+									newArmCF = newArmCF * CFrame.Angles(math.rad(16), 0, math.rad(14) + wave)
+								else
+									newArmCF = newArmCF * CFrame.Angles(math.sin(tNow * 1.6 + idx) * 0.04, 0, 0)
+								end
+								if rightArm and rightArm:IsA("BasePart") then
+									rightArm.CFrame = newArmCF
+								end
+							end
+
+							for _, part in ipairs(npcModel:GetChildren()) do
+								if part:IsA("BasePart") then
+									local grp = part:GetAttribute("NPCRigPart")
+									local relCF = part:GetAttribute("NPCRelCF")
+									if typeof(relCF) == "CFrame" then
+										if grp == "Torso" then
+											part.CFrame = newTorsoCF * relCF
+										elseif grp == "Head" and newHeadCF then
+											part.CFrame = newHeadCF * relCF
+										elseif grp == "RightArm" and newArmCF then
+											part.CFrame = newArmCF * relCF
+										end
+									end
+								end
+							end
+						end
+					end
+				end
+			end
+		end
 		return
+	end
+
+	sfxAmbientLoop.Volume = math.clamp(0.095 * (userSettings.MusicVolume or 0), 0, 0.16)
+	if diepHUD.UpdateHubGuideBeam then
+		diepHUD.UpdateHubGuideBeam()
 	end
 
 	camera.CameraType = Enum.CameraType.Scriptable
@@ -5907,18 +6944,28 @@ RunService.RenderStepped:Connect(function(dt: number)
 	proximityPromptBtn.Position = detonateBombsBtn.Visible and UDim2.new(0.5, 0, 1, -196) or UDim2.new(0.5, 0, 1, -144)
 
 	-- Authentic Low-Frequency Space Thruster Audio (Silent when stopped!)
-	if isBoosting and not diepHUD.WasBoosting and (os.clock() - (diepHUD.LastBoostSfx or 0)) > 0.6 then
-		diepHUD.LastBoostSfx = os.clock()
-		diepHUD.PlayKenneySFX("thrusterFire_001.ogg", 0.32, 1.0)
+	if isBoosting and not diepHUD.WasBoosting then
+		if (os.clock() - (diepHUD.LastBoostSfx or 0)) > 0.6 then
+			diepHUD.LastBoostSfx = os.clock()
+			diepHUD.PlayAudio("BoostWhoosh", nil, 1.0)
+		end
+		if (not currentState.TutorialCompleted) and (currentState.TutorialStep or 1) == 2 and (not diepHUD.SentBoostTutorial) then
+			diepHUD.SentBoostTutorial = true
+			diepHUD.TutorialAction:FireServer("Boosted")
+		end
 	end
 	diepHUD.WasBoosting = isBoosting
 	local speedMag = localVelocity.Magnitude
 	local speedRatio = math.clamp(speedMag / (baseSpeed * 2.1), 0, 1)
 	if speedMag > 8 and userSettings.ThrusterHum > 0 and userSettings.SfxVolume > 0 then
-		sfxThrusterLoop.Volume = speedRatio * 0.14 * userSettings.ThrusterHum * userSettings.SfxVolume
-		sfxThrusterLoop.PlaybackSpeed = 0.68 + speedRatio * 0.32
+		sfxThrusterLoop.Volume = speedRatio * 0.10 * userSettings.ThrusterHum * userSettings.SfxVolume
+		sfxThrusterLoop.PlaybackSpeed = 0.42 + speedRatio * 0.24
 	else
 		sfxThrusterLoop.Volume = 0
+	end
+
+	if diepHUD.UpdateDynamicArenaOverlays then
+		diepHUD.UpdateDynamicArenaOverlays()
 	end
 
 	-- Check Proximity to Hub Machines OR Deep-Space Outpost Stations
@@ -5978,8 +7025,21 @@ RunService.RenderStepped:Connect(function(dt: number)
 		FlightSyncEvent:FireServer(localPlanetPos, spinAngle, currentBankRoll, currentBankPitch)
 	end
 
-	local camPos = localPlanetPos + (camRot * Vector3.new(0, 14, camCtrl.Dist))
-	local lookAtTarget = localPlanetPos + Vector3.new(0, 3, 0)
+	local shakeMag = tonumber(diepHUD.ShakeIntensity) or 0
+	local shakeVec = Vector3.zero
+	if shakeMag > 0.02 and userSettings.ScreenShake then
+		shakeVec = Vector3.new(
+			(math.random() - 0.5) * shakeMag,
+			(math.random() - 0.5) * shakeMag,
+			(math.random() - 0.5) * shakeMag * 0.5
+		)
+		diepHUD.ShakeIntensity = shakeMag * math.max(0, 1 - dt * 11)
+	else
+		diepHUD.ShakeIntensity = 0
+	end
+
+	local camPos = localPlanetPos + (camRot * Vector3.new(0, 14, camCtrl.Dist)) + shakeVec
+	local lookAtTarget = localPlanetPos + Vector3.new(0, 3, 0) + shakeVec * 0.4
 	camera.CFrame = CFrame.lookAt(camPos, lookAtTarget)
 end)
 end)() -- End Section 11 scope
@@ -6187,6 +7247,7 @@ end)
 		{ Label = "Max 8 Stats (7/7)", Palette = "Pink", Action = function() AdminCommandEvent:FireServer("BoostCombatStats") end },
 		{ Label = "Reset 8 Stats", Palette = "Slate", Action = function() AdminCommandEvent:FireServer("ResetCombatStats") end },
 		{ Label = "+10K Ore & Gems", Palette = "Gold", Action = function() AdminCommandEvent:FireServer("GiveResources") end },
+		{ Label = "Summon World Boss", Palette = "Red", Action = function() AdminCommandEvent:FireServer("SpawnWorldBoss") end },
 	})
 
 	local function toggleAdmin()

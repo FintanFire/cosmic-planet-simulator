@@ -3,6 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 local PlanetConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("PlanetConfig"))
+local AssetManifest = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("AssetManifest"))
 
 local PlanetGenerator = {}
 
@@ -482,12 +483,25 @@ export type HubNPCDef = {
 	HasCrown: boolean?,
 	HasTopHat: boolean?,
 	Scale: number?,
+	FaceId: string?,
+	SkinColor: Color3?,
+	PantsColor: Color3?,
+	HatType: string?, -- "OfficerCap" | "TopHat" | "Crown" | "Goggles" | "GradCap" | "WizardHat" | "BountyHelmet" | "AstroVisor"
+	PropType: string?, -- "Wrench" | "Radio" | "Staff" | "BountyScroll" | "Gem" | "GuideBook" | "Trophy"
+	HasCape: boolean?,
 }
 
+local function tagRigChild(part: BasePart, groupName: string, pivotCF: CFrame)
+	part:SetAttribute("NPCRigPart", groupName)
+	part:SetAttribute("NPCRelCF", pivotCF:ToObjectSpace(part.CFrame))
+end
+
 function PlanetGenerator.BuildHubNPCRig(def: HubNPCDef): Model
-	local s = def.Scale or 1.18
+	local s = def.Scale or 1.22
 	local m = Instance.new("Model")
 	m.Name = "HubNPC_" .. def.Id
+	m:SetAttribute("IsHubNPC", true)
+	m:SetAttribute("NPCActionKey", def.ActionKey)
 	pcall(function()
 		m.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
 	end)
@@ -495,8 +509,13 @@ function PlanetGenerator.BuildHubNPCRig(def: HubNPCDef): Model
 	local basePos = def.Position
 	local lookAt = def.FacingPos or Vector3.new(basePos.X, basePos.Y, basePos.Z + 12)
 	local yawCF = CFrame.lookAt(basePos, Vector3.new(lookAt.X, basePos.Y, lookAt.Z))
-	local darkTrim = def.ArmorColor:Lerp(Color3.fromRGB(22, 26, 38), 0.58)
-	local skinCol = Color3.fromRGB(238, 206, 178)
+
+	local jacketColor = def.ArmorColor
+	local accentColor = def.VisorColor
+	local darkTrim = jacketColor:Lerp(Color3.fromRGB(24, 28, 42), 0.56)
+	local pantsColor = def.PantsColor or Color3.fromRGB(44, 52, 74)
+	local skinCol = def.SkinColor or Color3.fromRGB(246, 208, 174)
+	local shirtUnderCol = jacketColor:Lerp(Color3.fromRGB(245, 248, 255), 0.65)
 
 	local hrp = createPart({
 		Name = "HumanoidRootPart",
@@ -507,114 +526,440 @@ function PlanetGenerator.BuildHubNPCRig(def: HubNPCDef): Model
 	})
 	m.PrimaryPart = hrp
 
+	-- Torso Pivot (bobs gently on client)
 	local torso = createPart({
 		Name = "Torso",
-		Size = Vector3.new(2.05 * s, 2.0 * s, 1.08 * s),
+		Size = Vector3.new(2.0 * s, 2.0 * s, 1.0 * s),
 		CFrame = hrp.CFrame,
-		Color = def.ArmorColor,
+		CanCollide = true,
+		Color = jacketColor,
 		Material = Enum.Material.SmoothPlastic,
 		Parent = m,
 	})
+	torso:SetAttribute("NPCTorsoBaseCF", torso.CFrame)
 
-	createPart({
-		Name = "ChestPlate",
-		Size = Vector3.new(1.42 * s, 1.15 * s, 0.22 * s),
-		CFrame = torso.CFrame * CFrame.new(0, 0.16 * s, -0.52 * s),
-		Color = darkTrim,
-		Material = Enum.Material.Slate,
+	-- Stylish Jacket Lapels, Undershirt, Belt & Buckle
+	local underShirt = createPart({
+		Name = "UndershirtStrip",
+		Size = Vector3.new(0.62 * s, 1.88 * s, 0.08 * s),
+		CFrame = torso.CFrame * CFrame.new(0, 0.04 * s, -0.50 * s),
+		Color = shirtUnderCol,
+		Material = Enum.Material.Fabric,
 		Parent = m,
 	})
+	tagRigChild(underShirt, "Torso", torso.CFrame)
 
-	createPart({
-		Name = "ChestCoreEmblem",
-		Shape = Enum.PartType.Ball,
-		Size = Vector3.new(0.55 * s, 0.55 * s, 0.25 * s),
-		CFrame = torso.CFrame * CFrame.new(0, 0.16 * s, -0.60 * s),
-		Color = def.VisorColor,
+	local tieOrTrim = createPart({
+		Name = "CollarAccent",
+		Size = Vector3.new(0.28 * s, 1.35 * s, 0.10 * s),
+		CFrame = torso.CFrame * CFrame.new(0, 0.15 * s, -0.53 * s),
+		Color = accentColor,
+		Material = Enum.Material.SmoothPlastic,
+		Parent = m,
+	})
+	tagRigChild(tieOrTrim, "Torso", torso.CFrame)
+
+	local belt = createPart({
+		Name = "Belt",
+		Size = Vector3.new(2.08 * s, 0.28 * s, 1.08 * s),
+		CFrame = torso.CFrame * CFrame.new(0, -0.84 * s, 0),
+		Color = Color3.fromRGB(32, 36, 48),
+		Material = Enum.Material.SmoothPlastic,
+		Parent = m,
+	})
+	tagRigChild(belt, "Torso", torso.CFrame)
+
+	local buckle = createPart({
+		Name = "BeltBuckle",
+		Size = Vector3.new(0.42 * s, 0.32 * s, 0.14 * s),
+		CFrame = torso.CFrame * CFrame.new(0, -0.84 * s, -0.54 * s),
+		Color = Color3.fromRGB(255, 212, 68),
+		Material = Enum.Material.SmoothPlastic,
+		Parent = m,
+	})
+	tagRigChild(buckle, "Torso", torso.CFrame)
+
+	local badge = createPart({
+		Name = "ChestBadge",
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(0.10 * s, 0.42 * s, 0.42 * s),
+		CFrame = torso.CFrame * CFrame.new(0.54 * s, 0.44 * s, -0.52 * s) * CFrame.Angles(0, math.rad(90), 0),
+		Color = accentColor,
 		Material = Enum.Material.Neon,
 		Parent = m,
 	})
+	tagRigChild(badge, "Torso", torso.CFrame)
 
-	createPart({
-		Name = "UtilityBelt",
-		Size = Vector3.new(2.12 * s, 0.34 * s, 1.14 * s),
-		CFrame = torso.CFrame * CFrame.new(0, -0.82 * s, 0),
-		Color = darkTrim,
-		Material = Enum.Material.Concrete,
-		Parent = m,
-	})
-
-	local head = createPart({
-		Name = "Head",
-		Shape = Enum.PartType.Ball,
-		Size = Vector3.new(1.38 * s, 1.38 * s, 1.38 * s),
-		CFrame = torso.CFrame * CFrame.new(0, 1.78 * s, 0),
-		Color = def.HasTopHat and Color3.fromRGB(245, 225, 195) or skinCol,
-		Material = Enum.Material.SmoothPlastic,
-		Parent = m,
-	})
-
-	-- Sci-Fi Visor & Helmet Crest
-	createPart({
-		Name = "HelmetVisor",
-		Size = Vector3.new(1.16 * s, 0.44 * s, 0.28 * s),
-		CFrame = head.CFrame * CFrame.new(0, 0.08 * s, -0.62 * s),
-		Color = def.VisorColor,
-		Material = Enum.Material.Neon,
-		Parent = m,
-	})
-	createPart({
-		Name = "HelmetRim",
-		Size = Vector3.new(1.48 * s, 0.48 * s, 1.44 * s),
-		CFrame = head.CFrame * CFrame.new(0, 0.38 * s, 0.04 * s),
-		Color = def.ArmorColor,
-		Material = Enum.Material.SmoothPlastic,
-		Parent = m,
-	})
-
-	if def.HasCrown then
-		createPart({
-			Name = "GoldCrownRing",
-			Shape = Enum.PartType.Cylinder,
-			Size = Vector3.new(0.45 * s, 1.35 * s, 1.35 * s),
-			CFrame = head.CFrame * CFrame.new(0, 0.78 * s, 0) * CFrame.Angles(0, 0, math.rad(90)),
-			Color = Color3.fromRGB(255, 212, 55),
+	-- Optional Flowing Hero Cape
+	if def.HasCape then
+		local cape = createPart({
+			Name = "CapeMain",
+			Size = Vector3.new(1.88 * s, 2.75 * s, 0.12 * s),
+			CFrame = torso.CFrame * CFrame.new(0, -0.32 * s, 0.78 * s) * CFrame.Angles(math.rad(-14), 0, 0),
+			Color = darkTrim,
+			Material = Enum.Material.Fabric,
+			Parent = m,
+		})
+		tagRigChild(cape, "Torso", torso.CFrame)
+		local capeTrim = createPart({
+			Name = "CapeTrim",
+			Size = Vector3.new(1.94 * s, 0.28 * s, 0.14 * s),
+			CFrame = torso.CFrame * CFrame.new(0, -1.62 * s, 1.09 * s) * CFrame.Angles(math.rad(-14), 0, 0),
+			Color = accentColor,
 			Material = Enum.Material.Neon,
 			Parent = m,
 		})
+		tagRigChild(capeTrim, "Torso", torso.CFrame)
 	end
 
+	-- Classic Rounded Roblox Head + Expressive Face Decal
+	local head = createPart({
+		Name = "Head",
+		Size = Vector3.new(2.0 * s, 1.0 * s, 1.0 * s),
+		CFrame = torso.CFrame * CFrame.new(0, 1.66 * s, 0),
+		Color = skinCol,
+		Material = Enum.Material.SmoothPlastic,
+		Parent = m,
+	})
+	head:SetAttribute("NPCHeadBaseCF", head.CFrame)
+	local headMesh = Instance.new("SpecialMesh")
+	headMesh.MeshType = Enum.MeshType.Head
+	headMesh.Scale = Vector3.new(1.25, 1.25, 1.25)
+	headMesh.Parent = head
+
+	local faceDecal = Instance.new("Decal")
+	faceDecal.Name = "face"
+	faceDecal.Face = Enum.NormalId.Front
+	faceDecal.Texture = def.FaceId or AssetManifest.NPCFaces.Smile
+	faceDecal.Parent = head
+
+	-- Hat / Hair / Headwear Variations (Parented visually & rigged to Head!)
+	local hatType = def.HatType
+	if not hatType then
+		if def.HasCrown then
+			hatType = "Crown"
+		elseif def.HasTopHat then
+			hatType = "TopHat"
+		end
+	end
+
+	local function addHeadPart(props: { [string]: any })
+		props.Parent = m
+		local p = createPart(props)
+		tagRigChild(p, "Head", head.CFrame)
+		return p
+	end
+
+	if hatType == "OfficerCap" then
+		addHeadPart({
+			Name = "CapCrown",
+			Size = Vector3.new(1.48 * s, 0.44 * s, 1.48 * s),
+			CFrame = head.CFrame * CFrame.new(0, 0.72 * s, 0.04 * s),
+			Color = Color3.fromRGB(28, 56, 118),
+		})
+		addHeadPart({
+			Name = "CapBrim",
+			Size = Vector3.new(1.42 * s, 0.14 * s, 0.85 * s),
+			CFrame = head.CFrame * CFrame.new(0, 0.52 * s, -0.78 * s) * CFrame.Angles(math.rad(-10), 0, 0),
+			Color = Color3.fromRGB(20, 26, 40),
+		})
+		addHeadPart({
+			Name = "CapEmblem",
+			Size = Vector3.new(0.38 * s, 0.26 * s, 0.12 * s),
+			CFrame = head.CFrame * CFrame.new(0, 0.74 * s, -0.74 * s),
+			Color = Color3.fromRGB(255, 212, 58),
+			Material = Enum.Material.Neon,
+		})
+	elseif hatType == "TopHat" then
+		addHeadPart({
+			Name = "TopHatBrim",
+			Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(0.14 * s, 2.0 * s, 2.0 * s),
+			CFrame = head.CFrame * CFrame.new(0, 0.58 * s, 0) * CFrame.Angles(0, 0, math.rad(90)),
+			Color = Color3.fromRGB(28, 22, 42),
+		})
+		addHeadPart({
+			Name = "TopHatBand",
+			Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(0.24 * s, 1.38 * s, 1.38 * s),
+			CFrame = head.CFrame * CFrame.new(0, 0.74 * s, 0) * CFrame.Angles(0, 0, math.rad(90)),
+			Color = accentColor,
+			Material = Enum.Material.Neon,
+		})
+		addHeadPart({
+			Name = "TopHatTube",
+			Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(0.95 * s, 1.32 * s, 1.32 * s),
+			CFrame = head.CFrame * CFrame.new(0, 1.15 * s, 0) * CFrame.Angles(0, 0, math.rad(90)),
+			Color = Color3.fromRGB(36, 26, 54),
+		})
+	elseif hatType == "Crown" then
+		addHeadPart({
+			Name = "CrownBand",
+			Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(0.32 * s, 1.38 * s, 1.38 * s),
+			CFrame = head.CFrame * CFrame.new(0, 0.62 * s, 0) * CFrame.Angles(0, 0, math.rad(90)),
+			Color = Color3.fromRGB(255, 206, 48),
+		})
+		for cIdx = 1, 5 do
+			local ang = ((cIdx - 1) / 5) * math.pi * 2
+			addHeadPart({
+				Name = "CrownSpike_" .. cIdx,
+				Size = Vector3.new(0.26 * s, 0.42 * s, 0.22 * s),
+				CFrame = head.CFrame * CFrame.Angles(0, ang, 0) * CFrame.new(0, 0.90 * s, -0.58 * s),
+				Color = (cIdx == 1) and accentColor or Color3.fromRGB(255, 220, 75),
+				Material = (cIdx == 1) and Enum.Material.Neon or Enum.Material.SmoothPlastic,
+			})
+		end
+	elseif hatType == "Goggles" then
+		addHeadPart({
+			Name = "GoggleStrap",
+			Size = Vector3.new(1.44 * s, 0.24 * s, 1.40 * s),
+			CFrame = head.CFrame * CFrame.new(0, 0.44 * s, 0.02 * s),
+			Color = Color3.fromRGB(55, 42, 34),
+		})
+		for _, gx in ipairs({ -0.34, 0.34 }) do
+			addHeadPart({
+				Name = "GoggleRim_" .. tostring(gx),
+				Shape = Enum.PartType.Cylinder,
+				Size = Vector3.new(0.22 * s, 0.48 * s, 0.48 * s),
+				CFrame = head.CFrame * CFrame.new(gx * s, 0.46 * s, -0.68 * s) * CFrame.Angles(0, math.rad(90), 0),
+				Color = Color3.fromRGB(95, 102, 118),
+			})
+			addHeadPart({
+				Name = "GoggleLens_" .. tostring(gx),
+				Shape = Enum.PartType.Cylinder,
+				Size = Vector3.new(0.25 * s, 0.34 * s, 0.34 * s),
+				CFrame = head.CFrame * CFrame.new(gx * s, 0.46 * s, -0.71 * s) * CFrame.Angles(0, math.rad(90), 0),
+				Color = accentColor,
+				Material = Enum.Material.Neon,
+			})
+		end
+	elseif hatType == "GradCap" then
+		addHeadPart({
+			Name = "GradCapBase",
+			Size = Vector3.new(1.26 * s, 0.36 * s, 1.26 * s),
+			CFrame = head.CFrame * CFrame.new(0, 0.64 * s, 0),
+			Color = Color3.fromRGB(26, 36, 62),
+		})
+		addHeadPart({
+			Name = "GradCapBoard",
+			Size = Vector3.new(1.88 * s, 0.14 * s, 1.88 * s),
+			CFrame = head.CFrame * CFrame.new(0, 0.84 * s, 0) * CFrame.Angles(0, math.rad(45), 0),
+			Color = Color3.fromRGB(34, 48, 82),
+		})
+		addHeadPart({
+			Name = "GradTassel",
+			Size = Vector3.new(0.14 * s, 0.56 * s, 0.14 * s),
+			CFrame = head.CFrame * CFrame.new(0.84 * s, 0.58 * s, -0.35 * s),
+			Color = Color3.fromRGB(255, 212, 58),
+			Material = Enum.Material.Neon,
+		})
+	elseif hatType == "WizardHat" then
+		addHeadPart({
+			Name = "WizBrim",
+			Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(0.14 * s, 2.25 * s, 2.25 * s),
+			CFrame = head.CFrame * CFrame.new(0, 0.58 * s, 0) * CFrame.Angles(0, 0, math.rad(90)),
+			Color = darkTrim,
+		})
+		addHeadPart({
+			Name = "WizBand",
+			Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(0.24 * s, 1.38 * s, 1.38 * s),
+			CFrame = head.CFrame * CFrame.new(0, 0.70 * s, 0) * CFrame.Angles(0, 0, math.rad(90)),
+			Color = accentColor,
+			Material = Enum.Material.Neon,
+		})
+		addHeadPart({
+			Name = "WizCone1",
+			Size = Vector3.new(1.05 * s, 0.65 * s, 1.05 * s),
+			CFrame = head.CFrame * CFrame.new(0, 1.05 * s, 0.05 * s) * CFrame.Angles(math.rad(8), 0, 0),
+			Color = jacketColor,
+		})
+		addHeadPart({
+			Name = "WizCone2",
+			Size = Vector3.new(0.60 * s, 0.72 * s, 0.60 * s),
+			CFrame = head.CFrame * CFrame.new(0, 1.56 * s, 0.18 * s) * CFrame.Angles(math.rad(18), 0, 0),
+			Color = jacketColor,
+		})
+	elseif hatType == "BountyHelmet" then
+		addHeadPart({
+			Name = "BountyCrown",
+			Size = Vector3.new(1.52 * s, 0.50 * s, 1.50 * s),
+			CFrame = head.CFrame * CFrame.new(0, 0.56 * s, 0.04 * s),
+			Color = Color3.fromRGB(58, 44, 34),
+		})
+		for _, hx in ipairs({ -0.78, 0.78 }) do
+			addHeadPart({
+				Name = "BountyFin_" .. tostring(hx),
+				Size = Vector3.new(0.22 * s, 0.74 * s, 0.34 * s),
+				CFrame = head.CFrame * CFrame.new(hx * s, 0.78 * s, 0.02 * s) * CFrame.Angles(0, 0, math.rad(hx > 0 and -18 or 18)),
+				Color = Color3.fromRGB(255, 192, 48),
+				Material = Enum.Material.Neon,
+			})
+		end
+	elseif hatType == "AstroVisor" then
+		addHeadPart({
+			Name = "AstroBand",
+			Size = Vector3.new(1.48 * s, 0.28 * s, 1.44 * s),
+			CFrame = head.CFrame * CFrame.new(0, 0.42 * s, 0),
+			Color = accentColor,
+			Material = Enum.Material.Neon,
+		})
+		addHeadPart({
+			Name = "AstroEarL",
+			Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(0.24 * s, 0.54 * s, 0.54 * s),
+			CFrame = head.CFrame * CFrame.new(-0.74 * s, 0.12 * s, 0),
+			Color = darkTrim,
+		})
+		addHeadPart({
+			Name = "AstroEarR",
+			Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(0.24 * s, 0.54 * s, 0.54 * s),
+			CFrame = head.CFrame * CFrame.new(0.74 * s, 0.12 * s, 0),
+			Color = darkTrim,
+		})
+	end
+
+	-- Left & Right Arms + Hands (RightArm rigged cleanly for friendly client waving + Props!)
+	local leftArm = createPart({
+		Name = "LeftArm",
+		Size = Vector3.new(0.95 * s, 1.92 * s, 0.95 * s),
+		CFrame = torso.CFrame * CFrame.new(-1.50 * s, -0.02 * s, 0) * CFrame.Angles(math.rad(-6), 0, math.rad(-5)),
+		Color = jacketColor,
+		Material = Enum.Material.SmoothPlastic,
+		Parent = m,
+	})
+	tagRigChild(leftArm, "Torso", torso.CFrame)
+	local leftHand = createPart({
+		Name = "LeftHand",
+		Size = Vector3.new(0.88 * s, 0.40 * s, 0.88 * s),
+		CFrame = leftArm.CFrame * CFrame.new(0, -0.82 * s, 0),
+		Color = skinCol,
+		Material = Enum.Material.SmoothPlastic,
+		Parent = m,
+	})
+	tagRigChild(leftHand, "Torso", torso.CFrame)
+
+	local rightArm = createPart({
+		Name = "RightArm",
+		Size = Vector3.new(0.95 * s, 1.92 * s, 0.95 * s),
+		CFrame = torso.CFrame * CFrame.new(1.50 * s, 0.08 * s, -0.14 * s) * CFrame.Angles(math.rad(28), 0, math.rad(10)),
+		Color = jacketColor,
+		Material = Enum.Material.SmoothPlastic,
+		Parent = m,
+	})
+	rightArm:SetAttribute("NPCRightArmBaseCF", rightArm.CFrame)
+
+	local function addRightArmPart(props: { [string]: any })
+		props.Parent = m
+		local p = createPart(props)
+		tagRigChild(p, "RightArm", rightArm.CFrame)
+		return p
+	end
+
+	addRightArmPart({
+		Name = "RightHand",
+		Size = Vector3.new(0.88 * s, 0.40 * s, 0.88 * s),
+		CFrame = rightArm.CFrame * CFrame.new(0, -0.82 * s, 0),
+		Color = skinCol,
+		Material = Enum.Material.SmoothPlastic,
+	})
+
+	-- Held Props Attached to Right Arm
+	local propType = def.PropType
+	if propType == "Wrench" then
+		addRightArmPart({
+			Name = "PropWrenchShaft",
+			Size = Vector3.new(0.22 * s, 0.22 * s, 2.0 * s),
+			CFrame = rightArm.CFrame * CFrame.new(0, -0.96 * s, -0.80 * s),
+			Color = Color3.fromRGB(190, 200, 215),
+		})
+		addRightArmPart({
+			Name = "PropWrenchHead",
+			Size = Vector3.new(0.62 * s, 0.22 * s, 0.48 * s),
+			CFrame = rightArm.CFrame * CFrame.new(0, -0.96 * s, -1.78 * s),
+			Color = accentColor,
+		})
+	elseif propType == "Radio" then
+		addRightArmPart({
+			Name = "PropRadioBody",
+			Size = Vector3.new(0.36 * s, 0.68 * s, 0.24 * s),
+			CFrame = rightArm.CFrame * CFrame.new(0, -0.95 * s, -0.35 * s),
+			Color = Color3.fromRGB(35, 42, 58),
+		})
+		addRightArmPart({
+			Name = "PropRadioAntenna",
+			Size = Vector3.new(0.08 * s, 0.90 * s, 0.08 * s),
+			CFrame = rightArm.CFrame * CFrame.new(0.10 * s, -0.25 * s, -0.35 * s),
+			Color = accentColor,
+			Material = Enum.Material.Neon,
+		})
+	elseif propType == "Staff" then
+		addRightArmPart({
+			Name = "PropStaffPole",
+			Size = Vector3.new(0.18 * s, 4.2 * s, 0.18 * s),
+			CFrame = rightArm.CFrame * CFrame.new(0, -0.20 * s, -0.60 * s) * CFrame.Angles(math.rad(-22), 0, 0),
+			Color = Color3.fromRGB(92, 62, 42),
+		})
+		addRightArmPart({
+			Name = "PropStaffOrb",
+			Shape = Enum.PartType.Ball,
+			Size = Vector3.new(0.75 * s, 0.75 * s, 0.75 * s),
+			CFrame = rightArm.CFrame * CFrame.new(0, 1.68 * s, -1.42 * s),
+			Color = accentColor,
+			Material = Enum.Material.Neon,
+		})
+	elseif propType == "GuideBook" then
+		addRightArmPart({
+			Name = "PropGuideCover",
+			Size = Vector3.new(0.95 * s, 0.24 * s, 1.20 * s),
+			CFrame = rightArm.CFrame * CFrame.new(0, -0.96 * s, -0.62 * s) * CFrame.Angles(math.rad(16), 0, 0),
+			Color = accentColor,
+		})
+		addRightArmPart({
+			Name = "PropGuidePages",
+			Size = Vector3.new(0.84 * s, 0.28 * s, 1.08 * s),
+			CFrame = rightArm.CFrame * CFrame.new(0, -0.92 * s, -0.62 * s) * CFrame.Angles(math.rad(16), 0, 0),
+			Color = Color3.fromRGB(245, 248, 255),
+		})
+	elseif propType == "BountyScroll" then
+		addRightArmPart({
+			Name = "PropScroll",
+			Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(1.15 * s, 0.42 * s, 0.42 * s),
+			CFrame = rightArm.CFrame * CFrame.new(0, -0.96 * s, -0.52 * s) * CFrame.Angles(0, math.rad(18), 0),
+			Color = Color3.fromRGB(242, 224, 178),
+		})
+	elseif propType == "Trophy" or propType == "Gem" then
+		addRightArmPart({
+			Name = "PropGem",
+			Size = Vector3.new(0.58 * s, 0.85 * s, 0.58 * s),
+			CFrame = rightArm.CFrame * CFrame.new(0, -0.96 * s, -0.55 * s) * CFrame.Angles(math.rad(35), math.rad(45), 0),
+			Color = (propType == "Trophy") and Color3.fromRGB(255, 212, 58) or accentColor,
+			Material = Enum.Material.Neon,
+		})
+	end
+
+	-- Planted Legs & Shoes
 	for _, side in ipairs({ -1, 1 }) do
 		createPart({
-			Name = "ShoulderPad_" .. side,
-			Size = Vector3.new(1.14 * s, 0.56 * s, 1.18 * s),
-			CFrame = torso.CFrame * CFrame.new(side * 1.50 * s, 0.78 * s, 0),
-			Color = def.VisorColor,
-			Material = Enum.Material.SmoothPlastic,
-			Parent = m,
-		})
-		createPart({
-			Name = "Arm_" .. side,
-			Size = Vector3.new(0.92 * s, 1.78 * s, 0.92 * s),
-			CFrame = torso.CFrame * CFrame.new(side * 1.50 * s, -0.08 * s, -0.08 * s) * CFrame.Angles(math.rad((side == 1) and 14 or -6), 0, 0),
-			Color = def.ArmorColor,
-			Material = Enum.Material.SmoothPlastic,
-			Parent = m,
-		})
-		createPart({
 			Name = "Leg_" .. side,
-			Size = Vector3.new(0.92 * s, 1.92 * s, 0.95 * s),
+			Size = Vector3.new(0.95 * s, 1.92 * s, 0.95 * s),
 			CFrame = torso.CFrame * CFrame.new(side * 0.52 * s, -1.96 * s, 0),
-			Color = darkTrim,
-			Material = Enum.Material.Slate,
+			CanCollide = true,
+			Color = pantsColor,
+			Material = Enum.Material.SmoothPlastic,
 			Parent = m,
 		})
 		createPart({
-			Name = "Boot_" .. side,
-			Size = Vector3.new(1.00 * s, 0.48 * s, 1.18 * s),
-			CFrame = torso.CFrame * CFrame.new(side * 0.52 * s, -2.76 * s, -0.10 * s),
-			Color = def.ArmorColor,
-			Material = Enum.Material.Concrete,
+			Name = "Shoe_" .. side,
+			Size = Vector3.new(1.00 * s, 0.42 * s, 1.16 * s),
+			CFrame = torso.CFrame * CFrame.new(side * 0.52 * s, -2.76 * s, -0.09 * s),
+			Color = darkTrim,
+			Material = Enum.Material.SmoothPlastic,
 			Parent = m,
 		})
 	end
@@ -634,8 +979,8 @@ function PlanetGenerator.BuildHubNPCRig(def: HubNPCDef): Model
 	-- Overhead Simulator NPC Callout Sign
 	local bb = Instance.new("BillboardGui")
 	bb.Name = "NPCSignGui"
-	bb.Size = UDim2.new(0, 220, 0, 58)
-	bb.StudsOffset = Vector3.new(0, 4.4 * s, 0)
+	bb.Size = UDim2.new(0, 224, 0, 58)
+	bb.StudsOffset = Vector3.new(0, 4.7 * s, 0)
 	bb.AlwaysOnTop = false
 	bb.MaxDistance = 160
 	bb.LightInfluence = 0
@@ -651,7 +996,7 @@ function PlanetGenerator.BuildHubNPCRig(def: HubNPCDef): Model
 	cr.CornerRadius = UDim.new(0, 9)
 	cr.Parent = card
 	local st = Instance.new("UIStroke")
-	st.Color = def.VisorColor
+	st.Color = accentColor
 	st.Thickness = 2.0
 	st.Parent = card
 
@@ -660,7 +1005,7 @@ function PlanetGenerator.BuildHubNPCRig(def: HubNPCDef): Model
 	roleLbl.Position = UDim2.new(0, 6, 0, 5)
 	roleLbl.BackgroundTransparency = 1
 	roleLbl.Text = string.upper(def.RoleTag)
-	roleLbl.TextColor3 = def.VisorColor
+	roleLbl.TextColor3 = accentColor
 	roleLbl.Font = Enum.Font.GothamBlack
 	roleLbl.TextSize = 14
 	roleLbl.Parent = card

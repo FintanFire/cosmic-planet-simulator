@@ -7,6 +7,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local PlanetConfig = require(Shared:WaitForChild("PlanetConfig"))
 local PlanetGenerator = require(Shared:WaitForChild("PlanetGenerator"))
+local AssetManifest = require(Shared:WaitForChild("AssetManifest"))
 
 local SpaceWorldBuilder = {}
 
@@ -258,14 +259,14 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 
 	local sky = Instance.new("Sky")
 	sky.Name = "DeepSpaceSkybox"
-	sky.SkyboxBk = "rbxassetid://91532886681234"
-	sky.SkyboxDn = "rbxassetid://91532886681234"
-	sky.SkyboxFt = "rbxassetid://91532886681234"
-	sky.SkyboxLf = "rbxassetid://91532886681234"
-	sky.SkyboxRt = "rbxassetid://91532886681234"
-	sky.SkyboxUp = "rbxassetid://91532886681234"
+	sky.SkyboxBk = AssetManifest.Skybox.Bk
+	sky.SkyboxDn = AssetManifest.Skybox.Dn
+	sky.SkyboxFt = AssetManifest.Skybox.Ft
+	sky.SkyboxLf = AssetManifest.Skybox.Lf
+	sky.SkyboxRt = AssetManifest.Skybox.Rt
+	sky.SkyboxUp = AssetManifest.Skybox.Up
 	sky.CelestialBodiesShown = false
-	sky.StarCount = 3500
+	sky.StarCount = 4500
 	sky.Parent = Lighting
 
 	-- High-threshold subtle bloom so ONLY true Neon (Stars & Radioactive Cores) glows softly
@@ -789,8 +790,13 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		ActionKey = "RollDrones",
 		Position = rollPadPos + Vector3.new(-3, 0.5, 0),
 		FacingPos = hubCenter + Vector3.new(0, 3, 0),
-		ArmorColor = Color3.fromRGB(235, 165, 38),
+		ArmorColor = Color3.fromRGB(235, 152, 34),
 		VisorColor = Color3.fromRGB(255, 215, 72),
+		FaceId = AssetManifest.NPCFaces.WinningSmile,
+		SkinColor = Color3.fromRGB(246, 206, 170),
+		PantsColor = Color3.fromRGB(48, 56, 76),
+		HatType = "Goggles",
+		PropType = "Wrench",
 	})
 	rollNPC.Parent = hubLobby
 
@@ -841,9 +847,14 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		ActionKey = "SpinWheel",
 		Position = spinPadPos + Vector3.new(3, 0.5, 0),
 		FacingPos = hubCenter + Vector3.new(0, 3, 0),
-		ArmorColor = Color3.fromRGB(195, 58, 175),
+		ArmorColor = Color3.fromRGB(186, 48, 168),
 		VisorColor = Color3.fromRGB(255, 130, 228),
-		HasCrown = true,
+		FaceId = AssetManifest.NPCFaces.Wink,
+		SkinColor = Color3.fromRGB(252, 218, 196),
+		PantsColor = Color3.fromRGB(42, 24, 58),
+		HatType = "TopHat",
+		PropType = "Gem",
+		HasCape = true,
 	})
 	spinNPC.Parent = hubLobby
 
@@ -879,8 +890,13 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		ActionKey = "Codes",
 		Position = codesPadPos + Vector3.new(3, 0.5, 0),
 		FacingPos = hubCenter + Vector3.new(0, 3, 52),
-		ArmorColor = Color3.fromRGB(36, 132, 215),
+		ArmorColor = Color3.fromRGB(36, 122, 212),
 		VisorColor = Color3.fromRGB(85, 228, 255),
+		FaceId = AssetManifest.NPCFaces.Confident,
+		SkinColor = Color3.fromRGB(240, 200, 168),
+		PantsColor = Color3.fromRGB(26, 38, 66),
+		HatType = "OfficerCap",
+		PropType = "Radio",
 	})
 	codesNPC.Parent = hubLobby
 
@@ -916,9 +932,14 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		ActionKey = "GroupRewards",
 		Position = groupPadPos + Vector3.new(-3, 0.5, 0),
 		FacingPos = hubCenter + Vector3.new(0, 3, 52),
-		ArmorColor = Color3.fromRGB(32, 168, 108),
+		ArmorColor = Color3.fromRGB(28, 164, 102),
 		VisorColor = Color3.fromRGB(88, 248, 165),
-		HasCrown = true,
+		FaceId = AssetManifest.NPCFaces.EpicGrin,
+		SkinColor = Color3.fromRGB(235, 192, 152),
+		PantsColor = Color3.fromRGB(24, 52, 42),
+		HatType = "Crown",
+		PropType = "Trophy",
+		HasCape = true,
 	})
 	groupNPC.Parent = hubLobby
 
@@ -939,8 +960,13 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		ActionKey = "PlanetSkins",
 		Position = skinPadPos + Vector3.new(2, 0.5, 2),
 		FacingPos = hubCenter + Vector3.new(0, 3, 0),
-		ArmorColor = Color3.fromRGB(68, 118, 215),
+		ArmorColor = Color3.fromRGB(64, 112, 215),
 		VisorColor = Color3.fromRGB(115, 215, 255),
+		FaceId = AssetManifest.NPCFaces.CoolShades,
+		SkinColor = Color3.fromRGB(245, 210, 178),
+		PantsColor = Color3.fromRGB(32, 42, 68),
+		HatType = "AstroVisor",
+		PropType = "Gem",
 	})
 	skinNPC.Parent = hubLobby
 
@@ -961,10 +987,65 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		ActionKey = "DronePath",
 		Position = classPadPos + Vector3.new(-2, 0.5, 2),
 		FacingPos = hubCenter + Vector3.new(0, 3, 0),
-		ArmorColor = Color3.fromRGB(195, 58, 58),
+		ArmorColor = Color3.fromRGB(192, 54, 54),
 		VisorColor = Color3.fromRGB(255, 118, 92),
+		FaceId = AssetManifest.NPCFaces.Determined,
+		SkinColor = Color3.fromRGB(242, 202, 166),
+		PantsColor = Color3.fromRGB(48, 24, 30),
+		HatType = "WizardHat",
+		PropType = "Staff",
+		HasCape = true,
 	})
 	classNPC.Parent = hubLobby
+
+	-- ========================================================================
+	-- HUB ZONE 7B (LEFT OF SPAWN): ACADEMY TUTORIAL GUIDE ("Cadet Guide")
+	-- ========================================================================
+	local guidePadPos = hubCenter + Vector3.new(-24, 2.3, 54)
+	buildHubPad("AcademyGuidePad", guidePadPos, 13, Color3.fromRGB(56, 225, 255), "Tutorial")
+	local guideNPC = PlanetGenerator.BuildHubNPCRig({
+		Id = "TutorialGuide",
+		Name = "Cadet Guide",
+		RoleTag = "📘 ACADEMY GUIDE",
+		Subtitle = "7-Step Tutorial & Free Rewards!",
+		PromptActionText = "START / REPLAY TUTORIAL",
+		ActionKey = "Tutorial",
+		Position = guidePadPos + Vector3.new(0, 0.5, 0),
+		FacingPos = hubCenter + Vector3.new(0, 3, 52),
+		ArmorColor = Color3.fromRGB(44, 152, 238),
+		VisorColor = Color3.fromRGB(92, 235, 255),
+		FaceId = AssetManifest.NPCFaces.Smile,
+		SkinColor = Color3.fromRGB(250, 214, 180),
+		PantsColor = Color3.fromRGB(32, 46, 78),
+		HatType = "GradCap",
+		PropType = "GuideBook",
+	})
+	guideNPC.Parent = hubLobby
+
+	-- ========================================================================
+	-- HUB ZONE 7C (NORTH APPROACH): BOUNTY MASTER ("Bounty Master Rex")
+	-- ========================================================================
+	local contractsPadPos = hubCenter + Vector3.new(19, 2.3, -42)
+	buildHubPad("ContractsMasteryPad", contractsPadPos, 14, Color3.fromRGB(255, 188, 52), "Contracts")
+	local contractsNPC = PlanetGenerator.BuildHubNPCRig({
+		Id = "ContractsMaster",
+		Name = "Bounty Master Rex",
+		RoleTag = "🎯 CONTRACTS & MASTERY",
+		Subtitle = "Galactic Bounties & Star Buffs!",
+		PromptActionText = "OPEN CONTRACTS & MASTERY",
+		ActionKey = "Contracts",
+		Position = contractsPadPos + Vector3.new(0, 0.5, 0),
+		FacingPos = hubCenter + Vector3.new(0, 3, 0),
+		ArmorColor = Color3.fromRGB(214, 128, 34),
+		VisorColor = Color3.fromRGB(255, 206, 68),
+		FaceId = AssetManifest.NPCFaces.Chill,
+		SkinColor = Color3.fromRGB(224, 182, 144),
+		PantsColor = Color3.fromRGB(44, 34, 28),
+		HatType = "BountyHelmet",
+		PropType = "BountyScroll",
+		HasCape = true,
+	})
+	contractsNPC.Parent = hubLobby
 
 	-- ========================================================================
 	-- HUB ZONE 8: PHYSICAL TOP-10 LEADERBOARD MONUMENT (Right of Spawn)
