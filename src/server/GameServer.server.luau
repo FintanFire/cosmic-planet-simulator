@@ -73,6 +73,9 @@ local extraRemotes = {
 	KillFeed = makeRemoteEvent("KillFeed"),
 	BossTelegraphFX = makeRemoteEvent("BossTelegraphFX"),
 	DamageTickFX = makeRemoteEvent("DamageTickFX"),
+	ActivateOverdrive = makeRemoteEvent("ActivateOverdrive"),
+	ApplyBuildPreset = makeRemoteEvent("ApplyBuildPreset"),
+	ServerBoostSync = makeRemoteEvent("ServerBoostSync"),
 }
 local extraModules = {
 	Prog = require(script.Parent:WaitForChild("ProgressionManager")),
@@ -81,6 +84,12 @@ local extraModules = {
 	Store = require(script.Parent:WaitForChild("MonetizationManager")),
 	GlobalLB = require(script.Parent:WaitForChild("GlobalLeaderboardManager")),
 	AdvanceTutorial = nil :: ((Player, any, string) -> ())?,
+	ServerBoost = { EndsAt = 0, Activator = "" },
+	GetServerBoostMult = nil :: (() -> number)?,
+	ActivateServerBoost = nil :: ((string, number) -> ())?,
+	EnforceDroneCap = nil :: ((any) -> ())?,
+	AddOverdrive = nil :: ((Player, any, number) -> ())?,
+	CheckMilestones = nil :: ((Player, any) -> ())?,
 }
 
 -- 2. Build Open Deep Space Environment, Walkable Hub Deck, Center Black Hole Nest & Outpost Stations
@@ -230,6 +239,12 @@ type PlayerState = {
 	TotalKills: number?,
 	BestLevel: number?,
 	BestScore: number?,
+	ShapesDestroyed: number?,
+	ReviveTokens: number?,
+	ClaimedMilestones: { [string]: boolean }?,
+	ActiveTitle: string?,
+	OverdriveCharge: number?,
+	OverdriveEndsAt: number?,
 	_SavedBiome: string?,
 }
 
@@ -348,6 +363,100 @@ local function calcTrackMultiplier(lvl: number, perLvlAdd: number, milestoneBase
 	return (1 + lvl * perLvlAdd) * math.pow(milestoneBase, milestones)
 end
 
+extraModules.GetServerBoostMult = function(): number
+	local sb = extraModules.ServerBoost
+	return (sb and os.clock() < (sb.EndsAt or 0)) and 2.0 or 1.0
+end
+
+extraModules.ActivateServerBoost = function(buyerName: string, seconds: number)
+	local sb = extraModules.ServerBoost
+	local now = os.clock()
+	sb.EndsAt = math.max(now, sb.EndsAt or 0) + math.max(30, seconds or 900)
+	sb.Activator = buyerName or "A Commander"
+	local rem = math.max(0, sb.EndsAt - now)
+	extraRemotes.ServerBoostSync:FireAllClients({
+		Remaining = rem,
+		Activator = sb.Activator,
+	})
+	NotificationEvent:FireAllClients(
+		string.format("🌐 %s ACTIVATED SERVER-WIDE 2x XP & 2x GEMS FOR %d MINS!", string.upper(sb.Activator), math.max(1, math.floor(rem / 60))),
+		Color3.fromRGB(255, 195, 55)
+	)
+end
+
+extraModules.EnforceDroneCap = function(state: PlayerState)
+	local gpMult = extraModules.Store.GetGamepassMultipliers(state)
+	local freeSlots = math.min(1, math.max(0, math.floor(state.DroneSlotLevel or 0)))
+	local cap = math.clamp((PlanetConfig.BaseDroneSlots or 1) + freeSlots + (gpMult.ExtraSlots or 0), 1, PlanetConfig.MaxTotalDroneSlots or 4)
+	state.MaxEquippedDrones = cap
+
+	local eqIndices = {}
+	for i, d in ipairs(state.Companions) do
+		if d.Equipped then
+			table.insert(eqIndices, i)
+		end
+	end
+	if #eqIndices > cap then
+		table.sort(eqIndices, function(ia, ib)
+			local da = state.Companions[ia]
+			local db = state.Companions[ib]
+			local sa = PlanetConfig.GetDroneStats(da.Id, da.Level, da.IsGolden)
+			local sb = PlanetConfig.GetDroneStats(db.Id, db.Level, db.IsGolden)
+			return sa.Damage > sb.Damage
+		end)
+		for idx = cap + 1, #eqIndices do
+			state.Companions[eqIndices[idx]].Equipped = false
+		end
+	end
+end
+
+extraModules.AddOverdrive = function(player: Player, state: PlayerState, rawAmount: number)
+	local now = os.clock()
+	if now < (state.OverdriveEndsAt or 0) then
+		return
+	end
+	local gpMult = extraModules.Store.GetGamepassMultipliers(state)
+	local gain = rawAmount * (gpMult.OverdriveChargeMult or 1.0)
+	local prev = state.OverdriveCharge or 0
+	local nextCharge = math.min(100, prev + gain)
+	state.OverdriveCharge = nextCharge
+	if prev < 100 and nextCharge >= 100 then
+		extraRemotes.SoundCue:FireClient(player, "ContractComplete", 1.15)
+		NotificationEvent:FireClient(player, "⚡ OVERDRIVE 100% READY! Press [V] to Unleash Supernova Surge!", Color3.fromRGB(255, 215, 65))
+	end
+end
+
+extraModules.CheckMilestones = function(player: Player, state: PlayerState)
+	state.ClaimedMilestones = state.ClaimedMilestones or {}
+	local list = PlanetConfig.MilestoneAchievements
+	if not list then
+		return
+	end
+	for _, m in ipairs(list) do
+		if not state.ClaimedMilestones[m.Id] then
+			local curVal = (tonumber((state :: any)[m.Stat]) or 0)
+			if curVal >= (m.Target or 1) then
+				state.ClaimedMilestones[m.Id] = true
+				if (m.RewardGems or 0) > 0 then
+					state.Gems += m.RewardGems
+				end
+				if (m.RewardSpins or 0) > 0 then
+					state.FreeSpins = (state.FreeSpins or 0) + m.RewardSpins
+				end
+				if type(m.Title) == "string" and m.Title ~= "" then
+					state.ActiveTitle = m.Title
+				end
+				extraRemotes.SoundCue:FireClient(player, "ContractComplete", 1.12)
+				NotificationEvent:FireClient(
+					player,
+					string.format("🏅 MILESTONE UNLOCKED [%s]! +%d 💎%s", m.Title or m.Id, m.RewardGems or 0, ((m.RewardSpins or 0) > 0) and string.format(" +%d Spin!", m.RewardSpins) or ""),
+					Color3.fromRGB(255, 224, 92)
+				)
+			end
+		end
+	end
+end
+
 local function recalculateRates(player: Player, state: PlayerState)
 	local pType = PlanetConfig.PlanetTypes[state.Look.Biome] or PlanetConfig.PlanetTypes.Terrestrial
 
@@ -410,8 +519,12 @@ local function recalculateRates(player: Player, state: PlayerState)
 		gemMult *= 1.60
 	end
 
-	-- Layer 5: Equipped Orbital Drones (Determine DrillPower, DrillSpeed, Damage & Multipliers!)
-	state.MaxEquippedDrones = (PlanetConfig.BaseDroneSlots or 2) + (state.DroneSlotLevel or 0) + gpMult.ExtraSlots
+	-- Layer 5: Equipped Orbital Drones (Strict Cap: 1 Base -> 2 Free w/ Gems -> 4 Max w/ Gamepasses!)
+	if extraModules.EnforceDroneCap then
+		extraModules.EnforceDroneCap(state)
+	else
+		state.MaxEquippedDrones = math.clamp((PlanetConfig.BaseDroneSlots or 1) + math.min(1, state.DroneSlotLevel or 0) + (gpMult.ExtraSlots or 0), 1, 4)
+	end
 	local companionYieldMult = 1.0
 	local companionGemMult = 1.0
 	local companionSpeedAdd = 0.0
@@ -437,14 +550,20 @@ local function recalculateRates(player: Player, state: PlayerState)
 	local shardFleetLvl = state.ShardUpgrades.ExtraDroneSlots or 0
 	local shardFleetMult = 1 + shardFleetLvl * 0.25
 
-	-- Layer 6: Permanent Cosmic Shard Upgrades & Planetary Ascensions
+	-- Layer 6: Permanent Cosmic Shard Upgrades, Planetary Ascensions & Balanced PvP Scaling
 	local ascensionMult = math.pow(2.5, state.Ascensions)
-	local levelMult = 1 + ((state.Level or 1) - 1) * 0.12
+	local ascDamageMult = 1 + math.min(6, state.Ascensions or 0) * 0.18
+	local levelMult = 1 + ((state.Level or 1) - 1) * 0.065
+	local odActive = os.clock() < (state.OverdriveEndsAt or 0)
+	local odDmgMult = odActive and 1.30 or 1.0
+	local odRateMult = odActive and 1.45 or 1.0
+	local odSpeedMult = odActive and 1.35 or 1.0
+
 	local permGemsLvl = state.ShardUpgrades.PermGems or 0
 	local permSpeedLvl = state.ShardUpgrades.PermSpeed or 0
 	local permValueLvl = state.ShardUpgrades.PermValue or state.ShardUpgrades.PermDrill or 0
 	gemMult *= (1 + permGemsLvl * 0.50) * math.pow(1.35, state.Ascensions)
-	speedMult *= (1 + permSpeedLvl * 0.25)
+	speedMult *= (1 + permSpeedLvl * 0.25) * odSpeedMult
 	valMult *= (1 + permValueLvl * 0.50) * levelMult
 
 	-- Layer 7: Active Timed Boosters
@@ -453,14 +572,14 @@ local function recalculateRates(player: Player, state: PlayerState)
 	local boosterSpeedMult = ((state.ActiveBoosters.SpeedBoost or 0) > 0) and 1.6 or 1.0
 	local boosterDrillSpeed = ((state.ActiveBoosters.SpeedBoost or 0) > 0) and 1.25 or 1.0
 
-	local droneAtkMult = (1 + droneAtkLvl * 0.24) * math.pow(1.15, math.floor(droneAtkLvl / 4))
+	local droneAtkMult = (1 + droneAtkLvl * 0.24) * math.pow(1.12, math.floor(droneAtkLvl / 4)) * odDmgMult
 	state.Rates.DroneDamageMult = tonumber(string.format("%.2f", droneAtkMult)) or 1.0
-	state.Rates.FireCooldown = math.max(0.05, tonumber(string.format("%.2f", 0.45 / (1 + reloadLvl * 0.15))) or 0.45)
+	state.Rates.FireCooldown = math.max(0.05, tonumber(string.format("%.2f", 0.45 / ((1 + reloadLvl * 0.15) * odRateMult))) or 0.45)
 
 	if equippedCount > 0 then
 		state.Rates.DrillPower = math.max(1, math.floor(totalDrillPower * shardFleetMult * math.pow(1.4, state.Ascensions)))
-		state.Rates.DroneDamage = math.max(1, math.floor(totalDroneDamage * droneAtkMult * levelMult * shardFleetMult * (1 + permValueLvl * 0.5) * math.pow(1.6, state.Ascensions)))
-		state.Rates.DrillSpeed = tonumber(string.format("%.2f", (speedSum / equippedCount) * boosterDrillSpeed)) or 1.2
+		state.Rates.DroneDamage = math.max(1, math.floor(totalDroneDamage * droneAtkMult * levelMult * shardFleetMult * (1 + permValueLvl * 0.5) * ascDamageMult))
+		state.Rates.DrillSpeed = tonumber(string.format("%.2f", (speedSum / equippedCount) * boosterDrillSpeed * odRateMult)) or 1.2
 	else
 		-- Drones-only combat: 0 drones means 0 attack/drill power
 		state.Rates.DrillPower = 0
@@ -468,7 +587,8 @@ local function recalculateRates(player: Player, state: PlayerState)
 		state.Rates.DrillSpeed = 1.15 * boosterDrillSpeed
 	end
 
-	gemMult *= companionGemMult * boosterGemMult
+	local sbMult = extraModules.GetServerBoostMult and extraModules.GetServerBoostMult() or 1.0
+	gemMult *= companionGemMult * boosterGemMult * sbMult
 	speedMult *= (1 + companionSpeedAdd) * boosterSpeedMult
 
 	-- Check Hub Safe Zone vs Deep Space Arena vs Center Nest
@@ -671,6 +791,15 @@ local function syncStateToClient(player: Player)
 		BestCombo = state.BestCombo or 0,
 		OwnedGamepasses = state.OwnedGamepasses or {},
 		DailyStatus = extraModules.Prog.GetDailyCalendarStatus(state),
+		OverdriveCharge = math.floor((state.OverdriveCharge or 0) + 0.5),
+		OverdriveActive = (os.clock() < (state.OverdriveEndsAt or 0)),
+		OverdriveRemaining = math.max(0, (state.OverdriveEndsAt or 0) - os.clock()),
+		ReviveTokens = state.ReviveTokens or 0,
+		ShapesDestroyed = state.ShapesDestroyed or 0,
+		ClaimedMilestones = state.ClaimedMilestones or {},
+		ActiveTitle = state.ActiveTitle or "",
+		ServerBoostRemaining = math.max(0, (extraModules.ServerBoost.EndsAt or 0) - os.clock()),
+		ServerBoostActivator = extraModules.ServerBoost.Activator or "",
 	})
 end
 
@@ -1008,7 +1137,13 @@ local function onPlayerAdded(player: Player)
 				Equipped = true,
 			},
 		},
-		MaxEquippedDrones = 5,
+		MaxEquippedDrones = PlanetConfig.BaseDroneSlots or 1,
+		ShapesDestroyed = 0,
+		ReviveTokens = 0,
+		ClaimedMilestones = {},
+		ActiveTitle = "",
+		OverdriveCharge = 0,
+		OverdriveEndsAt = 0,
 		Look = initialLook,
 		SpeciesId = "Terranauts",
 		UnlockedEvolutions = {
@@ -1092,6 +1227,9 @@ local function onPlayerAdded(player: Player)
 	end
 	extraModules.Prog.InitPlayerProgression(stRef)
 	extraModules.Store.CheckOwnedGamepasses(player, stRef)
+	if extraModules.EnforceDroneCap then
+		extraModules.EnforceDroneCap(stRef)
+	end
 
 	player.CharacterAdded:Connect(function(char)
 		applyCharacterMode(player, char)
@@ -1101,6 +1239,13 @@ local function onPlayerAdded(player: Player)
 	end
 
 	syncStateToClient(player)
+	local sbRem = math.max(0, (extraModules.ServerBoost.EndsAt or 0) - os.clock())
+	if sbRem > 1 then
+		extraRemotes.ServerBoostSync:FireClient(player, {
+			Remaining = sbRem,
+			Activator = extraModules.ServerBoost.Activator or "",
+		})
+	end
 	task.delay(3.0, extraModules.GlobalLB.RefreshAll)
 
 	local dailySt = extraModules.Prog.GetDailyCalendarStatus(stRef)
@@ -1489,17 +1634,33 @@ HatchCompanionPodEvent.OnServerEvent:Connect(function(player: Player, podId: str
 		(state.Resources :: any)[resKey] -= (baseAmt * count)
 	end
 
+	local gpMultRoll = extraModules.Store.GetGamepassMultipliers(state)
 	local hatchedNames = {}
 	for _ = 1, count do
+		local function getEntryWeight(entry: any): number
+			local w = entry.Weight or 10
+			if gpMultRoll.LuckyRoll then
+				local cD = PlanetConfig.Companions[entry.Id]
+				local r = cD and cD.Rarity
+				if r == "Mythic" then
+					w *= 2.5
+				elseif r == "Legendary" then
+					w *= 2.0
+				elseif r == "Epic" then
+					w *= 1.5
+				end
+			end
+			return w
+		end
 		local totalWeight = 0
 		for _, entry in ipairs(podDef.Pool) do
-			totalWeight += entry.Weight
+			totalWeight += getEntryWeight(entry)
 		end
 		local roll = math.random() * totalWeight
 		local pickedId = podDef.Pool[1].Id
 		local acc = 0
 		for _, entry in ipairs(podDef.Pool) do
-			acc += entry.Weight
+			acc += getEntryWeight(entry)
 			if roll <= acc then
 				pickedId = entry.Id
 				break
@@ -1678,24 +1839,31 @@ CompanionActionEvent.OnServerEvent:Connect(function(player: Player, action: stri
 	end
 end)
 
--- H2B. Upgrade Drone Slots Using Expensive Gems (Starts at 2 Slots -> Up to 8 Slots!)
+-- H2B. Upgrade Drone Slots Using Star Gems (Free Max: 2) or Prompt Pass for Slots #3 & #4 (Hard Max: 4)
 BuyDroneSlotEvent.OnServerEvent:Connect(function(player: Player, purchaseType: string?)
 	local state = playerStates[player]
 	if not state or not state.HasCompletedSetup then
 		return
 	end
-	local nextSlotIdx = (state.DroneSlotLevel or 0) + 1
-	local upgDef = PlanetConfig.DroneSlotUpgrades and PlanetConfig.DroneSlotUpgrades[nextSlotIdx]
-	if not upgDef then
-		NotificationEvent:FireClient(player, "Maximum Drone Slots (8/8) already unlocked!", Color3.fromRGB(255, 215, 75))
+	if purchaseType == "Robux" then
+		local owned = state.OwnedGamepasses or {}
+		if not owned.DroneSlot3 then
+			extraModules.Store.HandleStoreRequest(player, state, "Gamepass", "DroneSlot3")
+		elseif not owned.DroneSlot4 then
+			extraModules.Store.HandleStoreRequest(player, state, "Gamepass", "DroneSlot4")
+		else
+			NotificationEvent:FireClient(player, "All Gamepass Drone Slots (#3 & #4) are already unlocked!", Color3.fromRGB(255, 215, 75))
+		end
 		return
 	end
 
-	if purchaseType == "Robux" then
+	local nextSlotIdx = (state.DroneSlotLevel or 0) + 1
+	local upgDef = PlanetConfig.DroneSlotUpgrades and PlanetConfig.DroneSlotUpgrades[nextSlotIdx]
+	if not upgDef then
 		NotificationEvent:FireClient(
 			player,
-			string.format("Robux Pass (%d R$) will be enabled upon Marketplace publish — unlock Slot #%d with %s Star Gems!", upgDef.RobuxCost or 99, upgDef.SlotNumber, PlanetConfig.FormatNumber(upgDef.GemCost)),
-			Color3.fromRGB(85, 215, 255)
+			"Free Drone Slot Max (2/2) unlocked! Get Slots #3 & #4 in the STORE tab!",
+			Color3.fromRGB(255, 215, 75)
 		)
 		return
 	end
@@ -1711,12 +1879,12 @@ BuyDroneSlotEvent.OnServerEvent:Connect(function(player: Player, purchaseType: s
 
 	state.Gems -= upgDef.GemCost
 	state.DroneSlotLevel = nextSlotIdx
-	state.MaxEquippedDrones = (PlanetConfig.BaseDroneSlots or 2) + state.DroneSlotLevel
+	recalculateRates(player, state)
 	syncStateToClient(player)
 
 	NotificationEvent:FireClient(
 		player,
-		string.format("UNLOCKED %s! You can now equip %d Orbital Drones!", string.upper(upgDef.Title), state.MaxEquippedDrones),
+		string.format("UNLOCKED %s! Max Equipped Drones: %d / 4!", string.upper(upgDef.Title), state.MaxEquippedDrones),
 		Color3.fromRGB(56, 225, 255)
 	)
 end)
@@ -1730,7 +1898,7 @@ local function setModelVisibility(model: Model, visible: boolean)
 			else
 				desc.Transparency = visible and 0.04 or 1
 			end
-		elseif desc:IsA("BillboardGui") or desc:IsA("PointLight") then
+		elseif desc:IsA("BillboardGui") or desc:IsA("PointLight") or desc:IsA("ParticleEmitter") then
 			desc.Enabled = visible
 		end
 	end
@@ -1739,7 +1907,8 @@ end
 local function grantPlayerXP(player: Player, state: PlayerState, xpGain: number): boolean
 	local mMult = extraModules.Prog.GetMasteryMultipliers(state)
 	local gpMult = extraModules.Store.GetGamepassMultipliers(state)
-	local cleanXP = math.max(0, math.floor(xpGain * mMult.XP * gpMult.XP + 0.5))
+	local sbMult = extraModules.GetServerBoostMult and extraModules.GetServerBoostMult() or 1.0
+	local cleanXP = math.max(0, math.floor(xpGain * mMult.XP * gpMult.XP * sbMult + 0.5))
 	state.XP += cleanXP
 	state.TotalScore += cleanXP
 
@@ -1794,6 +1963,9 @@ local function grantPlayerXP(player: Player, state: PlayerState, xpGain: number)
 		end
 		rebuildPlayerPlanet(player)
 		extraModules.GlobalLB.UpdatePlayerRecords(player, state)
+		if extraModules.CheckMilestones then
+			extraModules.CheckMilestones(player, state)
+		end
 		task.delay(1.5, extraModules.GlobalLB.RefreshAll)
 	end
 	return leveledUp
@@ -1827,13 +1999,15 @@ end
 local function awardDestroyedNodeLoot(player: Player, state: PlayerState, collectible: Model, root: BasePart)
 	local nodeTitle = (root:GetAttribute("NodeTitle") :: string) or "Space Shape"
 	local resType = (root:GetAttribute("ResourceType") :: string) or "Meteorite"
-	local isGreen = (root:GetAttribute("IsRadiantGreen") == true) or (collectible:GetAttribute("IsRadiantGreen") == true)
+	local rareTier = tostring(root:GetAttribute("RareTier") or collectible:GetAttribute("RareTier") or "")
+	local isGreen = (root:GetAttribute("IsRadiantGreen") == true) or (collectible:GetAttribute("IsRadiantGreen") == true) or (rareTier ~= "")
 	local matDef = (PlanetConfig.MaterialNodes and PlanetConfig.MaterialNodes[resType])
 		or (PlanetConfig.MaterialNodes and PlanetConfig.MaterialNodes.Meteorite)
 		or PlanetConfig.MaterialNodes.Iron
 	local baseYield = (root:GetAttribute("BaseResourceYield") :: number) or 14
 	local rawXP = math.max(8, (root:GetAttribute("XPReward") :: number) or matDef.BaseXP or 20)
 
+	local gpMult = extraModules.Store.GetGamepassMultipliers(state)
 	local combo = extraModules.Prog.RegisterComboHit(state, os.clock())
 	local comboMult = state.ComboMult or 1.0
 
@@ -1847,13 +2021,31 @@ local function awardDestroyedNodeLoot(player: Player, state: PlayerState, collec
 		local gMin = (root:GetAttribute("GemMin") :: number) or 1
 		local gMax = (root:GetAttribute("GemMax") :: number) or 3
 		local gemMult = math.max(1.0, state.Rates.GemMultiplier or 1.0)
-		gemGain = math.max(1, math.floor(math.random(gMin, gMax) * gemMult + 0.5))
+		local luckyRareMult = (isGreen and gpMult.LuckyRoll) and 1.5 or 1.0
+		gemGain = math.max(1, math.floor(math.random(gMin, gMax) * gemMult * luckyRareMult + 0.5))
 		state.Gems += gemGain
 	end
 
 	state.OrbsHarvested += 1
+	state.ShapesDestroyed = (state.ShapesDestroyed or 0) + 1
 	state.Resources.Minerals += resGain
 	local leveledUp = grantPlayerXP(player, state, xpGain)
+
+	local tierDef = (rareTier ~= "" and PlanetConfig.RareShapeTiers and PlanetConfig.RareShapeTiers[rareTier]) or nil
+	if tierDef and tierDef.Announce then
+		NotificationEvent:FireAllClients(
+			string.format("✨ %s SHATTERED A %s SHAPE (+%s XP, +%d 💎)!", player.DisplayName, string.upper(tierDef.Name), PlanetConfig.FormatNumber(xpGain), gemGain),
+			tierDef.Color
+		)
+	end
+
+	if extraModules.AddOverdrive then
+		local odGain = isGreen and 18 or (resType == "RogueCore" and 22 or (resType == "NebulaGeode" and 10 or 5))
+		extraModules.AddOverdrive(player, state, odGain)
+	end
+	if extraModules.CheckMilestones then
+		extraModules.CheckMilestones(player, state)
+	end
 
 	-- Track Contracts & Tutorial Progress
 	local newlyDone: { string } = {}
@@ -1996,6 +2188,12 @@ local function applyBotDamage(attacker: Player?, attackerState: PlayerState?, bo
 			attackerState.Gems += gemBounty
 			extraModules.Prog.RecordContractProgress(attackerState, "RivalsDestroyed", 1)
 			grantPlayerXP(attacker, attackerState, xpBounty)
+			if extraModules.AddOverdrive then
+				extraModules.AddOverdrive(attacker, attackerState, 25)
+			end
+			if extraModules.CheckMilestones then
+				extraModules.CheckMilestones(attacker, attackerState)
+			end
 			extraModules.GlobalLB.UpdatePlayerRecords(attacker, attackerState)
 			extraRemotes.SoundCue:FireClient(attacker, "KillConfirmed", 1.0)
 			syncStateToClient(attacker)
@@ -2088,6 +2286,12 @@ local function applyPvPDamage(
 			attackerState.Gems += gemBounty
 			extraModules.Prog.RecordContractProgress(attackerState, "RivalsDestroyed", 1)
 			grantPlayerXP(attacker, attackerState, xpBounty)
+			if extraModules.AddOverdrive then
+				extraModules.AddOverdrive(attacker, attackerState, 35)
+			end
+			if extraModules.CheckMilestones then
+				extraModules.CheckMilestones(attacker, attackerState)
+			end
 			extraModules.GlobalLB.UpdatePlayerRecords(attacker, attackerState)
 			extraRemotes.SoundCue:FireClient(attacker, "KillConfirmed", 1.0)
 			syncStateToClient(attacker)
@@ -2126,9 +2330,52 @@ local function applyPvPDamage(
 		end
 
 		local killerName = (attacker and attacker.DisplayName) or externalKillerName or "Deep Space"
+		if (vState.ReviveTokens or 0) > 0 then
+			vState.ReviveTokens = math.max(0, (vState.ReviveTokens or 0) - 1)
+			vState.HP = vState.MaxHP
+			vState.ShieldUntil = os.clock() + 5.0
+			vState.PlanetPosition = getArenaSpawnPos()
+			if vState.PlanetModel then
+				vState.PlanetModel:PivotTo(CFrame.new(vState.PlanetPosition))
+			end
+			syncPlanetWorldHUD(vState)
+			syncStateToClient(victim)
+			extraRemotes.SoundCue:FireClient(victim, "ClassEvolve", 1.15)
+			NotificationEvent:FireClient(
+				victim,
+				string.format("💫 ARENA REVIVE SAVED YOU FROM %s! Kept 100%% Level + 5s Shield (%d left)!", string.upper(killerName), vState.ReviveTokens),
+				Color3.fromRGB(85, 248, 195)
+			)
+			return dmg, false
+		end
+
+		local gpVictim = extraModules.Store.GetGamepassMultipliers(vState)
+		local keepRatio = gpVictim.KeepLevel and 0.65 or 0.25
+		local dropNote = ""
+		if victimLvl > 1 then
+			local keptLvl = math.max(1, math.floor(victimLvl * keepRatio))
+			if keptLvl < victimLvl then
+				vState.Level = keptLvl
+				vState.XP = 0
+				vState.XPToNextLevel = PlanetConfig.GetXPForLevel(keptLvl)
+				for statKey in pairs(vState.PlanetUpgrades) do
+					vState.PlanetUpgrades[statKey] = 0
+				end
+				local earnedPts = 0
+				for lv = 2, keptLvl do
+					earnedPts += PlanetConfig.GetStatPointsForLevelUp(lv)
+				end
+				vState.UpgradePoints = earnedPts
+				recalculateRates(victim, vState)
+				dropNote = gpVictim.KeepLevel
+					and string.format(" (Core Preserver saved Lv.%d!)", keptLvl)
+					or string.format(" (Dropped Lv.%d -> Lv.%d)", victimLvl, keptLvl)
+			end
+		end
+
 		returnPlayerToHub(
 			victim,
-			string.format("💥 Your Planet was destroyed by %s! Respawned safely at Hub.", killerName),
+			string.format("💥 Destroyed by %s!%s Respawned safely at Hub.", killerName, dropNote),
 			Color3.fromRGB(255, 85, 85)
 		)
 	else
@@ -2527,8 +2774,11 @@ SetDroneTargetEvent.OnServerEvent:Connect(function(
 
 	local dStats = PlanetConfig.GetDroneStats(firingDrone.Id, firingDrone.Level, firingDrone.IsGolden)
 	local reloadLvl = state.PlanetUpgrades.DroneReloadSpeed or 0
-	local effectiveCooldown = math.max(0.05, dStats.FireCooldown / (1 + reloadLvl * 0.15))
 	local now = os.clock()
+	local odActive = now < (state.OverdriveEndsAt or 0)
+	local odRateMult = odActive and 1.45 or 1.0
+	local odDmgMult = odActive and 1.30 or 1.0
+	local effectiveCooldown = math.max(0.05, dStats.FireCooldown / ((1 + reloadLvl * 0.15) * odRateMult))
 	local lastShot = state.DroneFireTimes[firingDrone.Uid] or 0
 	if (now - lastShot) < (effectiveCooldown * 0.78) then
 		return
@@ -2544,17 +2794,18 @@ SetDroneTargetEvent.OnServerEvent:Connect(function(
 		end
 	end
 
-	-- Compute Diep.io scaled Attack Damage, Penetration, Bullet Speed & Size
+	-- Compute Diep.io scaled Attack Damage, Penetration, Bullet Speed & Size (Rebalanced for fair PvP!)
 	local droneAtkLvl = state.PlanetUpgrades.DroneAttackDamage or 0
 	local bPenLvl = state.PlanetUpgrades.BulletPenetration or 0
 	local penMult = state.Rates.PenetrationMult or 1.0
 	local bSpeedMult = state.Rates.BulletSpeedMult or 1.0
-	local droneAtkMult = (1 + droneAtkLvl * 0.24) * math.pow(1.15, math.floor(droneAtkLvl / 4))
-	local levelMult = 1 + ((state.Level or 1) - 1) * 0.08
+	local droneAtkMult = (1 + droneAtkLvl * 0.24) * math.pow(1.12, math.floor(droneAtkLvl / 4)) * odDmgMult
+	local levelMult = 1 + ((state.Level or 1) - 1) * 0.065
 	local shardFleetLvl = state.ShardUpgrades.ExtraDroneSlots or 0
 	local shardFleetMult = 1 + shardFleetLvl * 0.25
 	local permValueLvl = state.ShardUpgrades.PermValue or state.ShardUpgrades.PermDrill or 0
-	local dmgMult = droneAtkMult * penMult * levelMult * shardFleetMult * (1 + permValueLvl * 0.5) * math.pow(1.6, state.Ascensions)
+	local ascDamageMult = 1 + math.min(6, state.Ascensions or 0) * 0.18
+	local dmgMult = droneAtkMult * penMult * levelMult * shardFleetMult * (1 + permValueLvl * 0.5) * ascDamageMult
 
 	local bulletRadius = (dStats.BulletRadius or 1.45) * (1 + droneAtkLvl * 0.04)
 	local bulletSpeed = math.floor((dStats.BulletSpeed or 250) * bSpeedMult)
@@ -3525,6 +3776,83 @@ extraRemotes.StorePurchase.OnServerEvent:Connect(function(player: Player, kind: 
 	extraModules.Store.HandleStoreRequest(player, state, kind, itemId)
 end)
 
+extraRemotes.ActivateOverdrive.OnServerEvent:Connect(function(player: Player)
+	local state = playerStates[player]
+	if not state or not state.HasCompletedSetup or not state.InSpaceArena then
+		return
+	end
+	local now = os.clock()
+	if now < (state.OverdriveEndsAt or 0) then
+		return
+	end
+	if (state.OverdriveCharge or 0) < 100 then
+		NotificationEvent:FireClient(
+			player,
+			string.format("⚡ Overdrive charging (%d%% / 100%%) — shatter shapes or rivals to charge!", math.floor(state.OverdriveCharge or 0)),
+			Color3.fromRGB(255, 195, 75)
+		)
+		return
+	end
+	state.OverdriveCharge = 0
+	state.OverdriveEndsAt = now + 8.0
+	state.ShieldUntil = math.max(state.ShieldUntil or 0, now + 2.5)
+	recalculateRates(player, state)
+	extraRemotes.SoundCue:FireClient(player, "ClassEvolve", 1.18)
+	NotificationEvent:FireClient(
+		player,
+		"⚡ COSMIC OVERDRIVE ACTIVATED! (+45% Fire Rate, +35% Speed, +30% DMG for 8s!)",
+		Color3.fromRGB(255, 224, 72)
+	)
+	syncStateToClient(player)
+end)
+
+extraRemotes.ApplyBuildPreset.OnServerEvent:Connect(function(player: Player, presetKey: string)
+	local state = playerStates[player]
+	if not state or not state.HasCompletedSetup or type(presetKey) ~= "string" then
+		return
+	end
+	local preset = PlanetConfig.StatBuildPresets and PlanetConfig.StatBuildPresets[presetKey]
+	if not preset or type(preset.Order) ~= "table" then
+		return
+	end
+	if (state.UpgradePoints or 0) <= 0 then
+		NotificationEvent:FireClient(player, "⭐ No free Stat Points right now — level up in Space Arena first!", Color3.fromRGB(255, 115, 95))
+		return
+	end
+	local spentNow = 0
+	local maxPt = PlanetConfig.MaxStatPointLevel or 7
+	while (state.UpgradePoints or 0) > 0 do
+		local allocatedOne = false
+		for _, statId in ipairs(preset.Order) do
+			if (state.UpgradePoints or 0) <= 0 then
+				break
+			end
+			local cur = state.PlanetUpgrades[statId] or 0
+			if cur < maxPt then
+				state.PlanetUpgrades[statId] = cur + 1
+				state.UpgradePoints -= 1
+				spentNow += 1
+				allocatedOne = true
+			end
+		end
+		if not allocatedOne then
+			break
+		end
+	end
+	if spentNow > 0 then
+		rebuildPlayerPlanet(player)
+		extraRemotes.SoundCue:FireClient(player, "Purchase", 1.12)
+		if extraModules.AdvanceTutorial then
+			extraModules.AdvanceTutorial(player, state, "SpendStat")
+		end
+		NotificationEvent:FireClient(
+			player,
+			string.format("⚡ APPLIED %s BUILD PRESET (+%d Stat Pts)!", string.upper(preset.Name), spentNow),
+			Color3.fromRGB(85, 240, 175)
+		)
+	end
+end)
+
 extraModules.Store.Init({
 	GetState = function(plr: Player)
 		return playerStates[plr]
@@ -3544,6 +3872,11 @@ extraModules.Store.Init({
 	end,
 	SummonWorldBoss = function()
 		extraModules.Boss.ForceSpawnNextBoss()
+	end,
+	ActivateServerBoost = function(buyerName: string, seconds: number)
+		if extraModules.ActivateServerBoost then
+			extraModules.ActivateServerBoost(buyerName, seconds)
+		end
 	end,
 })
 

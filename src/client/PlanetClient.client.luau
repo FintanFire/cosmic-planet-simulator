@@ -58,6 +58,12 @@ local diepHUD: { [string]: any } = {
 	KillFeed = Remotes:WaitForChild("KillFeed") :: RemoteEvent,
 	BossTelegraphFX = Remotes:WaitForChild("BossTelegraphFX") :: RemoteEvent,
 	DamageTickFX = Remotes:WaitForChild("DamageTickFX") :: RemoteEvent,
+	ActivateOverdrive = Remotes:WaitForChild("ActivateOverdrive") :: RemoteEvent,
+	ApplyBuildPreset = Remotes:WaitForChild("ApplyBuildPreset") :: RemoteEvent,
+	ServerBoostSync = Remotes:WaitForChild("ServerBoostSync") :: RemoteEvent,
+	RecoilVel = Vector3.zero,
+	ServerBoostEndsAt = 0,
+	ServerBoostActivator = "",
 	WasInSpaceArena = false,
 	WasBoosting = false,
 	LastBoostSfx = 0,
@@ -2599,7 +2605,8 @@ do
 
 	local gpGridHolder = Instance.new("Frame")
 	gpGridHolder.LayoutOrder = 2
-	gpGridHolder.Size = UDim2.new(1, -6, 0, 224)
+	gpGridHolder.Size = UDim2.new(1, -6, 0, 0)
+	gpGridHolder.AutomaticSize = Enum.AutomaticSize.Y
 	gpGridHolder.BackgroundTransparency = 1
 	gpGridHolder.Parent = storePage
 
@@ -2685,7 +2692,8 @@ do
 
 	local prodGridHolder = Instance.new("Frame")
 	prodGridHolder.LayoutOrder = 4
-	prodGridHolder.Size = UDim2.new(1, -6, 0, 214)
+	prodGridHolder.Size = UDim2.new(1, -6, 0, 0)
+	prodGridHolder.AutomaticSize = Enum.AutomaticSize.Y
 	prodGridHolder.BackgroundTransparency = 1
 	prodGridHolder.Parent = storePage
 
@@ -4086,6 +4094,87 @@ do
 		diepHUD.UpdateAutoFireVisual()
 	end)
 
+	-- 1C) Cosmic Overdrive [V] Charge Pill (symmetrical right side above hotbar)
+	local odFrame = Instance.new("TextButton")
+	odFrame.Name = "OverdriveBarBtn"
+	odFrame.Size = UDim2.new(0, 174, 0, 28)
+	odFrame.AnchorPoint = Vector2.new(0, 1)
+	odFrame.Position = UDim2.new(0.5, 172, 1, -104)
+	odFrame.Text = ""
+	odFrame.AutoButtonColor = false
+	odFrame.Visible = false
+	odFrame.Parent = inGameHUD
+	UITheme.StyleSlatePanel(odFrame, 9)
+
+	local odBg = Instance.new("Frame")
+	odBg.Size = UDim2.new(1, -6, 1, -6)
+	odBg.Position = UDim2.new(0, 3, 0, 3)
+	odBg.BackgroundColor3 = UITheme.InsetBg
+	odBg.BorderSizePixel = 0
+	odBg.Parent = odFrame
+	addCorner(odBg, 6)
+
+	local odFill = Instance.new("Frame")
+	odFill.Size = UDim2.fromScale(0, 1)
+	odFill.BackgroundColor3 = Color3.fromRGB(255, 195, 55)
+	odFill.BorderSizePixel = 0
+	odFill.Parent = odBg
+	addCorner(odFill, 6)
+
+	local odLbl = Instance.new("TextLabel")
+	odLbl.Size = UDim2.fromScale(1, 1)
+	odLbl.BackgroundTransparency = 1
+	odLbl.Text = "⚡ OVERDRIVE: 0%"
+	odLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+	odLbl.Font = Enum.Font.GothamBlack
+	odLbl.TextSize = 10
+	odLbl.ZIndex = 4
+	odLbl.Parent = odFrame
+	addTextStroke(odLbl, 1.4, UITheme.Outline)
+
+	odFrame.MouseButton1Click:Connect(function()
+		if currentState.InSpaceArena and (not is2DMenuActive()) then
+			diepHUD.ActivateOverdrive:FireServer()
+		end
+	end)
+	diepHUD.OverdriveBtn = odFrame
+	diepHUD.OverdriveFill = odFill
+	diepHUD.OverdriveLbl = odLbl
+
+	-- 1D) Server-Wide 2x XP & Gems Event Pill
+	local sbBanner = Instance.new("Frame")
+	sbBanner.Name = "ServerBoostBanner"
+	sbBanner.Size = UDim2.new(0, 356, 0, 24)
+	sbBanner.AnchorPoint = Vector2.new(0.5, 0)
+	sbBanner.Position = UDim2.new(0.5, 0, 0, 46)
+	sbBanner.BackgroundColor3 = Color3.fromRGB(48, 30, 8)
+	sbBanner.Visible = false
+	sbBanner.ZIndex = 9
+	sbBanner.Parent = inGameHUD
+	addCorner(sbBanner, 8)
+	addBorderStroke(sbBanner, Color3.fromRGB(255, 205, 55), 2.0)
+
+	local sbLbl = Instance.new("TextLabel")
+	sbLbl.Size = UDim2.fromScale(1, 1)
+	sbLbl.BackgroundTransparency = 1
+	sbLbl.Text = "🌐 SERVER 2x XP & GEMS • 15:00"
+	sbLbl.TextColor3 = Color3.fromRGB(255, 232, 110)
+	sbLbl.Font = Enum.Font.GothamBlack
+	sbLbl.TextSize = 11
+	sbLbl.ZIndex = 10
+	sbLbl.Parent = sbBanner
+	addTextStroke(sbLbl, 1.3, UITheme.Outline)
+
+	diepHUD.ServerBoostBanner = sbBanner
+	diepHUD.ServerBoostLbl = sbLbl
+	diepHUD.ServerBoostSync.OnClientEvent:Connect(function(payload: any)
+		if type(payload) == "table" then
+			local rem = tonumber(payload.Remaining) or 0
+			diepHUD.ServerBoostEndsAt = os.clock() + math.max(0, rem)
+			diepHUD.ServerBoostActivator = tostring(payload.Activator or "")
+		end
+	end)
+
 	-- 2) Walkable Hub Launch Banner (top center below XP Bar while on Observation Deck)
 	local hubBanner = Instance.new("TextButton")
 	hubBanner.Name = "HubLaunchBannerBtn"
@@ -4817,10 +4906,10 @@ end
 
 proximityPromptBtn.MouseButton1Click:Connect(triggerNearestMachineUI)
 
--- 8A. BOTTOM-CENTER 5 EQUIPPED DRONE SLOTS DOCK (Dark Gunmetal Slate Frame)
+-- 8A. BOTTOM-CENTER 4 EQUIPPED DRONE SLOTS DOCK (2 Free + 2 Gamepass Max = 4)
 local bottomDroneSlotsBar = Instance.new("Frame")
 bottomDroneSlotsBar.Name = "BottomEquippedDroneSlots"
-bottomDroneSlotsBar.Size = UDim2.new(0, 418, 0, 84)
+bottomDroneSlotsBar.Size = UDim2.new(0, 338, 0, 84)
 bottomDroneSlotsBar.AnchorPoint = Vector2.new(0.5, 1)
 bottomDroneSlotsBar.Position = UDim2.new(0.5, 0, 1, -12)
 bottomDroneSlotsBar.Parent = inGameHUD
@@ -4847,7 +4936,7 @@ local bottomDroneSlotUIs: {
 } = {}
 local lastBottomSlotsSignature = ""
 
-for slotIdx = 1, 5 do
+for slotIdx = 1, 4 do
 	local slotBtn = Instance.new("TextButton")
 	slotBtn.Name = "DroneSlot_" .. tostring(slotIdx)
 	slotBtn.Size = UDim2.new(0, 74, 0, 72)
@@ -4886,6 +4975,7 @@ for slotIdx = 1, 5 do
 	emptyLbl.TextColor3 = Color3.fromRGB(110, 130, 168)
 	emptyLbl.Font = Enum.Font.GothamBlack
 	emptyLbl.TextSize = 10
+	emptyLbl.TextWrapped = true
 	emptyLbl.Parent = slotBtn
 
 	local statPill = Instance.new("Frame")
@@ -4911,9 +5001,15 @@ for slotIdx = 1, 5 do
 	statLbl.Parent = statPill
 	addTextStroke(statLbl, 1.2)
 
+	local sIdxCopy = slotIdx
 	slotBtn.MouseButton1Click:Connect(function()
 		playSFX(sfxClick, 0.28)
-		toggleTab("Drones", "DRONE SHOP")
+		local maxSlots = currentState.MaxEquippedDrones or (currentState.Rates and currentState.Rates.MaxEquippedDrones) or 1
+		if sIdxCopy >= 3 and sIdxCopy > maxSlots then
+			toggleTab("Store", "COSMIC STORE")
+		else
+			toggleTab("Drones", "DRONE SHOP")
+		end
 	end)
 
 	bottomDroneSlotUIs[slotIdx] = {
@@ -4944,7 +5040,7 @@ UITheme.StyleBevelButton(qUpgradeToggleTab, "Teal", 10)
 
 local qUpgradePopup = Instance.new("Frame")
 qUpgradePopup.Name = "QSlideUpgradePopup"
-qUpgradePopup.Size = UDim2.new(0, 336, 0, 392)
+qUpgradePopup.Size = UDim2.new(0, 336, 0, 424)
 qUpgradePopup.AnchorPoint = Vector2.new(1, 1)
 qUpgradePopup.Position = qPopupClosedPos
 qUpgradePopup.Visible = true
@@ -5110,11 +5206,34 @@ do
 		}
 	end
 
+	local presetDefs = {
+		{ Key = "GlassCannon", Label = "GLASS", Style = "Pink" },
+		{ Key = "Rammer", Label = "RAMMER", Style = "Gold" },
+		{ Key = "SniperAce", Label = "SNIPER", Style = "Teal" },
+		{ Key = "Balanced", Label = "BAL", Style = "Slate" },
+	}
+	for i, pr in ipairs(presetDefs) do
+		local pBtn = Instance.new("TextButton")
+		pBtn.Size = UDim2.new(0.24, -3, 0, 22)
+		pBtn.Position = UDim2.new((i - 1) * 0.25 + 0.015, 0, 1, -44)
+		pBtn.Text = pr.Label
+		pBtn.Font = Enum.Font.GothamBlack
+		pBtn.TextSize = 9
+		pBtn.ZIndex = 8
+		pBtn.Parent = qInnerBody
+		UITheme.StyleBevelButton(pBtn, pr.Style, 6)
+		local pKeyCopy = pr.Key
+		pBtn.MouseButton1Click:Connect(function()
+			playSFX(sfxUpgrade, 0.35)
+			diepHUD.ApplyBuildPreset:FireServer(pKeyCopy)
+		end)
+	end
+
 	local hintLbl = Instance.new("TextLabel")
 	hintLbl.Size = UDim2.new(1, -12, 0, 16)
 	hintLbl.Position = UDim2.new(0, 6, 1, -18)
 	hintLbl.BackgroundTransparency = 1
-	hintLbl.Text = "Press Keys [1]-[8] or [+] to upgrade • Max 7 pts per stat (33 @ Lv.45)"
+	hintLbl.Text = "Keys [1]-[8], [+] or 1-Click Build Presets above • Max 7/stat"
 	hintLbl.TextColor3 = Color3.fromRGB(185, 206, 238)
 	hintLbl.Font = Enum.Font.GothamBold
 	hintLbl.TextSize = 9
@@ -6194,6 +6313,40 @@ refreshUI = function()
 	if diepHUD.AutoFireBtn then
 		diepHUD.AutoFireBtn.Visible = inSpace
 	end
+	if diepHUD.OverdriveBtn then
+		diepHUD.OverdriveBtn.Visible = inSpace
+		local odActive = (currentState.OverdriveActive == true)
+		local odRem = tonumber(currentState.OverdriveRemaining) or 0
+		local odPct = math.clamp(tonumber(currentState.OverdriveCharge) or 0, 0, 100)
+		local fillRatio = odActive and math.clamp(odRem / 8.0, 0, 1) or (odPct / 100)
+		if diepHUD.OverdriveFill then
+			diepHUD.OverdriveFill.Size = UDim2.fromScale(fillRatio, 1)
+			diepHUD.OverdriveFill.BackgroundColor3 = odActive and Color3.fromRGB(255, 115, 55) or ((odPct >= 100) and Color3.fromRGB(255, 224, 65) or Color3.fromRGB(72, 215, 255))
+		end
+		if diepHUD.OverdriveLbl then
+			if odActive then
+				diepHUD.OverdriveLbl.Text = string.format("🔥 OVERDRIVE (%.1fs)!", odRem)
+			elseif odPct >= 100 then
+				diepHUD.OverdriveLbl.Text = "⚡ [V] OVERDRIVE READY!"
+			else
+				diepHUD.OverdriveLbl.Text = string.format("⚡ OVERDRIVE: %d%%", math.floor(odPct))
+			end
+		end
+	end
+	if diepHUD.ServerBoostBanner then
+		local srvRemState = tonumber(currentState.ServerBoostRemaining) or 0
+		if srvRemState > 1 and (diepHUD.ServerBoostEndsAt or 0) <= os.clock() then
+			diepHUD.ServerBoostEndsAt = os.clock() + srvRemState
+			diepHUD.ServerBoostActivator = tostring(currentState.ServerBoostActivator or "")
+		end
+		local sbLeft = math.max(0, (diepHUD.ServerBoostEndsAt or 0) - os.clock())
+		diepHUD.ServerBoostBanner.Visible = (sbLeft > 1) and (not modalFrame.Visible)
+		diepHUD.ServerBoostBanner.Position = inSpace and UDim2.new(0.5, 0, 0, 46) or UDim2.new(0.5, 0, 0, 100)
+		if diepHUD.ServerBoostLbl and sbLeft > 1 then
+			local actBy = (type(diepHUD.ServerBoostActivator) == "string" and diepHUD.ServerBoostActivator ~= "") and (" by " .. diepHUD.ServerBoostActivator) or ""
+			diepHUD.ServerBoostLbl.Text = string.format("🌐 SERVER 2x XP & GEMS (%s)%s!", formatSecondsMMSS(sbLeft), actBy)
+		end
+	end
 	if diepHUD.HubLaunchBanner then
 		diepHUD.HubLaunchBanner.Visible = (not inSpace) and (not modalFrame.Visible)
 	end
@@ -6442,19 +6595,23 @@ refreshUI = function()
 	end
 	if buyDroneSlotBtn then
 		local slotLvl = currentState.DroneSlotLevel or 0
+		local owned = currentState.OwnedGamepasses or {}
 		local nextSlotDef = PlanetConfig.DroneSlotUpgrades[slotLvl + 1]
 		if nextSlotDef then
 			local canBuy = (currentState.Gems or 0) >= nextSlotDef.GemCost
 			buyDroneSlotBtn.Text = string.format("+SLOT #%d (%s💎)", nextSlotDef.SlotNumber, PlanetConfig.FormatNumber(nextSlotDef.GemCost))
 			buyDroneSlotBtn.BackgroundColor3 = canBuy and Color3.fromRGB(215, 62, 242) or Color3.fromRGB(55, 48, 82)
-			if robuxDroneSlotBtn then
-				robuxDroneSlotBtn.Text = string.format("R$ %d", nextSlotDef.RobuxCost or 99)
-			end
 		else
-			buyDroneSlotBtn.Text = "✓ MAX SLOTS"
+			buyDroneSlotBtn.Text = "✓ FREE MAX (2/2)"
 			buyDroneSlotBtn.BackgroundColor3 = Color3.fromRGB(45, 62, 88)
-			if robuxDroneSlotBtn then
-				robuxDroneSlotBtn.Text = "MAX"
+		end
+		if robuxDroneSlotBtn then
+			if not owned.DroneSlot3 and owned.ExtraDroneSlots ~= true then
+				robuxDroneSlotBtn.Text = "🔑 SLOT #3 (249 R$)"
+			elseif not owned.DroneSlot4 and owned.ExtraDroneSlots ~= true then
+				robuxDroneSlotBtn.Text = "🔑 SLOT #4 (449 R$)"
+			else
+				robuxDroneSlotBtn.Text = "✓ 4/4 MAX SLOTS"
 			end
 		end
 	end
@@ -6641,7 +6798,7 @@ refreshUI = function()
 		end
 	end
 
-	-- Update Bottom 5 Equipped Drone Slots HUD
+	-- Update Bottom 4 Equipped Drone Slots HUD (Slots 1-2 Free, 3-4 Gamepass)
 	local equippedList = {}
 	for _, entry in ipairs(ownedDrones) do
 		if entry.Equipped then
@@ -6649,25 +6806,26 @@ refreshUI = function()
 		end
 	end
 	local droneDmgMult = rates.DroneDamageMult or 1.0
-	local slotSigParts = { tostring(droneDmgMult) }
-	for slotIdx = 1, 5 do
+	local slotSigParts = { tostring(droneDmgMult), tostring(maxSlots) }
+	for slotIdx = 1, 4 do
 		local entry = equippedList[slotIdx]
-		if entry then
+		if entry and slotIdx <= maxSlots then
 			table.insert(
 				slotSigParts,
 				string.format("%d:%s:%s:%d:%s", slotIdx, tostring(entry.Uid), tostring(entry.Id), entry.Level or 1, tostring(entry.IsGolden))
 			)
 		else
-			table.insert(slotSigParts, string.format("%d:EMPTY", slotIdx))
+			table.insert(slotSigParts, string.format("%d:%s", slotIdx, (slotIdx <= maxSlots) and "EMPTY" or "LOCKED"))
 		end
 	end
 	local bottomSig = table.concat(slotSigParts, "|")
 	if bottomSig ~= lastBottomSlotsSignature then
 		lastBottomSlotsSignature = bottomSig
-		for slotIdx = 1, 5 do
+		for slotIdx = 1, 4 do
 			local ui = bottomDroneSlotUIs[slotIdx]
 			if ui then
-				local entry = equippedList[slotIdx]
+				local isUnlocked = (slotIdx <= maxSlots)
+				local entry = isUnlocked and equippedList[slotIdx] or nil
 				if entry then
 					local cDef = PlanetConfig.Companions[entry.Id]
 					local isGold = (entry.IsGolden == true) or (entry.Golden == true)
@@ -6690,8 +6848,24 @@ refreshUI = function()
 					end
 					ui.EmptyLabel.Visible = true
 					ui.StatPill.Visible = false
-					ui.Stroke.Color = Color3.fromRGB(48, 66, 104)
-					ui.Frame.BackgroundColor3 = Color3.fromRGB(20, 28, 52)
+					if not isUnlocked then
+						if slotIdx >= 3 then
+							ui.EmptyLabel.Text = "🔒 PASS\nSLOT #" .. tostring(slotIdx)
+							ui.EmptyLabel.TextColor3 = Color3.fromRGB(255, 215, 78)
+							ui.Stroke.Color = Color3.fromRGB(215, 165, 42)
+							ui.Frame.BackgroundColor3 = Color3.fromRGB(38, 28, 16)
+						else
+							ui.EmptyLabel.Text = "🔒 750💎\nSLOT #2"
+							ui.EmptyLabel.TextColor3 = Color3.fromRGB(145, 225, 255)
+							ui.Stroke.Color = Color3.fromRGB(58, 138, 195)
+							ui.Frame.BackgroundColor3 = Color3.fromRGB(22, 34, 58)
+						end
+					else
+						ui.EmptyLabel.Text = "EMPTY"
+						ui.EmptyLabel.TextColor3 = Color3.fromRGB(110, 130, 168)
+						ui.Stroke.Color = Color3.fromRGB(48, 66, 104)
+						ui.Frame.BackgroundColor3 = Color3.fromRGB(20, 28, 52)
+					end
 				end
 			end
 		end
@@ -6965,6 +7139,7 @@ local moveKeys = {
 function diepHUD.ResetCameraAndControls()
 	camCtrl.LeftDown = false
 	camCtrl.RightDown = false
+	diepHUD.RecoilVel = Vector3.zero
 	for k, _ in pairs(moveKeys) do
 		moveKeys[k] = false
 	end
@@ -7102,9 +7277,10 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 		if currentState.InSpaceArena and (not is2DMenuActive()) and (not modalFrame.Visible) then
 			if not handleHubFoundryClick(Vector2.new(input.Position.X, input.Position.Y)) then
 				camCtrl.LeftDown = true
+				local odMult = (currentState.OverdriveActive == true) and 1.45 or 1.0
 				for _, dInfo in ipairs(activeDroneModels) do
 					local reloadLvl = (currentState.PlanetUpgrades and currentState.PlanetUpgrades.DroneReloadSpeed) or 0
-					local effCd = math.max(0.05, ((dInfo.Stats and dInfo.Stats.FireCooldown) or 0.45) / (1 + reloadLvl * 0.14))
+					local effCd = math.max(0.05, ((dInfo.Stats and dInfo.Stats.FireCooldown) or 0.45) / ((1 + reloadLvl * 0.14) * odMult))
 					dInfo.FireTimer = effCd
 				end
 			end
@@ -7148,6 +7324,10 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 				diepHUD.AutoFireEnabled and "🎯 AUTO-FIRE ON [E]" or "🎯 AUTO-FIRE OFF [E]",
 				diepHUD.AutoFireEnabled and Color3.fromRGB(255, 222, 90) or Color3.fromRGB(165, 210, 245)
 			)
+		end
+	elseif kc == Enum.KeyCode.V then
+		if currentState.InSpaceArena and (not is2DMenuActive()) and (not modalFrame.Visible) then
+			diepHUD.ActivateOverdrive:FireServer()
 		end
 	elseif kc == Enum.KeyCode.F then
 		if (not is2DMenuActive()) and (nearestHubMachineId or nearestSpaceStationId) then
@@ -7423,7 +7603,15 @@ RunService.RenderStepped:Connect(function(dt: number)
 	end
 
 	local targetVel = moveDir * (baseSpeed * boostMult)
-	localVelocity = localVelocity:Lerp(targetVel, math.clamp(dt * 7.5, 0, 1))
+	localVelocity = localVelocity:Lerp(targetVel, math.clamp(dt * 8.5, 0, 1))
+
+	-- Separate damped horizontal shooting recoil so WASD flying stays butter-smooth!
+	local recoilVel: Vector3 = (typeof(diepHUD.RecoilVel) == "Vector3") and diepHUD.RecoilVel or Vector3.zero
+	recoilVel = recoilVel:Lerp(Vector3.zero, math.clamp(dt * 9.5, 0, 1))
+	if recoilVel.Magnitude < 0.05 then
+		recoilVel = Vector3.zero
+	end
+	diepHUD.RecoilVel = recoilVel
 
 	-- Center Nest Black Hole Gravitational Pull (stronger near Event Horizon!)
 	local bhVec = Vector3.new(0, 48, 0) - localPlanetPos
@@ -7433,7 +7621,7 @@ RunService.RenderStepped:Connect(function(dt: number)
 		localVelocity += bhVec.Unit * (pullRatio * 185 * dt)
 	end
 
-	local nextPos = localPlanetPos + localVelocity * dt
+	local nextPos = localPlanetPos + (localVelocity + recoilVel) * dt
 	localPlanetPos = Vector3.new(
 		math.clamp(nextPos.X, -250000, 250000),
 		math.clamp(nextPos.Y, -25000, 25000),
@@ -7473,7 +7661,21 @@ RunService.RenderStepped:Connect(function(dt: number)
 			local wake = rootPart:FindFirstChild("PlanetarySlipstreamVFX") :: ParticleEmitter?
 			if wake then
 				local spd = localVelocity.Magnitude
-				wake.Rate = (spd > 15 and not currentState.IsCloaked) and math.floor(math.clamp(spd * 0.14, 6, 28)) or 0
+				local odOn = (currentState.OverdriveActive == true)
+				local hasPrism = (currentState.OwnedGamepasses and currentState.OwnedGamepasses.CosmicAuraPack == true)
+				if odOn then
+					wake.Color = ColorSequence.new(Color3.fromRGB(255, 224, 68), Color3.fromRGB(255, 95, 55))
+					wake.Rate = (not currentState.IsCloaked) and math.floor(math.clamp(spd * 0.22 + 12, 12, 36)) or 0
+				elseif hasPrism then
+					wake.Color = ColorSequence.new({
+						ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 85, 195)),
+						ColorSequenceKeypoint.new(0.5, Color3.fromRGB(85, 235, 255)),
+						ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 225, 75)),
+					})
+					wake.Rate = (spd > 10 and not currentState.IsCloaked) and math.floor(math.clamp(spd * 0.18 + 6, 8, 32)) or 0
+				else
+					wake.Rate = (spd > 15 and not currentState.IsCloaked) and math.floor(math.clamp(spd * 0.14, 6, 28)) or 0
+				end
 			end
 		end
 		-- Visual Stealth Cloak for StalkerDrone when stationary
@@ -7599,11 +7801,12 @@ RunService.RenderStepped:Connect(function(dt: number)
 	end
 
 	local isFiring = camCtrl.LeftDown or (diepHUD.AutoFireEnabled == true)
+	local odRateMult = (currentState.OverdriveActive == true) and 1.45 or 1.0
 	if isFiring and (#activeDroneModels > 0) and (not is2DMenuActive()) and (not modalFrame.Visible) then
 		for _, dInfo in ipairs(activeDroneModels) do
 			if dInfo.Model and dInfo.Model.Parent then
 				local dStats = dInfo.Stats or PlanetConfig.GetDroneStats(dInfo.DroneId, 1, false)
-				local effCd = math.max(0.05, (dStats.FireCooldown or 0.45) / (1 + reloadLvl * 0.14))
+				local effCd = math.max(0.05, (dStats.FireCooldown or 0.45) / ((1 + reloadLvl * 0.14) * odRateMult))
 				dInfo.FireTimer += dt
 				if dInfo.FireTimer >= effCd then
 					dInfo.FireTimer = 0
@@ -7612,10 +7815,23 @@ RunService.RenderStepped:Connect(function(dt: number)
 					local recoilMag = (style == "HeavySlug") and 4.2 or ((style == "RapidBolt") and 0.9 or 1.8)
 					dInfo.RecoilOffset = -aimDirUnit * recoilMag
 
-					-- Physical Diep.io ship recoil impulse (symmetric 360 classes don't knock planet backwards)
+					-- Smooth damped horizontal recoil (no vertical drift or choppy localVelocity tug-of-war!)
 					if not dStats.FullCircle360 then
-						local pushRec = (dStats.RecoilImpulse or ((style == "HeavySlug" and 18) or (style == "RapidBolt" and 1.6) or (style == "SniperBeam" and 10) or 3.5))
-						localVelocity -= aimDirUnit * pushRec
+						local flatAim = Vector3.new(aimDirUnit.X, 0, aimDirUnit.Z)
+						if flatAim.Magnitude > 0.05 then
+							flatAim = flatAim.Unit
+							local baseImpulse = (style == "HeavySlug" and 6.5)
+								or (style == "SniperBeam" and 2.8)
+								or (style == "RapidBolt" and 0.4)
+								or 1.1
+							local scaledImpulse = baseImpulse / math.max(1, droneCount)
+							local curRec: Vector3 = (typeof(diepHUD.RecoilVel) == "Vector3") and diepHUD.RecoilVel or Vector3.zero
+							curRec -= flatAim * scaledImpulse
+							if curRec.Magnitude > 28 then
+								curRec = curRec.Unit * 28
+							end
+							diepHUD.RecoilVel = curRec
+						end
 					end
 
 					local targetInRange = aimedTarget and ((aimedTarget:GetPivot().Position - localPlanetPos).Magnitude <= (maxR + 25))
@@ -7626,7 +7842,7 @@ RunService.RenderStepped:Connect(function(dt: number)
 	else
 		for _, dInfo in ipairs(activeDroneModels) do
 			local dStats = dInfo.Stats or PlanetConfig.GetDroneStats(dInfo.DroneId, 1, false)
-			local effCd = math.max(0.05, (dStats.FireCooldown or 0.45) / (1 + reloadLvl * 0.14))
+			local effCd = math.max(0.05, (dStats.FireCooldown or 0.45) / ((1 + reloadLvl * 0.14) * odRateMult))
 			dInfo.FireTimer = effCd
 		end
 	end
@@ -7778,10 +7994,12 @@ StateSyncEvent.OnClientEvent:Connect(function(newState: any)
 		-- Just launched into Space Arena from Walkable Hub!
 		localPlanetPos = newState.PlanetPosition or Vector3.new(0, 48, 480)
 		localVelocity = Vector3.zero
+		diepHUD.RecoilVel = Vector3.zero
 		diepHUD.PlayKenneySFX("doorOpen_000.ogg", 0.45, 1.0)
 	elseif not nowInArena then
 		-- Walkable Hub Observation Deck: keep Roblox native camera & uncaptured mouse
 		localVelocity = Vector3.zero
+		diepHUD.RecoilVel = Vector3.zero
 		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 		if camera then
 			camera.CameraType = Enum.CameraType.Custom

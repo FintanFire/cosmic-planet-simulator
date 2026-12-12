@@ -64,7 +64,7 @@ function DataStoreManager.SerializeState(state: { [string]: any }): { [string]: 
 		Minerals = math.max(0, math.floor((state.Resources and tonumber(state.Resources.Minerals)) or 0)),
 		CosmicShards = math.max(0, math.floor(tonumber(state.CosmicShards) or 0)),
 		Ascensions = math.max(0, math.floor(tonumber(state.Ascensions) or 0)),
-		DroneSlotLevel = math.max(0, math.floor(tonumber(state.DroneSlotLevel) or 0)),
+		DroneSlotLevel = math.clamp(math.floor(tonumber(state.DroneSlotLevel) or 0), 0, 1),
 		StarMastery = state.StarMastery or {},
 		ShardUpgrades = state.ShardUpgrades or {},
 		UnlockedStations = state.UnlockedStations or { Hub = true },
@@ -79,6 +79,10 @@ function DataStoreManager.SerializeState(state: { [string]: any }): { [string]: 
 		OwnedGamepasses = state.OwnedGamepasses or {},
 		BestCombo = tonumber(state.BestCombo) or 0,
 		TotalKills = tonumber(state.TotalKills) or 0,
+		ShapesDestroyed = math.max(0, math.floor(tonumber(state.ShapesDestroyed) or 0)),
+		ReviveTokens = math.max(0, math.floor(tonumber(state.ReviveTokens) or 0)),
+		ClaimedMilestones = state.ClaimedMilestones or {},
+		ActiveTitle = tostring(state.ActiveTitle or ""),
 		BestLevel = math.max(1, tonumber(state.BestLevel) or tonumber(state.Level) or 1),
 		BestScore = math.max(0, math.floor(tonumber(state.BestScore) or tonumber(state.TotalScore) or 0)),
 		FreeSpins = tonumber(state.FreeSpins) or 1,
@@ -103,10 +107,22 @@ function DataStoreManager.ApplyProfile(state: { [string]: any }, saved: { [strin
 		state.Ascensions = math.max(0, math.floor(tonumber(saved.Ascensions) or 0))
 	end
 	if saved.DroneSlotLevel ~= nil then
-		state.DroneSlotLevel = math.max(0, math.floor(tonumber(saved.DroneSlotLevel) or 0))
+		state.DroneSlotLevel = math.clamp(math.floor(tonumber(saved.DroneSlotLevel) or 0), 0, 1)
 	end
 	if saved.FreeSpins ~= nil then
 		state.FreeSpins = math.max(0, math.floor(tonumber(saved.FreeSpins) or 1))
+	end
+	if saved.ShapesDestroyed ~= nil then
+		state.ShapesDestroyed = math.max(0, math.floor(tonumber(saved.ShapesDestroyed) or 0))
+	end
+	if saved.ReviveTokens ~= nil then
+		state.ReviveTokens = math.max(0, math.floor(tonumber(saved.ReviveTokens) or 0))
+	end
+	if type(saved.ClaimedMilestones) == "table" then
+		state.ClaimedMilestones = saved.ClaimedMilestones
+	end
+	if type(saved.ActiveTitle) == "string" then
+		state.ActiveTitle = saved.ActiveTitle
 	end
 	if type(saved.StarMastery) == "table" then
 		state.StarMastery = saved.StarMastery

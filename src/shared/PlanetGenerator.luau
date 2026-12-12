@@ -1240,9 +1240,17 @@ function PlanetGenerator.BuildSpaceCollectibleModel(
 
 	local function refreshHeaderAndHP()
 		local xpVal = tonumber(model:GetAttribute("XPReward")) or matNode.BaseXP or 20
-		local isGreenAttr = model:GetAttribute("IsRadiantGreen") == true
-		if isGreenAttr then
-			titleLbl.Text = string.format("💚 10x %s • +%s XP", matNode.ShortTag or "SHAPE", PlanetConfig.FormatNumber(xpVal))
+		local rareTier = tostring(model:GetAttribute("RareTier") or "")
+		local tierDef = (rareTier ~= "" and PlanetConfig.RareShapeTiers and PlanetConfig.RareShapeTiers[rareTier]) or nil
+		local isGreenAttr = (model:GetAttribute("IsRadiantGreen") == true) or (tierDef ~= nil)
+		if tierDef then
+			local iconSym = (rareTier == "Prismatic" and "🔮") or (rareTier == "Golden" and "🌟") or "💚"
+			titleLbl.Text = string.format("%s %dx %s • +%s XP", iconSym, tierDef.XPMult or 4, matNode.ShortTag or "SHAPE", PlanetConfig.FormatNumber(xpVal))
+			titleLbl.TextColor3 = tierDef.Color
+			stroke.Color = tierDef.Color
+			leftAccent.BackgroundColor3 = tierDef.Color
+		elseif isGreenAttr then
+			titleLbl.Text = string.format("💚 4x %s • +%s XP", matNode.ShortTag or "SHAPE", PlanetConfig.FormatNumber(xpVal))
 			titleLbl.TextColor3 = Color3.fromRGB(115, 255, 145)
 			stroke.Color = Color3.fromRGB(58, 255, 118)
 			leftAccent.BackgroundColor3 = Color3.fromRGB(58, 255, 118)
@@ -1271,6 +1279,7 @@ function PlanetGenerator.BuildSpaceCollectibleModel(
 	model:GetAttributeChangedSignal("HP"):Connect(refreshHeaderAndHP)
 	model:GetAttributeChangedSignal("MaxHP"):Connect(refreshHeaderAndHP)
 	model:GetAttributeChangedSignal("XPReward"):Connect(refreshHeaderAndHP)
+	model:GetAttributeChangedSignal("RareTier"):Connect(refreshHeaderAndHP)
 	task.defer(refreshHeaderAndHP)
 
 	return model

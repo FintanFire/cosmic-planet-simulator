@@ -1259,14 +1259,20 @@ PlanetConfig.HubMachines = {
 -- ============================================================================
 -- SIMULATOR SYSTEM 4: ORBITAL DRONE FLEET, RARITIES, RESOURCE ROLLS & SLOTS
 -- ============================================================================
-PlanetConfig.BaseDroneSlots = 5
+PlanetConfig.BaseDroneSlots = 1
+PlanetConfig.MaxFreeDroneSlots = 2
+PlanetConfig.MaxTotalDroneSlots = 4
 PlanetConfig.MaxDroneLevel = 25
 
--- Expensive Gem upgrades for additional Drone Slots (Starts at 5 Slots!)
+-- Free progression up to 2 Orbital Drones (Start with 1 -> Unlock 2nd with Star Gems -> Slots #3 & #4 via Gamepasses!)
 PlanetConfig.DroneSlotUpgrades = {
-	{ SlotNumber = 6, GemCost = 65000, RobuxCost = 799, Title = "Drone Slot #6", Desc = "Equip up to 6 Orbital Drones simultaneously." },
-	{ SlotNumber = 7, GemCost = 325000, RobuxCost = 1299, Title = "Drone Slot #7", Desc = "Equip up to 7 Orbital Drones simultaneously." },
-	{ SlotNumber = 8, GemCost = 1500000, RobuxCost = 1999, Title = "Drone Slot #8", Desc = "Maximum Fleet Command: Equip 8 Orbital Drones!" },
+	{
+		SlotNumber = 2,
+		GemCost = 750,
+		RobuxCost = 249,
+		Title = "Drone Slot #2",
+		Desc = "Unlock your 2nd Orbital Drone slot with Star Gems! (Free Max: 2 • Unlock Slots #3 & #4 in Store)",
+	},
 }
 
 PlanetConfig.DroneRarities = {
@@ -3038,6 +3044,24 @@ export type GamepassSpec = {
 }
 
 PlanetConfig.Gamepasses = {
+	DroneSlot3 = {
+		Id = "DroneSlot3",
+		PassId = 0,
+		Name = "+1 Drone Slot (Slot #3)",
+		PriceRobux = 249,
+		Badge = "SLOT #3",
+		Desc = "Permanently command a 3rd Orbital Weapon Drone simultaneously (3/4 Fleet Power)!",
+		Color = { 85, 225, 255 },
+	},
+	DroneSlot4 = {
+		Id = "DroneSlot4",
+		PassId = 0,
+		Name = "+1 Drone Slot (Slot #4 MAX)",
+		PriceRobux = 449,
+		Badge = "MAX 4",
+		Desc = "Unlock the ultimate 4th Orbital Drone Slot — command the maximum 4-Drone Flagship Armada!",
+		Color = { 255, 195, 65 },
+	},
 	DoubleXP = {
 		Id = "DoubleXP",
 		PassId = 0,
@@ -3062,21 +3086,48 @@ PlanetConfig.Gamepasses = {
 		Name = "VIP Sovereign",
 		PriceRobux = 399,
 		Badge = "VIP",
-		Desc = "+20% Speed, +25% Max HP, [VIP] Golden Leaderboard Crown & +150 Gems on join!",
+		Desc = "+15% Speed, +20% Max HP, +25% Overdrive Charge, [VIP] Gold Crown & +150 Gems on join!",
 		Color = { 255, 212, 68 },
 	},
-	ExtraDroneSlots = {
-		Id = "ExtraDroneSlots",
+	KeepLevelPass = {
+		Id = "KeepLevelPass",
 		PassId = 0,
-		Name = "+2 Extra Drone Slots",
+		Name = "Core Preserver",
 		PriceRobux = 299,
-		Badge = "+2 SLOTS",
-		Desc = "Command 2 additional orbiting weapon drones simultaneously in combat!",
-		Color = { 247, 117, 214 },
+		Badge = "SAVE LV",
+		Desc = "Keep 65% of your Level & Stat Points when destroyed in PvP (instead of dropping to 25%)!",
+		Color = { 165, 130, 255 },
+	},
+	FastHatchLuck = {
+		Id = "FastHatchLuck",
+		PassId = 0,
+		Name = "2x Cosmic Luck",
+		PriceRobux = 199,
+		Badge = "2x LUCK",
+		Desc = "2x Legendary & Mythic Drone Roll odds + 1.5x Gems from Shiny/Golden/Prismatic Shapes!",
+		Color = { 78, 245, 145 },
+	},
+	CosmicAuraPack = {
+		Id = "CosmicAuraPack",
+		PassId = 0,
+		Name = "Prismatic Aura",
+		PriceRobux = 149,
+		Badge = "AURA",
+		Desc = "Equips Rainbow Prismatic slipstream trail in Space Arena + +25% faster Overdrive charge!",
+		Color = { 255, 115, 225 },
 	},
 } :: { [string]: GamepassSpec }
 
-PlanetConfig.GamepassOrder = { "DoubleXP", "DoubleLoot", "VIPCommander", "ExtraDroneSlots" }
+PlanetConfig.GamepassOrder = {
+	"DroneSlot3",
+	"DroneSlot4",
+	"DoubleXP",
+	"DoubleLoot",
+	"VIPCommander",
+	"KeepLevelPass",
+	"FastHatchLuck",
+	"CosmicAuraPack",
+}
 
 export type DevProductSpec = {
 	Id: string,
@@ -3086,17 +3137,52 @@ export type DevProductSpec = {
 	Desc: string,
 	RewardGems: number,
 	RewardSpins: number,
+	RewardRevives: number?,
+	ServerBoostSeconds: number?,
 	SummonBoss: boolean?,
 	Color: { number },
 }
 
 PlanetConfig.DevProducts = {
+	StarterBundle = {
+		Id = "StarterBundle",
+		ProductId = 0,
+		Name = "Commander Pack",
+		PriceRobux = 99,
+		Desc = "Best Value! +750 💎 Star Gems, +3 Lucky Spins & +1 Arena Revive Token!",
+		RewardGems = 750,
+		RewardSpins = 3,
+		RewardRevives = 1,
+		Color = { 255, 105, 195 },
+	},
+	ReviveTokenPack = {
+		Id = "ReviveTokenPack",
+		ProductId = 0,
+		Name = "2x Arena Revives",
+		PriceRobux = 49,
+		Desc = "Auto-triggers on Arena death: Keep 100% of your Level & respawn safely with 5s shield!",
+		RewardGems = 0,
+		RewardSpins = 0,
+		RewardRevives = 2,
+		Color = { 85, 245, 185 },
+	},
+	Server2xXPEvent = {
+		Id = "Server2xXPEvent",
+		ProductId = 0,
+		Name = "Server 2x XP (15m)",
+		PriceRobux = 149,
+		Desc = "Activate 2x XP & 2x Gems for the ENTIRE server for 15 minutes with global shoutout!",
+		RewardGems = 100,
+		RewardSpins = 0,
+		ServerBoostSeconds = 900,
+		Color = { 255, 165, 55 },
+	},
 	GemPackSmall = {
 		Id = "GemPackSmall",
 		ProductId = 0,
 		Name = "+500 Star Gems",
 		PriceRobux = 49,
-		Desc = "Instant pouch of 500 💎 Star Gems for Stations, Mastery & Drones!",
+		Desc = "Instant pouch of 500 💎 Star Gems for Stations, Drone Slot #2 & Mastery!",
 		RewardGems = 500,
 		RewardSpins = 0,
 		Color = { 85, 215, 255 },
@@ -3134,7 +3220,86 @@ PlanetConfig.DevProducts = {
 	},
 } :: { [string]: DevProductSpec }
 
-PlanetConfig.DevProductOrder = { "GemPackSmall", "GemPackMega", "LuckySpinBundle", "SummonWorldBoss" }
+PlanetConfig.DevProductOrder = {
+	"StarterBundle",
+	"ReviveTokenPack",
+	"Server2xXPEvent",
+	"GemPackSmall",
+	"GemPackMega",
+	"LuckySpinBundle",
+	"SummonWorldBoss",
+}
+
+-- ============================================================================
+-- TANK GAME FEATURES: 3-TIER RARE SHAPES, MILESTONES & 1-CLICK BUILD PRESETS
+-- ============================================================================
+PlanetConfig.RareShapeTiers = {
+	Emerald = {
+		Key = "Emerald",
+		Name = "Shiny Emerald",
+		Chance = 0.03,
+		XPMult = 4,
+		GemMult = 5,
+		MinGems = 12,
+		MaxGems = 24,
+		Color = Color3.fromRGB(58, 255, 138),
+		Announce = false,
+	},
+	Golden = {
+		Key = "Golden",
+		Name = "Golden Radiant",
+		Chance = 0.01,
+		XPMult = 8,
+		GemMult = 10,
+		MinGems = 28,
+		MaxGems = 50,
+		Color = Color3.fromRGB(255, 215, 55),
+		Announce = true,
+	},
+	Prismatic = {
+		Key = "Prismatic",
+		Name = "Prismatic Mythic",
+		Chance = 0.0035,
+		XPMult = 20,
+		GemMult = 25,
+		MinGems = 75,
+		MaxGems = 125,
+		Color = Color3.fromRGB(235, 95, 255),
+		Announce = true,
+	},
+}
+
+PlanetConfig.MilestoneAchievements = {
+	{ Id = "Shapes25", Stat = "ShapesDestroyed", Target = 25, RewardGems = 60, RewardSpins = 1, Title = "Shape Hunter" },
+	{ Id = "Shapes100", Stat = "ShapesDestroyed", Target = 100, RewardGems = 150, RewardSpins = 1, Title = "Asteroid Breaker" },
+	{ Id = "Shapes500", Stat = "ShapesDestroyed", Target = 500, RewardGems = 400, RewardSpins = 2, Title = "Sector Crusher" },
+	{ Id = "Shapes2500", Stat = "ShapesDestroyed", Target = 2500, RewardGems = 1000, RewardSpins = 4, Title = "Cosmic Harvester" },
+	{ Id = "Kills5", Stat = "TotalKills", Target = 5, RewardGems = 120, RewardSpins = 1, Title = "Star Duelist" },
+	{ Id = "Kills25", Stat = "TotalKills", Target = 25, RewardGems = 350, RewardSpins = 2, Title = "Arena Reaper" },
+	{ Id = "Kills100", Stat = "TotalKills", Target = 100, RewardGems = 900, RewardSpins = 4, Title = "Galactic Warlord" },
+	{ Id = "Level15", Stat = "BestLevel", Target = 15, RewardGems = 100, RewardSpins = 1, Title = "Evolved Core" },
+	{ Id = "Level30", Stat = "BestLevel", Target = 30, RewardGems = 250, RewardSpins = 2, Title = "Apex Planet" },
+	{ Id = "Level45", Stat = "BestLevel", Target = 45, RewardGems = 600, RewardSpins = 3, Title = "Supernova Legend" },
+}
+
+PlanetConfig.StatBuildPresets = {
+	GlassCannon = {
+		Name = "Glass Cannon",
+		Order = { "DroneAttackDamage", "BulletPenetration", "DroneReloadSpeed", "BulletSpeed", "MovementSpeed", "MaxHealth", "HealthRegen", "BodyDamage" },
+	},
+	Rammer = {
+		Name = "Rammer Tank",
+		Order = { "BodyDamage", "MaxHealth", "MovementSpeed", "HealthRegen", "DroneReloadSpeed", "BulletSpeed", "BulletPenetration", "DroneAttackDamage" },
+	},
+	SniperAce = {
+		Name = "Sniper Ace",
+		Order = { "BulletSpeed", "DroneAttackDamage", "BulletPenetration", "MovementSpeed", "DroneReloadSpeed", "MaxHealth", "HealthRegen", "BodyDamage" },
+	},
+	Balanced = {
+		Name = "Balanced",
+		Order = { "DroneAttackDamage", "DroneReloadSpeed", "MaxHealth", "MovementSpeed", "BulletPenetration", "BulletSpeed", "HealthRegen", "BodyDamage" },
+	},
+}
 
 -- ============================================================================
 -- 7-DAY DAILY LOGIN CALENDAR REWARDS

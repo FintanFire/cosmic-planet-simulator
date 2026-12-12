@@ -1755,26 +1755,108 @@ local function isTooCloseToHubOrStation(pos: Vector3): boolean
 	return false
 end
 
-local function attachNodeAttributes(colModel: Model, resType: string, zoneDef: any, rng: Random, isRadiantGreen: boolean?)
+local function pickRareTier(resType: string, rng: Random): (string?, any?)
+	if resType == "RogueCore" then
+		return nil, nil
+	end
+	local roll = rng:NextNumber()
+	local tiers = PlanetConfig.RareShapeTiers
+	if not tiers then
+		return nil, nil
+	end
+	local pChance = (tiers.Prismatic and tiers.Prismatic.Chance) or 0.0035
+	local gChance = (tiers.Golden and tiers.Golden.Chance) or 0.01
+	local eChance = (tiers.Emerald and tiers.Emerald.Chance) or 0.03
+	if roll <= pChance then
+		return "Prismatic", tiers.Prismatic
+	elseif roll <= (pChance + gChance) then
+		return "Golden", tiers.Golden
+	elseif roll <= (pChance + gChance + eChance) then
+		return "Emerald", tiers.Emerald
+	end
+	return nil, nil
+end
+
+local function applyRareVisuals(colModel: Model, rareTierKey: string?, tierDef: any?)
+	if not rareTierKey or not tierDef then
+		return
+	end
+	local col = tierDef.Color
+	for _, desc in ipairs(colModel:GetDescendants()) do
+		if desc:IsA("BasePart") then
+			desc.Color = col
+			desc.Material = Enum.Material.Neon
+		elseif desc:IsA("PointLight") then
+			desc.Color = col
+			desc.Brightness = (rareTierKey == "Prismatic") and 2.6 or ((rareTierKey == "Golden") and 2.2 or 1.8)
+			desc.Range = 48
+		end
+	end
+	local rootPart = colModel.PrimaryPart
+	if rootPart then
+		local existingLight = rootPart:FindFirstChildOfClass("PointLight")
+		if not existingLight then
+			local lgt = Instance.new("PointLight")
+			lgt.Color = col
+			lgt.Brightness = (rareTierKey == "Prismatic") and 2.6 or 2.0
+			lgt.Range = 48
+			lgt.Shadows = false
+			lgt.Parent = rootPart
+		end
+		local emitter = Instance.new("ParticleEmitter")
+		emitter.Name = "RareShapeSparkle"
+		emitter.Color = ColorSequence.new(col, Color3.fromRGB(255, 255, 255))
+		emitter.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1.4),
+			NumberSequenceKeypoint.new(0.6, 2.2),
+			NumberSequenceKeypoint.new(1, 0),
+		})
+		emitter.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.15),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		emitter.Speed = NumberRange.new(4, 10)
+		emitter.Lifetime = NumberRange.new(0.6, 1.1)
+		emitter.SpreadAngle = Vector2.new(180, 180)
+		emitter.Rate = (rareTierKey == "Prismatic") and 14 or 9
+		emitter.LightEmission = 1
+		emitter.Parent = rootPart
+	end
+end
+
+local function attachNodeAttributes(colModel: Model, resType: string, zoneDef: any, rng: Random, rareArg: (string | boolean)?)
 	local matDef = (PlanetConfig.MaterialNodes and PlanetConfig.MaterialNodes[resType])
 		or (PlanetConfig.MaterialNodes and PlanetConfig.MaterialNodes.Meteorite)
 		or PlanetConfig.MaterialNodes.Iron
-	local hpMult = matDef.HPMult or 1.0
 	local drillMult = matDef.DrillReqMult or 1.0
 	local valMult = matDef.ValueMult or 1.0
 
+	local rareTierKey: string? = nil
+	if type(rareArg) == "string" and rareArg ~= "" then
+		rareTierKey = rareArg
+	elseif rareArg == true then
+		rareTierKey = "Emerald"
+	end
+	local tierDef = (rareTierKey and PlanetConfig.RareShapeTiers and PlanetConfig.RareShapeTiers[rareTierKey]) or nil
+	local isRare = (tierDef ~= nil)
+	local rareXPMult = (tierDef and tierDef.XPMult) or 1
+	local rareGemMult = (tierDef and tierDef.GemMult) or 1
+
 	local baseHP = matDef.BaseHP or zoneDef.BaseHP or 35
-	local greenBoost = isRadiantGreen and 1.35 or 1.0
-	local maxHP = math.max(15, math.floor(baseHP * (zoneDef.ScaleMod or 1.0) * greenBoost * rng:NextNumber(0.92, 1.12) + 0.5))
+	local rareHpBoost = (rareTierKey == "Prismatic" and 1.85) or ((rareTierKey == "Golden" and 1.55) or (isRare and 1.35 or 1.0))
+	local maxHP = math.max(15, math.floor(baseHP * (zoneDef.ScaleMod or 1.0) * rareHpBoost * rng:NextNumber(0.92, 1.12) + 0.5))
 	local reqDrill = math.max(1, math.floor((zoneDef.ReqDrill or 1) * drillMult + 0.5))
-	local nodeTitle = (isRadiantGreen and "Green 10x " or "") .. (matDef.BaseTitle or (resType .. " Shape"))
-	local xpMult = (1 + (math.max(1, zoneDef.Tier or 1) - 1) * 0.15) * (isRadiantGreen and 10 or 1)
+	local nodeTitle = (tierDef and (tierDef.Name .. " ") or "") .. (matDef.BaseTitle or (resType .. " Shape"))
+	local xpMult = (1 + (math.max(1, zoneDef.Tier or 1) - 1) * 0.15) * rareXPMult
 	local xpReward = math.max(8, math.floor((matDef.BaseXP or 10) * xpMult + 0.5))
 
 	colModel:SetAttribute("IsSpaceCollectible", true)
 	colModel:SetAttribute("NodeType", resType)
 	colModel:SetAttribute("ResourceType", resType)
-	colModel:SetAttribute("IsRadiantGreen", isRadiantGreen == true)
+	colModel:SetAttribute("IsRadiantGreen", isRare)
+	colModel:SetAttribute("RareTier", rareTierKey or "")
+	colModel:SetAttribute("RareXPMult", rareXPMult)
+	colModel:SetAttribute("RareGemMult", rareGemMult)
 	colModel:SetAttribute("NodeTitle", nodeTitle)
 	colModel:SetAttribute("ZoneTier", zoneDef.Tier)
 	colModel:SetAttribute("XPReward", xpReward)
@@ -1788,7 +1870,10 @@ local function attachNodeAttributes(colModel: Model, resType: string, zoneDef: a
 		rootPart:SetAttribute("IsSpaceCollectible", true)
 		rootPart:SetAttribute("NodeType", resType)
 		rootPart:SetAttribute("ResourceType", resType)
-		rootPart:SetAttribute("IsRadiantGreen", isRadiantGreen == true)
+		rootPart:SetAttribute("IsRadiantGreen", isRare)
+		rootPart:SetAttribute("RareTier", rareTierKey or "")
+		rootPart:SetAttribute("RareXPMult", rareXPMult)
+		rootPart:SetAttribute("RareGemMult", rareGemMult)
 		rootPart:SetAttribute("NodeTitle", nodeTitle)
 		rootPart:SetAttribute("ZoneTier", zoneDef.Tier)
 		rootPart:SetAttribute("XPReward", xpReward)
@@ -1796,10 +1881,12 @@ local function attachNodeAttributes(colModel: Model, resType: string, zoneDef: a
 		rootPart:SetAttribute("HP", maxHP)
 		rootPart:SetAttribute("ReqDrill", reqDrill)
 		rootPart:SetAttribute("BaseNodeValue", math.floor((zoneDef.BaseNodeValue or 18) * valMult))
-		rootPart:SetAttribute("BaseResourceYield", math.floor((zoneDef.BaseResourceYield or 14) * valMult * (isRadiantGreen and 5 or 1)))
+		rootPart:SetAttribute("BaseResourceYield", math.floor((zoneDef.BaseResourceYield or 14) * valMult * (isRare and 4 or 1)))
 		rootPart:SetAttribute("YieldMultiplier", zoneDef.YieldMultiplier or 1.0)
-		rootPart:SetAttribute("GemMin", isRadiantGreen and 25 or math.max(1, math.floor(zoneDef.GemRange[1] * (matDef.GemMult or 1.0))))
-		rootPart:SetAttribute("GemMax", isRadiantGreen and 45 or math.max(2, math.floor(zoneDef.GemRange[2] * (matDef.GemMult or 1.0))))
+		local gMin = tierDef and tierDef.MinGems or math.max(1, math.floor(zoneDef.GemRange[1] * (matDef.GemMult or 1.0)))
+		local gMax = tierDef and tierDef.MaxGems or math.max(2, math.floor(zoneDef.GemRange[2] * (matDef.GemMult or 1.0)))
+		rootPart:SetAttribute("GemMin", gMin)
+		rootPart:SetAttribute("GemMax", gMax)
 		rootPart:SetAttribute("Available", true)
 	end
 end
@@ -1936,7 +2023,7 @@ local function spawnProceduralChunk(cx: number, cy: number, cz: number)
 			local zoneDef = PlanetConfig.GetZoneForDistance(dist)
 
 			local resType = pickMineralTypeForZone(zoneDef.Tier, rng)
-			local isGreen = (resType ~= "RogueCore") and (rng:NextInteger(1, 100) <= 2)
+			local rareTierKey, tierDef = pickRareTier(resType, rng)
 			local matDef = PlanetConfig.MaterialNodes[resType] or PlanetConfig.MaterialNodes.Meteorite
 			local nodeTitle = matDef.BaseTitle or resType
 			local baseCol = COLLECTIBLE_COLORS[resType] or zoneDef.ThemeColor
@@ -1947,9 +2034,10 @@ local function spawnProceduralChunk(cx: number, cy: number, cz: number)
 				nodeTitle,
 				baseCol,
 				zoneDef.Tier,
-				isGreen
+				rareTierKey ~= nil
 			)
-			attachNodeAttributes(colModel, resType, zoneDef, rng, isGreen)
+			applyRareVisuals(colModel, rareTierKey, tierDef)
+			attachNodeAttributes(colModel, resType, zoneDef, rng, rareTierKey)
 			colModel.Parent = chunkModel
 		end
 	end

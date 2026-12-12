@@ -13,6 +13,7 @@ type MonetizationHooks = {
 	GetState: (Player) -> { [string]: any }?,
 	OnPurchaseGranted: (player: Player, state: { [string]: any }, msg: string, isGold: boolean?) -> (),
 	SummonWorldBoss: () -> (),
+	ActivateServerBoost: ((buyerName: string, seconds: number) -> ())?,
 }
 
 local activeHooks: MonetizationHooks? = nil
@@ -25,16 +26,30 @@ function MonetizationManager.GetGamepassMultipliers(state: { [string]: any }): {
 	Speed: number,
 	ExtraSlots: number,
 	IsVIP: boolean,
+	LuckyRoll: boolean,
+	KeepLevel: boolean,
+	HasPrismaticTrail: boolean,
+	OverdriveChargeMult: number,
 }
 	local owned = state.OwnedGamepasses or {}
 	local isVIP = (owned.VIPCommander == true)
+	local extraSlots = ((owned.DroneSlot3 == true) and 1 or 0) + ((owned.DroneSlot4 == true) and 1 or 0)
+	if owned.ExtraDroneSlots == true then
+		extraSlots = 2
+	end
+	extraSlots = math.clamp(extraSlots, 0, 2)
+	local hasAura = (owned.CosmicAuraPack == true)
 	return {
 		XP = (owned.DoubleXP == true) and 2.0 or 1.0,
 		Loot = (owned.DoubleLoot == true) and 2.0 or 1.0,
-		MaxHP = isVIP and 1.25 or 1.0,
-		Speed = isVIP and 1.20 or 1.0,
-		ExtraSlots = (owned.ExtraDroneSlots == true) and 2 or 0,
+		MaxHP = isVIP and 1.20 or 1.0,
+		Speed = isVIP and 1.15 or 1.0,
+		ExtraSlots = extraSlots,
 		IsVIP = isVIP,
+		LuckyRoll = (owned.FastHatchLuck == true),
+		KeepLevel = (owned.KeepLevelPass == true),
+		HasPrismaticTrail = hasAura,
+		OverdriveChargeMult = 1.0 + (isVIP and 0.25 or 0) + (hasAura and 0.25 or 0),
 	}
 end
 
@@ -70,6 +85,12 @@ local function grantDevProduct(player: Player, state: { [string]: any }, product
 	end
 	if (spec.RewardSpins or 0) > 0 then
 		state.FreeSpins = (state.FreeSpins or 0) + spec.RewardSpins
+	end
+	if (spec.RewardRevives or 0) > 0 then
+		state.ReviveTokens = (state.ReviveTokens or 0) + spec.RewardRevives
+	end
+	if (spec.ServerBoostSeconds or 0) > 0 and activeHooks and activeHooks.ActivateServerBoost then
+		activeHooks.ActivateServerBoost(player.DisplayName, spec.ServerBoostSeconds :: number)
 	end
 	if spec.SummonBoss and activeHooks and activeHooks.SummonWorldBoss then
 		activeHooks.SummonWorldBoss()
