@@ -79,6 +79,8 @@ function DataStoreManager.SerializeState(state: { [string]: any }): { [string]: 
 		OwnedGamepasses = state.OwnedGamepasses or {},
 		BestCombo = tonumber(state.BestCombo) or 0,
 		TotalKills = tonumber(state.TotalKills) or 0,
+		BestLevel = math.max(1, tonumber(state.BestLevel) or tonumber(state.Level) or 1),
+		BestScore = math.max(0, math.floor(tonumber(state.BestScore) or tonumber(state.TotalScore) or 0)),
 		FreeSpins = tonumber(state.FreeSpins) or 1,
 		Companions = sanitizeCompanions(state.Companions),
 	}
@@ -156,6 +158,12 @@ function DataStoreManager.ApplyProfile(state: { [string]: any }, saved: { [strin
 	end
 	if saved.TotalKills ~= nil then
 		state.TotalKills = math.max(0, math.floor(tonumber(saved.TotalKills) or 0))
+	end
+	if saved.BestLevel ~= nil then
+		state.BestLevel = math.max(1, math.floor(tonumber(saved.BestLevel) or 1))
+	end
+	if saved.BestScore ~= nil then
+		state.BestScore = math.max(0, math.floor(tonumber(saved.BestScore) or 0))
 	end
 	local comps = sanitizeCompanions(saved.Companions)
 	if comps and #comps > 0 then

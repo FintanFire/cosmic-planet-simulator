@@ -46,19 +46,46 @@ AssetManifest.Animations = {
 	R15Wave = "rbxassetid://507770239",
 }
 
--- Official Roblox Free Catalog IDs for Authentic R15 NPCs (loaded via HumanoidDescription)
+-- Official Roblox Catalog IDs for Unique R15 Hub NPCs (loaded via HumanoidDescription)
 AssetManifest.CatalogOutfits = {
 	Hats = {
-		Astronaut = 1081366,
+		FieryHorns = 1340441,
+		BlackIronAntlers = 12851508,
+		CrownOfOmsis = 1217590,
+		KingOfNight = 17735345,
 		Wizard = 1049198,
+		Astronaut = 1081366,
 		PoliceCap = 1028793,
-		RedCap = 48474313,
+		CheckeredFedora = 11738734,
+		SciFiHelmet = 35310136,
+		CyberHeadset = 16882954,
+		RobloxVisor = 912961,
+		RedCap = 102611803,
 	},
 	Hair = {
 		PalHair = 63690008,
 		BlondeSpiky = 376524487,
 		BrownHair = 62234425,
 		GirlHair = 48474294,
+	},
+	Face = {
+		StylishAviators = 376526673,
+		MotherboardVisor = 2309347317,
+		VintageGlasses = 4143016822,
+		BlackShades = 1096735,
+	},
+	Back = {
+		ClassicSwordpack = 11425444,
+		SpineBackpack = 3302591859,
+		ParanormalBackpack = 4942702740,
+		TatteredCape = 12845358,
+	},
+	Neck = {
+		NeckHeadphones = 4599383915,
+		JadePendant = 376527115,
+	},
+	Shoulders = {
+		SpiderCola = 3164811019,
 	},
 	Shirts = {
 		MotoBlue = 144076358,

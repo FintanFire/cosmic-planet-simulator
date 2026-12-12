@@ -806,8 +806,9 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		PantsColor = Color3.fromRGB(48, 56, 76),
 		ShirtId = AssetManifest.CatalogOutfits.Shirts.ClassicShirt,
 		PantsId = AssetManifest.CatalogOutfits.Pants.DarkJeans,
-		HatAccessory = tostring(AssetManifest.CatalogOutfits.Hats.RedCap),
-		HairAccessory = tostring(AssetManifest.CatalogOutfits.Hair.BrownHair),
+		HatAccessory = tostring(AssetManifest.CatalogOutfits.Hats.SciFiHelmet),
+		FaceAccessory = tostring(AssetManifest.CatalogOutfits.Face.MotherboardVisor),
+		BackAccessory = tostring(AssetManifest.CatalogOutfits.Back.ParanormalBackpack),
 	})
 
 	-- ========================================================================
@@ -864,7 +865,10 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		PantsColor = Color3.fromRGB(42, 24, 58),
 		ShirtId = AssetManifest.CatalogOutfits.Shirts.DenimHoodie,
 		PantsId = AssetManifest.CatalogOutfits.Pants.WhiteShoesJeans,
+		HatAccessory = tostring(AssetManifest.CatalogOutfits.Hats.CrownOfOmsis),
 		HairAccessory = tostring(AssetManifest.CatalogOutfits.Hair.GirlHair),
+		FaceAccessory = tostring(AssetManifest.CatalogOutfits.Face.VintageGlasses),
+		NeckAccessory = tostring(AssetManifest.CatalogOutfits.Neck.JadePendant),
 	})
 
 	-- ========================================================================
@@ -907,7 +911,8 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		ShirtId = AssetManifest.CatalogOutfits.Shirts.MotoBlue,
 		PantsId = AssetManifest.CatalogOutfits.Pants.DarkJeans,
 		HatAccessory = tostring(AssetManifest.CatalogOutfits.Hats.PoliceCap),
-		HairAccessory = tostring(AssetManifest.CatalogOutfits.Hair.PalHair),
+		FaceAccessory = tostring(AssetManifest.CatalogOutfits.Face.StylishAviators),
+		NeckAccessory = tostring(AssetManifest.CatalogOutfits.Neck.NeckHeadphones),
 	})
 
 	-- ========================================================================
@@ -950,6 +955,8 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		PantsColor = Color3.fromRGB(24, 52, 42),
 		ShirtId = AssetManifest.CatalogOutfits.Shirts.DenimHoodie,
 		PantsId = AssetManifest.CatalogOutfits.Pants.DarkJeans,
+		HatAccessory = tostring(AssetManifest.CatalogOutfits.Hats.KingOfNight),
+		BackAccessory = tostring(AssetManifest.CatalogOutfits.Back.TatteredCape),
 	})
 
 	-- ========================================================================
@@ -976,7 +983,9 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		PantsColor = Color3.fromRGB(32, 42, 68),
 		ShirtId = AssetManifest.CatalogOutfits.Shirts.MotoBlue,
 		PantsId = AssetManifest.CatalogOutfits.Pants.WhiteShoesJeans,
-		HatAccessory = tostring(AssetManifest.CatalogOutfits.Hats.Astronaut),
+		HatAccessory = tostring(AssetManifest.CatalogOutfits.Hats.CheckeredFedora),
+		FaceAccessory = tostring(AssetManifest.CatalogOutfits.Face.BlackShades),
+		ShouldersAccessory = tostring(AssetManifest.CatalogOutfits.Shoulders.SpiderCola),
 	})
 
 	-- ========================================================================
@@ -996,14 +1005,15 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		ActionKey = "DronePath",
 		Position = classPadPos + Vector3.new(-2, 0.5, 2),
 		FacingPos = hubCenter + Vector3.new(0, 3, 0),
-		ArmorColor = Color3.fromRGB(192, 54, 54),
+		ArmorColor = Color3.fromRGB(142, 28, 36),
 		VisorColor = Color3.fromRGB(255, 118, 92),
 		FaceAssetId = AssetManifest.NPCFaceIds.Determined,
 		SkinColor = Color3.fromRGB(242, 202, 166),
 		PantsColor = Color3.fromRGB(48, 24, 30),
 		ShirtId = AssetManifest.CatalogOutfits.Shirts.ClassicShirt,
 		PantsId = AssetManifest.CatalogOutfits.Pants.DarkJeans,
-		HatAccessory = tostring(AssetManifest.CatalogOutfits.Hats.Wizard),
+		HatAccessory = tostring(AssetManifest.CatalogOutfits.Hats.FieryHorns),
+		BackAccessory = tostring(AssetManifest.CatalogOutfits.Back.ClassicSwordpack),
 	})
 
 	-- ========================================================================
@@ -1027,7 +1037,9 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		PantsColor = Color3.fromRGB(32, 46, 78),
 		ShirtId = AssetManifest.CatalogOutfits.Shirts.DenimHoodie,
 		PantsId = AssetManifest.CatalogOutfits.Pants.WhiteShoesJeans,
+		HatAccessory = tostring(AssetManifest.CatalogOutfits.Hats.RobloxVisor),
 		HairAccessory = tostring(AssetManifest.CatalogOutfits.Hair.BlondeSpiky),
+		BackAccessory = tostring(AssetManifest.CatalogOutfits.Back.SpineBackpack),
 	})
 
 	-- ========================================================================
@@ -1051,7 +1063,9 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		PantsColor = Color3.fromRGB(44, 34, 28),
 		ShirtId = AssetManifest.CatalogOutfits.Shirts.MotoBlue,
 		PantsId = AssetManifest.CatalogOutfits.Pants.DarkJeans,
-		HairAccessory = tostring(AssetManifest.CatalogOutfits.Hair.PalHair),
+		HatAccessory = tostring(AssetManifest.CatalogOutfits.Hats.BlackIronAntlers),
+		FaceAccessory = tostring(AssetManifest.CatalogOutfits.Face.StylishAviators),
+		BackAccessory = tostring(AssetManifest.CatalogOutfits.Back.TatteredCape),
 	})
 
 	-- ========================================================================
@@ -1075,17 +1089,20 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		PantsColor = Color3.fromRGB(28, 42, 64),
 		ShirtId = AssetManifest.CatalogOutfits.Shirts.ClassicShirt,
 		PantsId = AssetManifest.CatalogOutfits.Pants.WhiteShoesJeans,
+		HatAccessory = tostring(AssetManifest.CatalogOutfits.Hats.Wizard),
 		HairAccessory = tostring(AssetManifest.CatalogOutfits.Hair.BrownHair),
+		FaceAccessory = tostring(AssetManifest.CatalogOutfits.Face.VintageGlasses),
+		NeckAccessory = tostring(AssetManifest.CatalogOutfits.Neck.JadePendant),
 	})
 
 	-- ========================================================================
-	-- HUB ZONE 8: PHYSICAL TOP-10 LEADERBOARD MONUMENT (Right of Spawn)
+	-- HUB ZONE 8: PHYSICAL TOP-10 LEADERBOARD MONUMENT (Live Arena - Right)
 	-- ========================================================================
-	local lbPos = hubCenter + Vector3.new(26, 2.3, 62)
+	local lbPos = hubCenter + Vector3.new(44, 2.3, 56)
 	local lbBoard = makePart({
 		Name = "HubLeaderboardBoard",
 		Size = Vector3.new(16, 12, 1.5),
-		CFrame = CFrame.lookAt(lbPos + Vector3.new(0, 7.2, 0), hubCenter + Vector3.new(0, 8, 42)),
+		CFrame = CFrame.lookAt(lbPos + Vector3.new(0, 7.2, 0), hubCenter + Vector3.new(0, 7.2, 52)),
 		CanCollide = true,
 		Color = BASALT_DARK,
 		Material = Enum.Material.Basalt,
@@ -1094,7 +1111,7 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 	makePart({
 		Name = "HubLeaderboardFrame",
 		Size = Vector3.new(17.2, 13.2, 0.8),
-		CFrame = lbBoard.CFrame * CFrame.new(0, 0, -0.45),
+		CFrame = lbBoard.CFrame * CFrame.new(0, 0, 0.15),
 		Color = Color3.fromRGB(56, 205, 255),
 		Material = Enum.Material.Neon,
 		Transparency = 0.55,
@@ -1132,6 +1149,220 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		rowLbl.TextXAlignment = Enum.TextXAlignment.Left
 		rowLbl.Visible = (r == 1)
 		rowLbl.Parent = lbBg
+	end
+
+	-- ========================================================================
+	-- HUB ZONE 9: HALL OF LEGENDS (ALL-TIME CROSS-SERVER LEADERBOARDS + #1 AVATARS)
+	-- ========================================================================
+	local hallModel = makePersistentModel("GlobalHallOfLegends", hubLobby)
+	makePart({
+		Name = "HallPlatformBase",
+		Size = Vector3.new(82, 0.9, 26),
+		CFrame = CFrame.new(hubCenter + Vector3.new(0, 2.25, 76)),
+		CanCollide = true,
+		Color = BASALT_DARK,
+		Material = Enum.Material.Basalt,
+		Parent = hallModel,
+	})
+	makePart({
+		Name = "HallPlatformTrim",
+		Size = Vector3.new(83, 0.35, 27),
+		CFrame = CFrame.new(hubCenter + Vector3.new(0, 2.0, 76)),
+		CanCollide = false,
+		Color = Color3.fromRGB(255, 198, 58),
+		Material = Enum.Material.Neon,
+		Transparency = 0.25,
+		Parent = hallModel,
+	})
+
+	local hallSpecs = {
+		{
+			Key = "MaxLevel",
+			Title = "⭐ ALL-TIME HIGHEST LEVEL",
+			TagTitle = "⭐ #1 HIGHEST LEVEL",
+			Accent = Color3.fromRGB(56, 225, 255),
+			Pos = hubCenter + Vector3.new(-28, 2.7, 81),
+		},
+		{
+			Key = "TotalKills",
+			Title = "⚔️ ALL-TIME MOST KILLS",
+			TagTitle = "⚔️ #1 MOST KILLS",
+			Accent = Color3.fromRGB(255, 92, 92),
+			Pos = hubCenter + Vector3.new(0, 2.7, 83),
+		},
+		{
+			Key = "BestScore",
+			Title = "👑 ALL-TIME TOP SCORE",
+			TagTitle = "👑 #1 TOP SCORE",
+			Accent = Color3.fromRGB(255, 206, 68),
+			Pos = hubCenter + Vector3.new(28, 2.7, 81),
+		},
+	}
+
+	for _, hs in ipairs(hallSpecs) do
+		local boardPos = hs.Pos + Vector3.new(0, 8.2, 0)
+		local lookTarget = Vector3.new(hubCenter.X, boardPos.Y, hubCenter.Z + 52)
+		local boardCF = CFrame.lookAt(boardPos, lookTarget)
+
+		makePart({
+			Name = "GlobalBoardPlinth_" .. hs.Key,
+			Size = Vector3.new(16.5, 1.6, 2.4),
+			CFrame = CFrame.new(hs.Pos.X, hs.Pos.Y + 0.8, hs.Pos.Z) * (boardCF - boardCF.Position),
+			CanCollide = true,
+			Color = BASALT_DARK,
+			Material = Enum.Material.Basalt,
+			Parent = hallModel,
+		})
+
+		local gBoard = makePart({
+			Name = "GlobalBoard_" .. hs.Key,
+			Size = Vector3.new(18, 13.5, 1.5),
+			CFrame = boardCF,
+			CanCollide = true,
+			Color = BASALT_DARK,
+			Material = Enum.Material.Basalt,
+			Parent = hallModel,
+		})
+		makePart({
+			Name = "GlobalBoardFrame_" .. hs.Key,
+			Size = Vector3.new(19.2, 14.7, 0.8),
+			CFrame = boardCF * CFrame.new(0, 0, 0.15),
+			Color = hs.Accent,
+			Material = Enum.Material.Neon,
+			Transparency = 0.32,
+			Parent = hallModel,
+		})
+
+		local gSurf = Instance.new("SurfaceGui")
+		gSurf.Name = "GlobalBoardGui_" .. hs.Key
+		gSurf.Face = Enum.NormalId.Front
+		gSurf.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		gSurf.PixelsPerStud = 36
+		gSurf.Parent = gBoard
+
+		local gBg = Instance.new("Frame")
+		gBg.Size = UDim2.fromScale(1, 1)
+		gBg.BackgroundColor3 = Color3.fromRGB(10, 15, 30)
+		gBg.Parent = gSurf
+
+		local gHdr = Instance.new("TextLabel")
+		gHdr.Name = "Header"
+		gHdr.Size = UDim2.new(1, 0, 0, 48)
+		gHdr.BackgroundColor3 = hs.Accent:Lerp(Color3.fromRGB(18, 26, 48), 0.55)
+		gHdr.Text = hs.Title
+		gHdr.TextColor3 = Color3.fromRGB(255, 255, 255)
+		gHdr.Font = Enum.Font.GothamBlack
+		gHdr.TextSize = 23
+		gHdr.Parent = gBg
+
+		for r = 1, 10 do
+			local rowLbl = Instance.new("TextLabel")
+			rowLbl.Name = "Row_" .. r
+			rowLbl.Size = UDim2.new(1, -24, 0, 39)
+			rowLbl.Position = UDim2.new(0, 12, 0, 54 + (r - 1) * 42)
+			rowLbl.BackgroundColor3 = (r == 1) and Color3.fromRGB(48, 40, 22) or Color3.fromRGB(20, 30, 52)
+			rowLbl.Text = (r == 1) and "  Loading Global Records..." or ""
+			rowLbl.TextColor3 = Color3.fromRGB(235, 245, 255)
+			rowLbl.Font = (r <= 3) and Enum.Font.GothamBlack or Enum.Font.GothamBold
+			rowLbl.TextSize = (r == 1) and 19 or 17
+			rowLbl.TextXAlignment = Enum.TextXAlignment.Left
+			rowLbl.TextTruncate = Enum.TextTruncate.AtEnd
+			rowLbl.Visible = (r == 1)
+			rowLbl.Parent = gBg
+		end
+
+		-- #1 Champion Podium Directly in Front of This Board (Statue Stands Here!)
+		local frontDir = Vector3.new(boardCF.LookVector.X, 0, boardCF.LookVector.Z).Unit
+		local podiumPos = Vector3.new(hs.Pos.X, hs.Pos.Y, hs.Pos.Z) + frontDir * 7.8
+		makePart({
+			Name = "PodiumBase_" .. hs.Key,
+			Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(0.9, 8.6, 8.6),
+			CFrame = CFrame.new(podiumPos + Vector3.new(0, 0.45, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+			CanCollide = true,
+			Color = BASALT_DARK,
+			Material = Enum.Material.Basalt,
+			Parent = hallModel,
+		})
+		makePart({
+			Name = "PodiumGlowRing_" .. hs.Key,
+			Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(0.9, 7.2, 7.2),
+			CFrame = CFrame.new(podiumPos + Vector3.new(0, 1.35, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+			CanCollide = false,
+			Color = hs.Accent,
+			Material = Enum.Material.Neon,
+			Parent = hallModel,
+		})
+		local podiumTop = makePart({
+			Name = "ChampionPodium_" .. hs.Key,
+			Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(0.8, 6.2, 6.2),
+			CFrame = CFrame.new(podiumPos + Vector3.new(0, 2.0, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+			CanCollide = true,
+			Color = Color3.fromRGB(28, 38, 64),
+			Material = Enum.Material.SmoothPlastic,
+			Parent = hallModel,
+		})
+		local standPos = Vector3.new(podiumPos.X, podiumPos.Y + 2.4, podiumPos.Z)
+		podiumTop:SetAttribute("StatueStandPos", standPos)
+		podiumTop:SetAttribute("StatueFacingPos", standPos + frontDir * 24)
+
+		local tagBB = Instance.new("BillboardGui")
+		tagBB.Name = "ChampionTag_" .. hs.Key
+		tagBB.Size = UDim2.new(0, 232, 0, 68)
+		tagBB.StudsOffset = Vector3.new(0, 7.8, 0)
+		tagBB.AlwaysOnTop = false
+		tagBB.MaxDistance = 175
+		tagBB.LightInfluence = 0
+		tagBB.Adornee = podiumTop
+		tagBB.Parent = podiumTop
+
+		local tagCard = Instance.new("Frame")
+		tagCard.Size = UDim2.fromScale(1, 1)
+		tagCard.BackgroundColor3 = Color3.fromRGB(10, 14, 28)
+		tagCard.BackgroundTransparency = 0.12
+		tagCard.Parent = tagBB
+		local tc = Instance.new("UICorner")
+		tc.CornerRadius = UDim.new(0, 10)
+		tc.Parent = tagCard
+		local ts = Instance.new("UIStroke")
+		ts.Color = hs.Accent
+		ts.Thickness = 2.2
+		ts.Parent = tagCard
+
+		local tCat = Instance.new("TextLabel")
+		tCat.Size = UDim2.new(1, -10, 0, 20)
+		tCat.Position = UDim2.new(0, 5, 0, 4)
+		tCat.BackgroundTransparency = 1
+		tCat.Text = hs.TagTitle
+		tCat.TextColor3 = hs.Accent
+		tCat.Font = Enum.Font.GothamBlack
+		tCat.TextSize = 11
+		tCat.Parent = tagCard
+
+		local tName = Instance.new("TextLabel")
+		tName.Name = "ChampName"
+		tName.Size = UDim2.new(1, -10, 0, 22)
+		tName.Position = UDim2.new(0, 5, 0, 24)
+		tName.BackgroundTransparency = 1
+		tName.Text = "Loading..."
+		tName.TextColor3 = Color3.fromRGB(255, 224, 82)
+		tName.Font = Enum.Font.GothamBlack
+		tName.TextSize = 14
+		tName.TextTruncate = Enum.TextTruncate.AtEnd
+		tName.Parent = tagCard
+
+		local tVal = Instance.new("TextLabel")
+		tVal.Name = "ChampVal"
+		tVal.Size = UDim2.new(1, -10, 0, 18)
+		tVal.Position = UDim2.new(0, 5, 0, 46)
+		tVal.BackgroundTransparency = 1
+		tVal.Text = "---"
+		tVal.TextColor3 = Color3.fromRGB(235, 245, 255)
+		tVal.Font = Enum.Font.GothamBold
+		tVal.TextSize = 12
+		tVal.Parent = tagCard
 	end
 
 	-- ========================================================================

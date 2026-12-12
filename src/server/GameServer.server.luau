@@ -78,6 +78,7 @@ local extraModules = {
 	Boss = require(script.Parent:WaitForChild("WorldEventsManager")),
 	Data = require(script.Parent:WaitForChild("DataStoreManager")),
 	Store = require(script.Parent:WaitForChild("MonetizationManager")),
+	GlobalLB = require(script.Parent:WaitForChild("GlobalLeaderboardManager")),
 	AdvanceTutorial = nil :: ((Player, any, string) -> ())?,
 }
 
@@ -226,6 +227,8 @@ type PlayerState = {
 	LastDailyClaimDay: number?,
 	OwnedGamepasses: { [string]: boolean }?,
 	TotalKills: number?,
+	BestLevel: number?,
+	BestScore: number?,
 	_SavedBiome: string?,
 }
 
@@ -1052,6 +1055,8 @@ local function onPlayerAdded(player: Player)
 		Kills = 0,
 		Killstreak = 0,
 		TotalScore = 0,
+		BestLevel = 1,
+		BestScore = 0,
 		IsCloaked = false,
 		LastMoveTime = os.clock(),
 		LastRamTime = 0,
@@ -1091,6 +1096,7 @@ local function onPlayerAdded(player: Player)
 	end
 
 	syncStateToClient(player)
+	task.delay(3.0, extraModules.GlobalLB.RefreshAll)
 
 	local dailySt = extraModules.Prog.GetDailyCalendarStatus(stRef)
 	if dailySt.CanClaimToday then
@@ -1109,6 +1115,7 @@ end
 local function onPlayerRemoving(player: Player)
 	local state = playerStates[player]
 	if state then
+		extraModules.GlobalLB.UpdatePlayerRecords(player, state, true)
 		extraModules.Data.SaveProfile(player, state)
 		state.StickyBombs = {}
 		if state.PlanetModel then
@@ -1122,6 +1129,7 @@ end
 Players.PlayerAdded:Connect(onPlayerAdded)
 Players.PlayerRemoving:Connect(onPlayerRemoving)
 extraModules.Data.BindAutoSave(playerStates)
+extraModules.GlobalLB.Start(cosmosModel, playerStates)
 for _, p in ipairs(Players:GetPlayers()) do
 	task.spawn(onPlayerAdded, p)
 end
@@ -1759,6 +1767,8 @@ local function grantPlayerXP(player: Player, state: PlayerState, xpGain: number)
 		state.XP = math.min(state.XP, PlanetConfig.GetXPForLevel(maxLv))
 	end
 	state.XPToNextLevel = PlanetConfig.GetXPForLevel(state.Level)
+	state.BestLevel = math.max(state.BestLevel or 1, state.Level)
+	state.BestScore = math.max(state.BestScore or 0, math.floor(math.max(state.TotalScore or 0, state.PlanetValueScore or 0)))
 	if leveledUp then
 		extraRemotes.SoundCue:FireClient(player, "LevelUp", 1.0)
 		local doneContracts = extraModules.Prog.RecordContractProgress(state, "LevelsGained", levelsGainedNow)
@@ -1767,6 +1777,8 @@ local function grantPlayerXP(player: Player, state: PlayerState, xpGain: number)
 			NotificationEvent:FireClient(player, "🎯 CONTRACT READY TO CLAIM: " .. cTitle .. "!", Color3.fromRGB(78, 245, 165))
 		end
 		rebuildPlayerPlanet(player)
+		extraModules.GlobalLB.UpdatePlayerRecords(player, state)
+		task.delay(1.5, extraModules.GlobalLB.RefreshAll)
 	end
 	return leveledUp
 end
@@ -1968,6 +1980,7 @@ local function applyBotDamage(attacker: Player?, attackerState: PlayerState?, bo
 			attackerState.Gems += gemBounty
 			extraModules.Prog.RecordContractProgress(attackerState, "RivalsDestroyed", 1)
 			grantPlayerXP(attacker, attackerState, xpBounty)
+			extraModules.GlobalLB.UpdatePlayerRecords(attacker, attackerState)
 			extraRemotes.SoundCue:FireClient(attacker, "KillConfirmed", 1.0)
 			syncStateToClient(attacker)
 
@@ -2028,6 +2041,7 @@ local function applyPvPDamage(attacker: Player?, attackerState: PlayerState?, vi
 		vState.Killstreak = 0
 		if attacker and attackerState then
 			attackerState.Kills += 1
+			attackerState.TotalKills = (attackerState.TotalKills or 0) + 1
 			attackerState.Killstreak += 1
 			local xpBounty = PlanetConfig.GetKillXPForLevel(victimLvl)
 			local mineralBounty = 100 + victimLvl * 25
@@ -2040,8 +2054,16 @@ local function applyPvPDamage(attacker: Player?, attackerState: PlayerState?, vi
 			attackerState.Gems += gemBounty
 			extraModules.Prog.RecordContractProgress(attackerState, "RivalsDestroyed", 1)
 			grantPlayerXP(attacker, attackerState, xpBounty)
+			extraModules.GlobalLB.UpdatePlayerRecords(attacker, attackerState)
 			extraRemotes.SoundCue:FireClient(attacker, "KillConfirmed", 1.0)
 			syncStateToClient(attacker)
+
+			extraRemotes.KillFeed:FireAllClients({
+				Kind = "Kill",
+				Killer = attacker.DisplayName,
+				Victim = victim.DisplayName .. " (Lv." .. victimLvl .. ")",
+				Streak = attackerState.Killstreak,
+			})
 
 			local ksText = ksSpec
 				and string.format(" [🔥 %d STREAK: %s +%d 💎!]", attackerState.Killstreak, ksSpec.Title, ksSpec.Gems)
@@ -4536,6 +4558,9 @@ task.spawn(function()
 
 			extraModules.Prog.DecayCombo(state, now)
 			recalculateRates(player, state)
+			state.BestLevel = math.max(state.BestLevel or 1, state.Level or 1)
+			state.BestScore = math.max(state.BestScore or 0, math.floor(math.max(state.TotalScore or 0, state.PlanetValueScore or 0)))
+			extraModules.GlobalLB.UpdatePlayerRecords(player, state)
 			syncStateToClient(player)
 		end
 	end

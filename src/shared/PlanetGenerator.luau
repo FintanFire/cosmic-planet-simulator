@@ -496,6 +496,10 @@ export type HubNPCDef = {
 	PantsId: number?,
 	HatAccessory: string?,
 	HairAccessory: string?,
+	FaceAccessory: string?,
+	BackAccessory: string?,
+	NeckAccessory: string?,
+	ShouldersAccessory: string?,
 }
 
 local function attachNPCSignAndPrompt(m: Model, def: HubNPCDef, promptParent: BasePart, signAdornee: BasePart, signOffsetY: number)
@@ -599,6 +603,18 @@ function PlanetGenerator.BuildHubNPCRig(def: HubNPCDef): Model
 		if type(def.HairAccessory) == "string" and #def.HairAccessory > 0 then
 			desc.HairAccessory = def.HairAccessory
 		end
+		if type(def.FaceAccessory) == "string" and #def.FaceAccessory > 0 then
+			desc.FaceAccessory = def.FaceAccessory
+		end
+		if type(def.BackAccessory) == "string" and #def.BackAccessory > 0 then
+			desc.BackAccessory = def.BackAccessory
+		end
+		if type(def.NeckAccessory) == "string" and #def.NeckAccessory > 0 then
+			desc.NeckAccessory = def.NeckAccessory
+		end
+		if type(def.ShouldersAccessory) == "string" and #def.ShouldersAccessory > 0 then
+			desc.ShouldersAccessory = def.ShouldersAccessory
+		end
 		desc.HeightScale = s
 		desc.WidthScale = s
 		desc.DepthScale = s
@@ -611,7 +627,7 @@ function PlanetGenerator.BuildHubNPCRig(def: HubNPCDef): Model
 		if okD and resD and resD:IsA("Model") then
 			model = resD
 		else
-			-- Bare R15 fallback (works even if a catalog asset fails to resolve)
+			-- Resilient R15 fallback: spawn base body first, then apply clothing & each accessory independently
 			local bareDesc = Instance.new("HumanoidDescription")
 			bareDesc.HeadColor = skinCol
 			bareDesc.LeftArmColor = skinCol
@@ -628,6 +644,35 @@ function PlanetGenerator.BuildHubNPCRig(def: HubNPCDef): Model
 			end)
 			if okB and resB and resB:IsA("Model") then
 				model = resB
+				local fbHum = resB:FindFirstChildOfClass("Humanoid")
+				if fbHum then
+					pcall(function()
+						local dCur = fbHum:GetAppliedDescription()
+						if def.ShirtId and def.ShirtId > 0 then
+							dCur.Shirt = def.ShirtId
+						end
+						if def.PantsId and def.PantsId > 0 then
+							dCur.Pants = def.PantsId
+						end
+						fbHum:ApplyDescription(dCur)
+					end)
+					for _, pair in ipairs({
+						{ Key = "HatAccessory", Val = def.HatAccessory },
+						{ Key = "HairAccessory", Val = def.HairAccessory },
+						{ Key = "FaceAccessory", Val = def.FaceAccessory },
+						{ Key = "BackAccessory", Val = def.BackAccessory },
+						{ Key = "NeckAccessory", Val = def.NeckAccessory },
+						{ Key = "ShouldersAccessory", Val = def.ShouldersAccessory },
+					}) do
+						if type(pair.Val) == "string" and #pair.Val > 0 then
+							pcall(function()
+								local dCur = fbHum:GetAppliedDescription()
+								;(dCur :: any)[pair.Key] = pair.Val
+								fbHum:ApplyDescription(dCur)
+							end)
+						end
+					end
+				end
 			end
 		end
 	end
@@ -2428,7 +2473,7 @@ function PlanetGenerator.BuildLeaderCrown(radius: number): Model
 	local crown = Instance.new("Model")
 	crown.Name = "KingLeaderCrown"
 
-	local s = math.clamp((radius or 10) / 10, 0.85, 2.6)
+	local s = math.clamp((radius or 10) / 10, 0.32, 2.6)
 	local goldColor = Color3.fromRGB(255, 212, 52)
 	local band = createPart({
 		Name = "CrownBand",

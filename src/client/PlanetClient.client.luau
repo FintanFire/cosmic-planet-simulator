@@ -4522,13 +4522,13 @@ do
 		end
 	end)
 
-	-- Arena Kill Feed (Stacked right below Top-10 Leaderboard, max 5 auto-fading pills)
+	-- Arena Kill Feed (Stacked cleanly below Top-10 Leaderboard & Galactic Contracts, max 5 auto-fading pills)
 	do
 		local kfFrame = Instance.new("Frame")
 		kfFrame.Name = "ArenaKillFeed"
 		kfFrame.AnchorPoint = Vector2.new(1, 0)
-		kfFrame.Position = UDim2.new(1, -14, 0, 294)
-		kfFrame.Size = UDim2.new(0, 236, 0, 152)
+		kfFrame.Position = UDim2.new(1, -14, 0, 446)
+		kfFrame.Size = UDim2.new(0, 224, 0, 145)
 		kfFrame.BackgroundTransparency = 1
 		kfFrame.ZIndex = 7
 		kfFrame.Parent = inGameHUD
@@ -4717,7 +4717,8 @@ do
 				local ba = getCompassArrow(localPlanetPos, bState.Position)
 				table.insert(segs, string.format("☠️ BOSS %s %dm", ba, bd))
 			elseif type(bState) == "table" and bState.Countdown then
-				table.insert(segs, string.format("☠️ BOSS IN %s", formatSecondsMMSS(tonumber(bState.Countdown) or 0)))
+				local sec = math.max(0, math.floor(tonumber(bState.Countdown) or 0))
+				table.insert(segs, string.format("☠️ BOSS IN %02d:%02d", math.floor(sec / 60), sec % 60))
 			end
 			compassLbl.Text = table.concat(segs, "   |   ")
 			compassPill.Visible = true
@@ -7190,7 +7191,7 @@ RunService.RenderStepped:Connect(function(dt: number)
 									rec.LastWaveAt = tNow
 									if not rec.Track then
 										local hum = npcModel:FindFirstChildOfClass("Humanoid")
-										local animObj = npcModel:FindFirstChild("WaveAnimation")
+										local animObj = (hum and hum:FindFirstChild("WaveAnimation")) or npcModel:FindFirstChild("WaveAnimation")
 										if hum and animObj and animObj:IsA("Animation") then
 											local animator = hum:FindFirstChildOfClass("Animator")
 											if not animator then
@@ -7572,7 +7573,7 @@ RunService.RenderStepped:Connect(function(dt: number)
 	end
 
 	if diepHUD.UpdateDynamicArenaOverlays then
-		diepHUD.UpdateDynamicArenaOverlays()
+		pcall(diepHUD.UpdateDynamicArenaOverlays)
 	end
 
 	-- Check Proximity to Hub Machines OR Deep-Space Outpost Stations
