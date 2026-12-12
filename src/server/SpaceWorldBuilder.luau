@@ -258,12 +258,12 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 
 	local sky = Instance.new("Sky")
 	sky.Name = "DeepSpaceSkybox"
-	sky.SkyboxBk = "rbxassetid://159454299"
-	sky.SkyboxDn = "rbxassetid://159454296"
-	sky.SkyboxFt = "rbxassetid://159454293"
-	sky.SkyboxLf = "rbxassetid://159454286"
-	sky.SkyboxRt = "rbxassetid://159454300"
-	sky.SkyboxUp = "rbxassetid://159454288"
+	sky.SkyboxBk = "rbxassetid://91532886681234"
+	sky.SkyboxDn = "rbxassetid://91532886681234"
+	sky.SkyboxFt = "rbxassetid://91532886681234"
+	sky.SkyboxLf = "rbxassetid://91532886681234"
+	sky.SkyboxRt = "rbxassetid://91532886681234"
+	sky.SkyboxUp = "rbxassetid://91532886681234"
 	sky.CelestialBodiesShown = false
 	sky.StarCount = 3500
 	sky.Parent = Lighting
