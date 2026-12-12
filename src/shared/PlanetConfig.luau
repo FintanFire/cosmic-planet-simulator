@@ -3024,4 +3024,140 @@ PlanetConfig.KillstreakBounties = {
 	[10] = { Gems = 400, Title = "GALACTIC MYTH" },
 }
 
+-- ============================================================================
+-- MONETIZATION: GAMEPASSES & DEVELOPER PRODUCTS (Plug Creator Dashboard IDs when publishing!)
+-- ============================================================================
+export type GamepassSpec = {
+	Id: string,
+	PassId: number, -- Replace 0 with your live Roblox Gamepass ID from Creator Dashboard
+	Name: string,
+	PriceRobux: number,
+	Badge: string,
+	Desc: string,
+	Color: { number },
+}
+
+PlanetConfig.Gamepasses = {
+	DoubleXP = {
+		Id = "DoubleXP",
+		PassId = 0,
+		Name = "2x Permanent XP",
+		PriceRobux = 199,
+		Badge = "2x XP",
+		Desc = "Earn DOUBLE XP from all shapes, kills, contracts & bosses forever!",
+		Color = { 85, 225, 255 },
+	},
+	DoubleLoot = {
+		Id = "DoubleLoot",
+		PassId = 0,
+		Name = "2x Gems & Ore",
+		PriceRobux = 249,
+		Badge = "2x LOOT",
+		Desc = "Permanently doubles all Star Gems & Minerals harvested across the galaxy!",
+		Color = { 75, 240, 155 },
+	},
+	VIPCommander = {
+		Id = "VIPCommander",
+		PassId = 0,
+		Name = "VIP Sovereign",
+		PriceRobux = 399,
+		Badge = "VIP",
+		Desc = "+20% Speed, +25% Max HP, [VIP] Golden Leaderboard Crown & +150 Gems on join!",
+		Color = { 255, 212, 68 },
+	},
+	ExtraDroneSlots = {
+		Id = "ExtraDroneSlots",
+		PassId = 0,
+		Name = "+2 Extra Drone Slots",
+		PriceRobux = 299,
+		Badge = "+2 SLOTS",
+		Desc = "Command 2 additional orbiting weapon drones simultaneously in combat!",
+		Color = { 247, 117, 214 },
+	},
+} :: { [string]: GamepassSpec }
+
+PlanetConfig.GamepassOrder = { "DoubleXP", "DoubleLoot", "VIPCommander", "ExtraDroneSlots" }
+
+export type DevProductSpec = {
+	Id: string,
+	ProductId: number, -- Replace 0 with your live Developer Product ID from Creator Dashboard
+	Name: string,
+	PriceRobux: number,
+	Desc: string,
+	RewardGems: number,
+	RewardSpins: number,
+	SummonBoss: boolean?,
+	Color: { number },
+}
+
+PlanetConfig.DevProducts = {
+	GemPackSmall = {
+		Id = "GemPackSmall",
+		ProductId = 0,
+		Name = "+500 Star Gems",
+		PriceRobux = 49,
+		Desc = "Instant pouch of 500 💎 Star Gems for Stations, Mastery & Drones!",
+		RewardGems = 500,
+		RewardSpins = 0,
+		Color = { 85, 215, 255 },
+	},
+	GemPackMega = {
+		Id = "GemPackMega",
+		ProductId = 0,
+		Name = "+2,500 Star Gems",
+		PriceRobux = 199,
+		Desc = "Huge Vault of 2,500 💎 Star Gems (Best Value + Bonus)!",
+		RewardGems = 2500,
+		RewardSpins = 0,
+		Color = { 255, 206, 58 },
+	},
+	LuckySpinBundle = {
+		Id = "LuckySpinBundle",
+		ProductId = 0,
+		Name = "+5 Lucky Spins",
+		PriceRobux = 99,
+		Desc = "5 instant spins for the Hub Lucky Wheel!",
+		RewardGems = 0,
+		RewardSpins = 5,
+		Color = { 247, 117, 214 },
+	},
+	SummonWorldBoss = {
+		Id = "SummonWorldBoss",
+		ProductId = 0,
+		Name = "Summon World Boss",
+		PriceRobux = 79,
+		Desc = "Immediately summons a Cosmic World Boss for the whole server + +150 💎!",
+		RewardGems = 150,
+		RewardSpins = 0,
+		SummonBoss = true,
+		Color = { 255, 92, 92 },
+	},
+} :: { [string]: DevProductSpec }
+
+PlanetConfig.DevProductOrder = { "GemPackSmall", "GemPackMega", "LuckySpinBundle", "SummonWorldBoss" }
+
+-- ============================================================================
+-- 7-DAY DAILY LOGIN CALENDAR REWARDS
+-- ============================================================================
+export type DailyRewardSpec = {
+	Day: number,
+	Title: string,
+	Gems: number,
+	Minerals: number,
+	Spins: number,
+	BoosterId: string?,
+	BoosterSecs: number?,
+	Color: { number },
+}
+
+PlanetConfig.DailyLoginRewards = {
+	{ Day = 1, Title = "Orbit Supply", Gems = 50, Minerals = 200, Spins = 0, Color = { 95, 205, 255 } },
+	{ Day = 2, Title = "Comet Cache", Gems = 75, Minerals = 450, Spins = 0, Color = { 75, 235, 165 } },
+	{ Day = 3, Title = "Starlight Spin", Gems = 100, Minerals = 600, Spins = 1, Color = { 247, 117, 214 } },
+	{ Day = 4, Title = "Hyper Surge", Gems = 125, Minerals = 800, Spins = 0, BoosterId = "YieldBoost", BoosterSecs = 900, Color = { 255, 185, 58 } },
+	{ Day = 5, Title = "Nebula Vault", Gems = 175, Minerals = 1500, Spins = 0, Color = { 135, 155, 255 } },
+	{ Day = 6, Title = "Double Luck", Gems = 250, Minerals = 2000, Spins = 2, Color = { 255, 130, 220 } },
+	{ Day = 7, Title = "GALACTIC JACKPOT", Gems = 500, Minerals = 3500, Spins = 3, Color = { 255, 215, 65 } },
+} :: { DailyRewardSpec }
+
 return PlanetConfig

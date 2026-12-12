@@ -68,10 +68,16 @@ local extraRemotes = {
 	BuyMastery = makeRemoteEvent("BuyMastery"),
 	BossEventSync = makeRemoteEvent("BossEventSync"),
 	SoundCue = makeRemoteEvent("SoundCue"),
+	ClaimDailyReward = makeRemoteEvent("ClaimDailyReward"),
+	StorePurchase = makeRemoteEvent("StorePurchase"),
+	KillFeed = makeRemoteEvent("KillFeed"),
+	BossTelegraphFX = makeRemoteEvent("BossTelegraphFX"),
 }
 local extraModules = {
 	Prog = require(script.Parent:WaitForChild("ProgressionManager")),
 	Boss = require(script.Parent:WaitForChild("WorldEventsManager")),
+	Data = require(script.Parent:WaitForChild("DataStoreManager")),
+	Store = require(script.Parent:WaitForChild("MonetizationManager")),
 	AdvanceTutorial = nil :: ((Player, any, string) -> ())?,
 }
 
@@ -216,6 +222,11 @@ type PlayerState = {
 	BestCombo: number?,
 	LastComboTime: number?,
 	ComboMult: number?,
+	DailyStreak: number?,
+	LastDailyClaimDay: number?,
+	OwnedGamepasses: { [string]: boolean }?,
+	TotalKills: number?,
+	_SavedBiome: string?,
 }
 
 local playerStates: { [Player]: PlayerState } = {}
@@ -355,7 +366,8 @@ local function recalculateRates(player: Player, state: PlayerState)
 	local moveSpdLvl = state.PlanetUpgrades.MovementSpeed or 0
 
 	local mMult = extraModules.Prog.GetMasteryMultipliers(state)
-	local computedMaxHP = math.floor((150 + (maxHpLvl * 55) + math.max(0, (state.Level or 1) - 1) * 5) * mMult.MaxHP + 0.5)
+	local gpMult = extraModules.Store.GetGamepassMultipliers(state)
+	local computedMaxHP = math.floor((150 + (maxHpLvl * 55) + math.max(0, (state.Level or 1) - 1) * 5) * mMult.MaxHP * gpMult.MaxHP + 0.5)
 	state.MaxHP = computedMaxHP
 	state.HP = math.min(state.HP or computedMaxHP, computedMaxHP)
 	state.Rates.MaxHP = computedMaxHP
@@ -363,8 +375,8 @@ local function recalculateRates(player: Player, state: PlayerState)
 	state.Rates.BodyDamage = math.floor(24 + bodyDmgLvl * 26)
 	state.Rates.BulletSpeedMult = 1 + bSpeedLvl * 0.16
 	state.Rates.PenetrationMult = 1 + bPenLvl * 0.22
-	speedMult *= mMult.Speed
-	gemMult *= mMult.Yield
+	speedMult *= mMult.Speed * gpMult.Speed
+	gemMult *= mMult.Yield * gpMult.Loot
 
 	local unlockedCount = math.max(1, getUnlockedEvolutionCount(state))
 	local masteryBonus = 1.0
@@ -395,7 +407,7 @@ local function recalculateRates(player: Player, state: PlayerState)
 	end
 
 	-- Layer 5: Equipped Orbital Drones (Determine DrillPower, DrillSpeed, Damage & Multipliers!)
-	state.MaxEquippedDrones = (PlanetConfig.BaseDroneSlots or 2) + (state.DroneSlotLevel or 0)
+	state.MaxEquippedDrones = (PlanetConfig.BaseDroneSlots or 2) + (state.DroneSlotLevel or 0) + gpMult.ExtraSlots
 	local companionYieldMult = 1.0
 	local companionGemMult = 1.0
 	local companionSpeedAdd = 0.0
@@ -546,6 +558,7 @@ local function recalculateRates(player: Player, state: PlayerState)
 		* ascensionMult
 		* boosterYieldMult
 		* mMult.Yield
+		* gpMult.Loot
 
 	state.Rates.GlobalYieldMult = totalMult
 	state.Rates.CompanionMult = companionYieldMult
@@ -652,6 +665,8 @@ local function syncStateToClient(player: Player)
 		ComboCount = state.ComboCount or 0,
 		ComboMult = state.ComboMult or 1.0,
 		BestCombo = state.BestCombo or 0,
+		OwnedGamepasses = state.OwnedGamepasses or {},
+		DailyStatus = extraModules.Prog.GetDailyCalendarStatus(state),
 	})
 end
 
@@ -1048,7 +1063,25 @@ local function onPlayerAdded(player: Player)
 		DroneFireTimes = {},
 		StickyBombs = {},
 	}
-	extraModules.Prog.InitPlayerProgression(playerStates[player])
+	local stRef = playerStates[player]
+	local savedProfile = extraModules.Data.LoadProfile(player)
+	if savedProfile then
+		extraModules.Data.ApplyProfile(stRef, savedProfile)
+		if stRef._SavedBiome and PlanetConfig.PlanetTypes[stRef._SavedBiome] then
+			local pt = PlanetConfig.PlanetTypes[stRef._SavedBiome]
+			stRef.Look.Biome = pt.Id
+			stRef.Look.PlanetType = pt.Id
+			stRef.Look.WaterColor = pt.DefaultColors.WaterColor
+			stRef.Look.LandColor = pt.DefaultColors.LandColor
+			stRef.Look.TreeColor = pt.DefaultColors.TreeColor
+			stRef.Look.RockColor = pt.DefaultColors.RockColor
+			stRef.Look.AtmosphereColor = pt.DefaultColors.AtmosphereColor
+			stRef.Look.CloudColor = pt.DefaultColors.CloudColor
+			stRef.Look.RingColor = pt.DefaultColors.RingColor
+		end
+	end
+	extraModules.Prog.InitPlayerProgression(stRef)
+	extraModules.Store.CheckOwnedGamepasses(player, stRef)
 
 	player.CharacterAdded:Connect(function(char)
 		applyCharacterMode(player, char)
@@ -1058,11 +1091,25 @@ local function onPlayerAdded(player: Player)
 	end
 
 	syncStateToClient(player)
+
+	local dailySt = extraModules.Prog.GetDailyCalendarStatus(stRef)
+	if dailySt.CanClaimToday then
+		task.delay(2.5, function()
+			if player.Parent == Players then
+				NotificationEvent:FireClient(
+					player,
+					string.format("📅 DAILY LOGIN REWARD READY (Day %d)! Visit Chrono Keeper or open DAILY!", dailySt.NextDayIndex),
+					Color3.fromRGB(92, 248, 175)
+				)
+			end
+		end)
+	end
 end
 
 local function onPlayerRemoving(player: Player)
 	local state = playerStates[player]
 	if state then
+		extraModules.Data.SaveProfile(player, state)
 		state.StickyBombs = {}
 		if state.PlanetModel then
 			state.PlanetModel:Destroy()
@@ -1074,6 +1121,7 @@ end
 
 Players.PlayerAdded:Connect(onPlayerAdded)
 Players.PlayerRemoving:Connect(onPlayerRemoving)
+extraModules.Data.BindAutoSave(playerStates)
 for _, p in ipairs(Players:GetPlayers()) do
 	task.spawn(onPlayerAdded, p)
 end
@@ -1677,7 +1725,8 @@ end
 
 local function grantPlayerXP(player: Player, state: PlayerState, xpGain: number): boolean
 	local mMult = extraModules.Prog.GetMasteryMultipliers(state)
-	local cleanXP = math.max(0, math.floor(xpGain * mMult.XP + 0.5))
+	local gpMult = extraModules.Store.GetGamepassMultipliers(state)
+	local cleanXP = math.max(0, math.floor(xpGain * mMult.XP * gpMult.XP + 0.5))
 	state.XP += cleanXP
 	state.TotalScore += cleanXP
 
@@ -1905,6 +1954,7 @@ local function applyBotDamage(attacker: Player?, attackerState: PlayerState?, bo
 
 		if attacker and attackerState then
 			attackerState.Kills += 1
+			attackerState.TotalKills = (attackerState.TotalKills or 0) + 1
 			attackerState.Killstreak += 1
 			local victimLvl = bot.Level or 1
 			local xpBounty = PlanetConfig.GetKillXPForLevel(victimLvl)
@@ -1920,6 +1970,13 @@ local function applyBotDamage(attacker: Player?, attackerState: PlayerState?, bo
 			grantPlayerXP(attacker, attackerState, xpBounty)
 			extraRemotes.SoundCue:FireClient(attacker, "KillConfirmed", 1.0)
 			syncStateToClient(attacker)
+
+			extraRemotes.KillFeed:FireAllClients({
+				Kind = "Kill",
+				Killer = attacker.DisplayName,
+				Victim = "[AI] " .. bot.Name .. " (Lv." .. victimLvl .. ")",
+				Streak = attackerState.Killstreak,
+			})
 
 			local ksText = ksSpec
 				and string.format(" [🔥 %d STREAK: %s +%d 💎!]", attackerState.Killstreak, ksSpec.Title, ksSpec.Gems)
@@ -2338,6 +2395,24 @@ local function findBestAutoTrackTarget(
 		end
 	end
 
+	for _, pEntry in ipairs(extraModules.Boss.GetActivePylons()) do
+		local pPos = pEntry.Root.Position
+		local offset = pPos - origin
+		local dist = offset.Magnitude
+		if dist > 1 and dist <= (maxRange + 45) then
+			local dot = offset.Unit:Dot(desiredDir)
+			if dot >= minDotCos then
+				local score = dot * 198 - dist * 0.35 + 74
+				if score > bestScore then
+					bestScore = score
+					bestModel = pEntry.Model
+					bestRoot = pEntry.Root
+					bestPos = pPos
+				end
+			end
+		end
+	end
+
 	local activeBoss = extraModules.Boss.GetActiveBoss()
 	if activeBoss then
 		local offset = activeBoss.Position - origin
@@ -2441,7 +2516,8 @@ SetDroneTargetEvent.OnServerEvent:Connect(function(
 			local isAvailNode = (r:GetAttribute("IsSpaceCollectible") == true and r:GetAttribute("Available") == true)
 			local isRival = (targetModelArg.Parent == planetsFolder)
 			local isWorldBoss = (targetModelArg:GetAttribute("IsWorldBoss") == true)
-			if isAvailNode or isRival or isWorldBoss then
+			local isBossPylon = (targetModelArg:GetAttribute("IsBossPylon") == true)
+			if isAvailNode or isRival or isWorldBoss or isBossPylon then
 				targetModel = targetModelArg
 				targetRoot = r
 			end
@@ -2539,6 +2615,21 @@ SetDroneTargetEvent.OnServerEvent:Connect(function(
 			end
 		end
 
+		for _, pEntry in ipairs(extraModules.Boss.GetActivePylons()) do
+			local center = pEntry.Root.Position
+			local proj = (center - pPos):Dot(rayDir)
+			if proj > 0 and proj <= (rayLen + 30) then
+				local perpDist = distPointToSegment(center, pPos, rayEnd)
+				local hitRadius = 11
+				if perpDist <= hitRadius and proj < closestDist then
+					closestDist = proj
+					closestModel = pEntry.Model
+					closestRoot = pEntry.Root
+					hitPt = pPos + rayDir * math.max(6, proj - 7)
+				end
+			end
+		end
+
 		local activeBoss = extraModules.Boss.GetActiveBoss()
 		if activeBoss then
 			local center = activeBoss.Position
@@ -2594,7 +2685,9 @@ SetDroneTargetEvent.OnServerEvent:Connect(function(
 
 		for hitModel, info in pairs(hitCounts) do
 			local dealt, destroyed = 0, false
-			if hitModel:GetAttribute("IsWorldBoss") == true then
+			if hitModel:GetAttribute("IsBossPylon") == true then
+				dealt, destroyed = extraModules.Boss.ApplyPylonDamage(player, hitModel, rawPerShotDmg * info.Count)
+			elseif hitModel:GetAttribute("IsWorldBoss") == true then
 				dealt, destroyed = extraModules.Boss.ApplyDamage(player, rawPerShotDmg * info.Count)
 			elseif hitModel.Parent == planetsFolder then
 				local vPlr = findPlayerByPlanetModel(hitModel)
@@ -2690,7 +2783,16 @@ SetDroneTargetEvent.OnServerEvent:Connect(function(
 			local worldPos = clampedAimPos + Vector3.new((math.random() - 0.5) * 6, (math.random() - 0.5) * 4, (math.random() - 0.5) * 6)
 
 			if targetModel and targetRoot then
-				if targetModel:GetAttribute("IsWorldBoss") == true then
+				if targetModel:GetAttribute("IsBossPylon") == true then
+					local _, killed = extraModules.Boss.ApplyPylonDamage(player, targetModel, tapDmg)
+					if not killed and targetRoot.Parent then
+						attachModel = targetModel
+						attachRoot = targetRoot
+						local stickWorld = targetRoot.Position - aimDir * 7
+						localOff = targetRoot.CFrame:PointToObjectSpace(stickWorld)
+						worldPos = stickWorld
+					end
+				elseif targetModel:GetAttribute("IsWorldBoss") == true then
 					local _, killed = extraModules.Boss.ApplyDamage(player, tapDmg)
 					if not killed and targetRoot.Parent then
 						attachModel = targetModel
@@ -2810,7 +2912,9 @@ SetDroneTargetEvent.OnServerEvent:Connect(function(
 	local hitPos = targetRoot.Position
 	local dmg, destroyed = 0, false
 
-	if targetModel:GetAttribute("IsWorldBoss") == true then
+	if targetModel:GetAttribute("IsBossPylon") == true then
+		dmg, destroyed = extraModules.Boss.ApplyPylonDamage(player, targetModel, rawPerDrone)
+	elseif targetModel:GetAttribute("IsWorldBoss") == true then
 		dmg, destroyed = extraModules.Boss.ApplyDamage(player, rawPerDrone)
 	elseif targetModel.Parent == planetsFolder then
 		local vPlr = findPlayerByPlanetModel(targetModel)
@@ -2852,7 +2956,9 @@ SetDroneTargetEvent.OnServerEvent:Connect(function(
 	if dStats.HybridAutoDrones then
 		local autoM, autoR, autoP = findBestAutoTrackTarget(pPos, -aimDir, 220, -1.0, player, nil)
 		if autoM and autoR and autoP and autoM ~= targetModel then
-			if autoM:GetAttribute("IsWorldBoss") == true then
+			if autoM:GetAttribute("IsBossPylon") == true then
+				extraModules.Boss.ApplyPylonDamage(player, autoM, rawPerDrone * 0.35)
+			elseif autoM:GetAttribute("IsWorldBoss") == true then
 				extraModules.Boss.ApplyDamage(player, rawPerDrone * 0.35)
 			elseif autoM.Parent == planetsFolder then
 				local vPlr = findPlayerByPlanetModel(autoM)
@@ -2903,14 +3009,22 @@ DetonateStickyBombsEvent.OnServerEvent:Connect(function(player: Player)
 
 	for _, b in ipairs(bombs) do
 		local blastPos = b.WorldPos
-		if b.TargetRoot and b.TargetRoot.Parent and b.TargetRoot:GetAttribute("Available") == true then
+		if b.TargetRoot and b.TargetRoot.Parent and b.TargetModel and (
+			b.TargetRoot:GetAttribute("Available") == true
+			or b.TargetModel:GetAttribute("IsBossPylon") == true
+			or b.TargetModel:GetAttribute("IsWorldBoss") == true
+			or b.TargetModel.Parent == planetsFolder
+		) then
 			blastPos = b.TargetRoot.CFrame:PointToWorldSpace(b.LocalOffset)
 		end
 
 		local bombDamage = 0
-		-- Always hit attached target first (World Boss, Shape or Rival Planet)
+		-- Always hit attached target first (Boss Pylon, World Boss, Shape or Rival Planet)
 		if b.TargetModel and b.TargetRoot and b.TargetRoot.Parent then
-			if b.TargetModel:GetAttribute("IsWorldBoss") == true then
+			if b.TargetModel:GetAttribute("IsBossPylon") == true then
+				local dealt = extraModules.Boss.ApplyPylonDamage(player, b.TargetModel, b.Damage * comboMult)
+				bombDamage += dealt
+			elseif b.TargetModel:GetAttribute("IsWorldBoss") == true then
 				local dealt = extraModules.Boss.ApplyDamage(player, b.Damage * comboMult)
 				bombDamage += dealt
 			elseif b.TargetModel.Parent == planetsFolder then
@@ -2931,7 +3045,18 @@ DetonateStickyBombsEvent.OnServerEvent:Connect(function(player: Player)
 			end
 		end
 
-		-- AoE Splash across nearby Space Shapes, World Boss & Rival Planets within BlastRadius
+		-- AoE Splash across nearby Space Shapes, Boss Pylons, World Boss & Rival Planets within BlastRadius
+		for _, pEntry in ipairs(extraModules.Boss.GetActivePylons()) do
+			if pEntry.Model ~= b.TargetModel then
+				local pyDist = (pEntry.Root.Position - blastPos).Magnitude
+				if pyDist <= (b.BlastRadius + 11) then
+					local falloff = math.clamp(1.0 - (pyDist / math.max(1, b.BlastRadius + 11)) * 0.4, 0.55, 1.0)
+					local dealt = extraModules.Boss.ApplyPylonDamage(player, pEntry.Model, b.Damage * comboMult * falloff)
+					bombDamage += dealt
+				end
+			end
+		end
+
 		local activeBoss = extraModules.Boss.GetActiveBoss()
 		if activeBoss and activeBoss.Model ~= b.TargetModel then
 			local bDist = (activeBoss.Position - blastPos).Magnitude
@@ -3290,12 +3415,89 @@ extraRemotes.BuyMastery.OnServerEvent:Connect(function(player: Player, upgradeId
 	)
 end)
 
+-- H2G. Daily Login Calendar & Monetization Store Handlers
+extraRemotes.ClaimDailyReward.OnServerEvent:Connect(function(player: Player)
+	local state = playerStates[player]
+	if not state or not state.HasCompletedSetup then
+		return
+	end
+	local ok, reward = extraModules.Prog.ClaimDailyReward(state)
+	if not ok or not reward then
+		NotificationEvent:FireClient(
+			player,
+			"⏰ Daily Reward already claimed today! Return tomorrow to keep your streak!",
+			Color3.fromRGB(255, 165, 75)
+		)
+		return
+	end
+
+	local gemPay = tonumber(reward.Gems) or 0
+	local minPay = tonumber(reward.Minerals) or 0
+	local spinPay = tonumber(reward.Spins) or 0
+	state.Gems += gemPay
+	state.Resources.Minerals += minPay
+	state.FreeSpins = (state.FreeSpins or 0) + spinPay
+
+	local extraTxt = ""
+	if spinPay > 0 then
+		extraTxt ..= string.format(" +%d Spins!", spinPay)
+	end
+	if type(reward.BoosterId) == "string" and (reward.BoosterSecs or 0) > 0 then
+		state.ActiveBoosters[reward.BoosterId] = (state.ActiveBoosters[reward.BoosterId] or 0) + reward.BoosterSecs
+		extraTxt ..= " +15m Hyper Booster!"
+	end
+
+	recalculateRates(player, state)
+	extraRemotes.SoundCue:FireClient(player, (reward.Day == 7) and "SpinJackpot" or "ContractComplete", 1.15)
+	syncStateToClient(player)
+	task.spawn(function()
+		extraModules.Data.SaveProfile(player, state)
+	end)
+
+	NotificationEvent:FireClient(
+		player,
+		string.format("📅 DAY %d CLAIMED (%s)! +%d 💎, +%s Minerals%s", reward.Day, reward.Title, gemPay, PlanetConfig.FormatNumber(minPay), extraTxt),
+		Color3.fromRGB(255, 215, 72)
+	)
+end)
+
+extraRemotes.StorePurchase.OnServerEvent:Connect(function(player: Player, kind: string, itemId: string)
+	local state = playerStates[player]
+	if not state or not state.HasCompletedSetup or type(kind) ~= "string" or type(itemId) ~= "string" then
+		return
+	end
+	extraModules.Store.HandleStoreRequest(player, state, kind, itemId)
+end)
+
+extraModules.Store.Init({
+	GetState = function(plr: Player)
+		return playerStates[plr]
+	end,
+	OnPurchaseGranted = function(plr: Player, st: { [string]: any }, msg: string, isGold: boolean?)
+		recalculateRates(plr, st :: PlayerState)
+		syncStateToClient(plr)
+		extraRemotes.SoundCue:FireClient(plr, "Purchase", 1.15)
+		NotificationEvent:FireClient(
+			plr,
+			msg,
+			isGold and Color3.fromRGB(255, 215, 65) or Color3.fromRGB(165, 210, 255)
+		)
+		task.spawn(function()
+			extraModules.Data.SaveProfile(plr, st)
+		end)
+	end,
+	SummonWorldBoss = function()
+		extraModules.Boss.ForceSpawnNextBoss()
+	end,
+})
+
 -- Start Cosmic World Boss Cycle (Solar Dreadnought & Void Leviathan)
 extraModules.Boss.Start({
 	SyncRemote = extraRemotes.BossEventSync,
 	NotificationRemote = NotificationEvent,
 	SoundCueRemote = extraRemotes.SoundCue,
 	DroneBeamFXRemote = DroneBeamFXEvent,
+	BossTelegraphRemote = extraRemotes.BossTelegraphFX,
 	IsPlayerInArena = function(plr: Player): boolean
 		local st = playerStates[plr]
 		return st ~= nil and st.InSpaceArena == true
@@ -3326,6 +3528,34 @@ extraModules.Boss.Start({
 		if (st.TutorialStep or 1) == 7 and not st.TutorialCompleted and extraModules.AdvanceTutorial then
 			extraModules.AdvanceTutorial(plr, st, "ClaimContract")
 		end
+	end,
+	OnPylonDestroyed = function(attacker: Player?, remainingPylons: number, _pos: Vector3)
+		if attacker then
+			local st = playerStates[attacker]
+			if st then
+				st.Gems += 25
+				grantPlayerXP(attacker, st, 150)
+				syncStateToClient(attacker)
+			end
+		end
+		extraRemotes.SoundCue:FireAllClients("ExplosionBig", 1.0)
+		local attackerName = attacker and attacker.DisplayName or "Arena Fleet"
+		if remainingPylons <= 0 then
+			NotificationEvent:FireAllClients(
+				string.format("🔥 %s SHATTERED ALL 6 SHIELD PYLONS! BOSS CORE TAKES +35%% BONUS DMG!", attackerName),
+				Color3.fromRGB(75, 245, 255)
+			)
+		else
+			NotificationEvent:FireAllClients(
+				string.format("🛡️ %s shattered a Boss Shield Pylon! (%d/6 shields remaining)", attackerName, remainingPylons),
+				Color3.fromRGB(95, 225, 255)
+			)
+		end
+		extraRemotes.KillFeed:FireAllClients({
+			Kind = "Pylon",
+			Killer = attackerName,
+			Victim = string.format("Boss Pylon (%d left)", remainingPylons),
+		})
 	end,
 	OnBossDefeated = function(killer: Player?, tmpl: any, contributions: { [number]: number }, totalDmg: number)
 		for uid, dmg in pairs(contributions) do
@@ -3359,6 +3589,11 @@ extraModules.Boss.Start({
 			string.format("🏆 %s vanquished %s at Center Nest!", kName, tmpl.Name),
 			Color3.fromRGB(255, 220, 75)
 		)
+		extraRemotes.KillFeed:FireAllClients({
+			Kind = "Boss",
+			Killer = kName,
+			Victim = tmpl.Name,
+		})
 	end,
 })
 
@@ -4189,9 +4424,10 @@ task.spawn(function()
 		local board: { { UserId: number, Name: string, Level: number, Score: number, ClassName: string, Kills: number } } = {}
 		for player, state in pairs(playerStates) do
 			local cDef = PlanetConfig.Companions[state.DronePathClassId or "BasicDrone"]
+			local isVip = (state.OwnedGamepasses and state.OwnedGamepasses.VIPCommander == true)
 			table.insert(board, {
 				UserId = player.UserId,
-				Name = player.DisplayName,
+				Name = (isVip and "[VIP] " or "") .. player.DisplayName,
 				Level = state.Level or 1,
 				Score = math.max(state.TotalScore or 0, state.PlanetValueScore or 0),
 				ClassName = cDef and cDef.Name or "Basic",

@@ -117,6 +117,10 @@ function ProgressionManager.InitPlayerProgression(state: { [string]: any })
 	state.LastComboTime = 0
 	state.ComboMult = 1.0
 	state.Killstreak = 0
+	state.DailyStreak = tonumber(state.DailyStreak) or 0
+	state.LastDailyClaimDay = tonumber(state.LastDailyClaimDay) or 0
+	state.OwnedGamepasses = state.OwnedGamepasses or {}
+	state.TotalKills = tonumber(state.TotalKills) or 0
 end
 
 function ProgressionManager.RegisterComboHit(state: { [string]: any }, now: number): number
@@ -246,6 +250,58 @@ function ProgressionManager.GetMasteryMultipliers(state: { [string]: any }): { X
 		MaxHP = 1.0 + hpLv * PlanetConfig.StarMasteryUpgrades.HullPlating.BonusPerLevel,
 		Speed = 1.0 + spdLv * PlanetConfig.StarMasteryUpgrades.WarpThrusters.BonusPerLevel,
 	}
+end
+
+function ProgressionManager.GetUtcDayIndex(): number
+	return math.floor(os.time() / 86400)
+end
+
+function ProgressionManager.GetDailyCalendarStatus(state: { [string]: any }): {
+	CanClaimToday: boolean,
+	NextDayIndex: number,
+	Streak: number,
+	SecondsUntilReset: number,
+}
+	local nowSec = os.time()
+	local today = math.floor(nowSec / 86400)
+	local lastDay = tonumber(state.LastDailyClaimDay) or 0
+	local streak = tonumber(state.DailyStreak) or 0
+	local canClaim = (today > lastDay)
+	local nextDayIdx = 1
+	if canClaim then
+		if lastDay > 0 and (today - lastDay) == 1 then
+			nextDayIdx = (streak % 7) + 1
+		else
+			nextDayIdx = 1
+		end
+	else
+		nextDayIdx = math.max(1, ((streak - 1) % 7) + 1)
+	end
+	local secsUntilReset = math.max(0, (today + 1) * 86400 - nowSec)
+	return {
+		CanClaimToday = canClaim,
+		NextDayIndex = nextDayIdx,
+		Streak = streak,
+		SecondsUntilReset = secsUntilReset,
+	}
+end
+
+function ProgressionManager.ClaimDailyReward(state: { [string]: any }): (boolean, any?)
+	local status = ProgressionManager.GetDailyCalendarStatus(state)
+	if not status.CanClaimToday then
+		return false, nil
+	end
+	local rewards = PlanetConfig.DailyLoginRewards or {}
+	local today = ProgressionManager.GetUtcDayIndex()
+	local lastDay = tonumber(state.LastDailyClaimDay) or 0
+	if lastDay > 0 and (today - lastDay) == 1 then
+		state.DailyStreak = (tonumber(state.DailyStreak) or 0) + 1
+	else
+		state.DailyStreak = 1
+	end
+	state.LastDailyClaimDay = today
+	local dayIdx = ((state.DailyStreak - 1) % math.max(1, #rewards)) + 1
+	return true, rewards[dayIdx]
 end
 
 return ProgressionManager

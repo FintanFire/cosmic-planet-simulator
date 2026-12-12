@@ -19,16 +19,30 @@ export type BossTarget = {
 	Position: Vector3,
 }
 
+export type PylonEntry = {
+	Index: number,
+	Model: Model,
+	Root: BasePart,
+	Crystal: BasePart,
+	HPFill: Frame,
+	HP: number,
+	MaxHP: number,
+	BaseDir: Vector3,
+	Alive: boolean,
+}
+
 type BossHooks = {
 	SyncRemote: RemoteEvent,
 	NotificationRemote: RemoteEvent,
 	SoundCueRemote: RemoteEvent,
 	DroneBeamFXRemote: RemoteEvent,
+	BossTelegraphRemote: RemoteEvent,
 	IsPlayerInArena: (Player) -> boolean,
 	GetPlayerPlanetPos: (Player) -> Vector3?,
 	GetPlayerPlanetModel: (Player) -> Model?,
 	DamagePlayer: (Player, number, string) -> (),
 	OnPlayerHitBoss: (Player, number) -> (),
+	OnPylonDestroyed: (attacker: Player?, remainingPylons: number, pos: Vector3) -> (),
 	OnBossDefeated: (killer: Player?, template: any, contributions: { [number]: number }, totalDmg: number) -> (),
 }
 
@@ -38,6 +52,7 @@ local WARNING_SEC = 15
 local ACTIVE_DURATION_SEC = 150
 local CENTER_POS = Vector3.new(0, 48, 0)
 local ORBIT_RADIUS = 178
+local PYLON_MAX_HP = 850
 
 local state = {
 	Phase = "Cooldown" :: "Cooldown" | "Warning" | "Active",
@@ -47,6 +62,7 @@ local state = {
 	Root = nil :: BasePart?,
 	CoreGlow = nil :: BasePart?,
 	Rings = {} :: { BasePart },
+	Pylons = {} :: { PylonEntry },
 	BillboardHPFill = nil :: Frame?,
 	BillboardHPLabel = nil :: TextLabel?,
 	HP = 0,
@@ -54,6 +70,7 @@ local state = {
 	Angle = 0,
 	Position = CENTER_POS + Vector3.new(ORBIT_RADIUS, 0, 0),
 	AttackCooldown = 3.5,
+	AttackCycle = 0,
 	DamageByPlayer = {} :: { [number]: number },
 	LastSyncAt = 0,
 }
@@ -90,8 +107,35 @@ local function destroyBossModel()
 	state.Root = nil
 	state.CoreGlow = nil
 	state.Rings = {}
+	state.Pylons = {}
 	state.BillboardHPFill = nil
 	state.BillboardHPLabel = nil
+end
+
+local function countAlivePylons(): number
+	local alive = 0
+	for _, p in ipairs(state.Pylons) do
+		if p.Alive then
+			alive += 1
+		end
+	end
+	return alive
+end
+
+local function updateBossBillboard()
+	local alive = countAlivePylons()
+	if state.BillboardHPFill then
+		state.BillboardHPFill.Size = UDim2.fromScale(math.clamp(state.HP / math.max(1, state.MaxHP), 0, 1), 1)
+	end
+	if state.BillboardHPLabel then
+		local shieldTag = (alive > 0) and string.format("🛡️ %d/6", alive) or "🔥 BROKEN!"
+		state.BillboardHPLabel.Text = string.format(
+			"%s / %s HP  •  %s",
+			PlanetConfig.FormatNumber(state.HP),
+			PlanetConfig.FormatNumber(state.MaxHP),
+			shieldTag
+		)
+	end
 end
 
 local function spawnBossModel(template: any)
@@ -113,6 +157,7 @@ local function spawnBossModel(template: any)
 	local startPos = CENTER_POS + Vector3.new(ORBIT_RADIUS, 0, 0)
 	state.Position = startPos
 	state.Angle = 0
+	state.AttackCycle = 0
 
 	local root = makeBossPart({
 		Name = "BossRoot",
@@ -138,29 +183,98 @@ local function spawnBossModel(template: any)
 	})
 	state.CoreGlow = core
 
-	-- Armored Octahedron Pylons
-	for _, dir in ipairs({
+	-- 6 Destructible Weakpoint Shield Pylons Orbiting Boss Core!
+	state.Pylons = {}
+	local pylonDirs = {
 		Vector3.new(1, 0, 0),
 		Vector3.new(-1, 0, 0),
-		Vector3.new(0, 1, 0),
-		Vector3.new(0, -1, 0),
 		Vector3.new(0, 0, 1),
 		Vector3.new(0, 0, -1),
-	}) do
-		makeBossPart({
-			Name = "BossPylon",
-			Size = Vector3.new(7, 7, 7),
-			CFrame = CFrame.lookAt(startPos + dir * 13.5, startPos + dir * 24) * CFrame.Angles(math.rad(45), math.rad(45), 0),
-			Color = coreCol:Lerp(Color3.fromRGB(30, 34, 48), 0.45),
+		Vector3.new(0.7, 0.7, 0).Unit,
+		Vector3.new(-0.7, -0.7, 0).Unit,
+	}
+	for idx, dir in ipairs(pylonDirs) do
+		local pPos = startPos + dir * 22
+		local pModel = Instance.new("Model")
+		pModel.Name = "BossPylon_" .. idx
+		pModel:SetAttribute("IsBossPylon", true)
+		pModel:SetAttribute("PylonIndex", idx)
+		pModel:SetAttribute("HP", PYLON_MAX_HP)
+		pModel:SetAttribute("MaxHP", PYLON_MAX_HP)
+
+		local pShell = makeBossPart({
+			Name = "PylonArmor",
+			Size = Vector3.new(8.5, 8.5, 8.5),
+			CFrame = CFrame.lookAt(pPos, pPos + dir * 10) * CFrame.Angles(math.rad(45), math.rad(45), 0),
+			Color = darkArmor,
 			Material = Enum.Material.Basalt,
-			Parent = m,
+			Parent = pModel,
+		})
+		pModel.PrimaryPart = pShell
+
+		local pCrystal = makeBossPart({
+			Name = "PylonWeakCore",
+			Shape = Enum.PartType.Ball,
+			Size = Vector3.new(5.2, 5.2, 5.2),
+			CFrame = CFrame.new(pPos + dir * 2.5),
+			Color = Color3.fromRGB(56, 235, 255),
+			Material = Enum.Material.Neon,
+			Parent = pModel,
+		})
+
+		local pBB = Instance.new("BillboardGui")
+		pBB.Name = "PylonHPGui"
+		pBB.Size = UDim2.new(0, 96, 0, 22)
+		pBB.StudsOffset = Vector3.new(0, 7.5, 0)
+		pBB.AlwaysOnTop = false
+		pBB.MaxDistance = 420
+		pBB.Adornee = pShell
+		pBB.Parent = pShell
+
+		local pTrack = Instance.new("Frame")
+		pTrack.Size = UDim2.fromScale(1, 0.52)
+		pTrack.Position = UDim2.fromScale(0, 0.48)
+		pTrack.BackgroundColor3 = Color3.fromRGB(16, 22, 38)
+		pTrack.Parent = pBB
+		local pc = Instance.new("UICorner")
+		pc.CornerRadius = UDim.new(0, 4)
+		pc.Parent = pTrack
+
+		local pFill = Instance.new("Frame")
+		pFill.Size = UDim2.fromScale(1, 1)
+		pFill.BackgroundColor3 = Color3.fromRGB(56, 235, 255)
+		pFill.Parent = pTrack
+		local pfc = Instance.new("UICorner")
+		pfc.CornerRadius = UDim.new(0, 4)
+		pfc.Parent = pFill
+
+		local pLbl = Instance.new("TextLabel")
+		pLbl.Size = UDim2.fromScale(1, 0.48)
+		pLbl.BackgroundTransparency = 1
+		pLbl.Text = "PYLON"
+		pLbl.TextColor3 = Color3.fromRGB(145, 242, 255)
+		pLbl.Font = Enum.Font.GothamBlack
+		pLbl.TextSize = 9
+		pLbl.Parent = pBB
+
+		pModel.Parent = m
+		table.insert(state.Pylons, {
+			Index = idx,
+			Model = pModel,
+			Root = pShell,
+			Crystal = pCrystal,
+			HPFill = pFill,
+			HP = PYLON_MAX_HP,
+			MaxHP = PYLON_MAX_HP,
+			BaseDir = dir,
+			Alive = true,
 		})
 	end
 
 	-- Triple Counter-Rotating Plasma Halo Rings
 	state.Rings = {}
 	for rIdx = 1, 3 do
-		local ringDiam = 34 + rIdx * 8
+		local ringDiam = 36 + rIdx * 8
 		local ringPart = makeBossPart({
 			Name = "BossShieldRing_" .. rIdx,
 			Shape = Enum.PartType.Cylinder,
@@ -177,8 +291,8 @@ local function spawnBossModel(template: any)
 	-- World Boss Billboard Overhead Sign
 	local bb = Instance.new("BillboardGui")
 	bb.Name = "BossOverheadGui"
-	bb.Size = UDim2.new(0, 280, 0, 62)
-	bb.StudsOffset = Vector3.new(0, 26, 0)
+	bb.Size = UDim2.new(0, 300, 0, 64)
+	bb.StudsOffset = Vector3.new(0, 28, 0)
 	bb.AlwaysOnTop = true
 	bb.MaxDistance = 1200
 	bb.LightInfluence = 0
@@ -209,7 +323,7 @@ local function spawnBossModel(template: any)
 	titleLbl.Parent = bg
 
 	local barTrack = Instance.new("Frame")
-	barTrack.Size = UDim2.new(1, -16, 0, 22)
+	barTrack.Size = UDim2.new(1, -16, 0, 24)
 	barTrack.Position = UDim2.new(0, 8, 0, 32)
 	barTrack.BackgroundColor3 = Color3.fromRGB(30, 20, 36)
 	barTrack.Parent = bg
@@ -229,14 +343,14 @@ local function spawnBossModel(template: any)
 	local hpLbl = Instance.new("TextLabel")
 	hpLbl.Size = UDim2.fromScale(1, 1)
 	hpLbl.BackgroundTransparency = 1
-	hpLbl.Text = string.format("%s / %s HP", PlanetConfig.FormatNumber(template.MaxHP), PlanetConfig.FormatNumber(template.MaxHP))
 	hpLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
 	hpLbl.Font = Enum.Font.GothamBlack
-	hpLbl.TextSize = 12
+	hpLbl.TextSize = 11
 	hpLbl.ZIndex = 2
 	hpLbl.Parent = barTrack
 	state.BillboardHPLabel = hpLbl
 
+	updateBossBillboard()
 	m.Parent = Workspace
 	state.Model = m
 end
@@ -252,6 +366,8 @@ function WorldEventsManager.GetSyncPayload(): { [string]: any }
 		BossTitle = tmpl and tmpl.Title or "Cosmic Titan",
 		HP = math.max(0, math.floor(state.HP)),
 		MaxHP = math.max(1, state.MaxHP),
+		AlivePylons = countAlivePylons(),
+		TotalPylons = 6,
 		Position = state.Position,
 		DamageByPlayer = state.DamageByPlayer,
 	}
@@ -280,6 +396,19 @@ function WorldEventsManager.GetActiveBoss(): BossTarget?
 	}
 end
 
+function WorldEventsManager.GetActivePylons(): { PylonEntry }
+	if state.Phase ~= "Active" or not state.Model or not state.Model.Parent then
+		return {}
+	end
+	local list: { PylonEntry } = {}
+	for _, p in ipairs(state.Pylons) do
+		if p.Alive and p.Model and p.Model.Parent then
+			table.insert(list, p)
+		end
+	end
+	return list
+end
+
 function WorldEventsManager.ForceSpawnNextBoss()
 	if state.Phase == "Active" then
 		return
@@ -289,11 +418,57 @@ function WorldEventsManager.ForceSpawnNextBoss()
 	broadcastSync()
 end
 
+function WorldEventsManager.ApplyPylonDamage(attacker: Player?, pylonModel: Model, rawDmg: number): (number, boolean)
+	if state.Phase ~= "Active" or not state.Model then
+		return 0, false
+	end
+	local entry: PylonEntry? = nil
+	for _, p in ipairs(state.Pylons) do
+		if p.Model == pylonModel and p.Alive then
+			entry = p
+			break
+		end
+	end
+	if not entry then
+		return 0, false
+	end
+
+	local dmg = math.max(1, math.floor(rawDmg + 0.5))
+	entry.HP = math.max(0, entry.HP - dmg)
+	entry.Model:SetAttribute("HP", entry.HP)
+	entry.HPFill.Size = UDim2.fromScale(math.clamp(entry.HP / math.max(1, entry.MaxHP), 0, 1), 1)
+
+	if attacker then
+		state.DamageByPlayer[attacker.UserId] = (state.DamageByPlayer[attacker.UserId] or 0) + dmg
+		if activeHooks and activeHooks.OnPlayerHitBoss then
+			activeHooks.OnPlayerHitBoss(attacker, dmg)
+		end
+	end
+
+	local shattered = (entry.HP <= 0)
+	if shattered then
+		entry.Alive = false
+		local shatteredPos = entry.Root.Position
+		if entry.Model and entry.Model.Parent then
+			entry.Model:Destroy()
+		end
+		updateBossBillboard()
+		if activeHooks and activeHooks.OnPylonDestroyed then
+			activeHooks.OnPylonDestroyed(attacker, countAlivePylons(), shatteredPos)
+		end
+		broadcastSync()
+	end
+
+	return dmg, shattered
+end
+
 function WorldEventsManager.ApplyDamage(attacker: Player?, rawDmg: number): (number, boolean)
 	if state.Phase ~= "Active" or not state.Model or state.HP <= 0 then
 		return 0, false
 	end
-	local dmg = math.max(1, math.floor(rawDmg + 0.5))
+	local alivePylons = countAlivePylons()
+	local shieldFactor = math.clamp(1.35 - alivePylons * 0.116, 0.65, 1.35)
+	local dmg = math.max(1, math.floor(rawDmg * shieldFactor + 0.5))
 	state.HP = math.max(0, state.HP - dmg)
 
 	if attacker then
@@ -303,16 +478,7 @@ function WorldEventsManager.ApplyDamage(attacker: Player?, rawDmg: number): (num
 		end
 	end
 
-	if state.BillboardHPFill then
-		state.BillboardHPFill.Size = UDim2.fromScale(math.clamp(state.HP / math.max(1, state.MaxHP), 0, 1), 1)
-	end
-	if state.BillboardHPLabel then
-		state.BillboardHPLabel.Text = string.format(
-			"%s / %s HP",
-			PlanetConfig.FormatNumber(state.HP),
-			PlanetConfig.FormatNumber(state.MaxHP)
-		)
-	end
+	updateBossBillboard()
 
 	if state.HP <= 0 then
 		local templates = PlanetConfig.WorldBossTemplates or {}
@@ -375,7 +541,7 @@ function WorldEventsManager.Start(hooks: BossHooks)
 				state.AttackCooldown = 3.0
 				spawnBossModel(tmpl)
 				hooks.NotificationRemote:FireAllClients(
-					string.format("🔥 WORLD BOSS ACTIVE: Defeat %s at Center Nest for massive XP & Gems!", tmpl.Name),
+					string.format("🔥 WORLD BOSS ACTIVE: Shatter 6 Shield Pylons & defeat %s!", tmpl.Name),
 					Color3.fromRGB(255, 92, 92)
 				)
 				hooks.SoundCueRemote:FireAllClients("BossWarning", 1.1)
@@ -387,7 +553,7 @@ function WorldEventsManager.Start(hooks: BossHooks)
 			return
 		end
 
-		-- Active Boss Phase: Orbit & Rotate Rings + Telegraphed Barrage
+		-- Active Boss Phase: Orbit & Rotate Rings + Dodgable Telegraphed Barrage
 		if state.Phase == "Active" then
 			if state.Countdown <= 0 then
 				destroyBossModel()
@@ -413,10 +579,18 @@ function WorldEventsManager.Start(hooks: BossHooks)
 			state.Position = targetPos
 
 			if state.Model and state.Root then
-				-- Translate core parts and gently spin shield rings
 				for _, child in ipairs(state.Model:GetChildren()) do
 					if child:IsA("BasePart") then
 						child.CFrame = child.CFrame + deltaMove
+					end
+				end
+				for _, p in ipairs(state.Pylons) do
+					if p.Alive and p.Model and p.Model.Parent then
+						local spinCF = CFrame.Angles(0, state.Angle * 1.4, 0)
+						local dirWorld = spinCF:VectorToWorldSpace(p.BaseDir)
+						local pPos = state.Position + dirWorld * 22
+						p.Root.CFrame = CFrame.lookAt(pPos, pPos + dirWorld * 10) * CFrame.Angles(math.rad(45), math.rad(45), 0)
+						p.Crystal.CFrame = CFrame.new(pPos + dirWorld * 2.5)
 					end
 				end
 				for rIdx, ring in ipairs(state.Rings) do
@@ -427,39 +601,89 @@ function WorldEventsManager.Start(hooks: BossHooks)
 				end
 			end
 
-			-- Boss Plasma Attack against nearby in-arena players every 4.2s
+			-- Telegraphed Dodgable Boss Strikes every 4.5s (1.6s dodge window!)
 			state.AttackCooldown -= dt
 			if state.AttackCooldown <= 0 then
-				state.AttackCooldown = 4.2
+				state.AttackCooldown = 4.5
+				state.AttackCycle += 1
 				local tmpl = templates[state.TemplateIdx] or templates[1]
+				local coreCol = resolveColor(tmpl.CoreColor, Color3.fromRGB(255, 145, 38))
 				local ringCol = resolveColor(tmpl.RingColor, Color3.fromRGB(255, 145, 58))
-				local hitsSent = 0
-				for _, plr in ipairs(Players:GetPlayers()) do
-					if hooks.IsPlayerInArena(plr) then
-						local pPos = hooks.GetPlayerPlanetPos(plr)
-						if pPos and (pPos - state.Position).Magnitude <= 235 then
-							hitsSent += 1
-							local pModel = hooks.GetPlayerPlanetModel(plr)
-							local shotDir = (pPos - state.Position)
-							local dirUnit = (shotDir.Magnitude > 0.1) and shotDir.Unit or Vector3.new(0, 0, -1)
-							hooks.DroneBeamFXRemote:FireAllClients(-999, pModel, tmpl.AttackDamage, false, pPos, {
-								Style = "HeavySlug",
-								DroneUid = "WorldBoss",
-								BeamColor = ringCol,
-								BulletRadius = 3.2,
-								BulletSpeed = 165,
-								OriginPos = state.Position,
-								Bullets = {
-									{
-										Dir = dirUnit,
-										HitPos = pPos,
-										TargetModel = pModel,
-									},
-								},
-							})
-							hooks.DamagePlayer(plr, tmpl.AttackDamage, tmpl.Name)
-							if hitsSent >= 2 then
-								break
+
+				if state.AttackCycle % 3 == 0 then
+					-- Nova Shockwave Telegraph (1.8s warning ring around Boss!)
+					local novaRadius = 135
+					hooks.BossTelegraphRemote:FireAllClients({
+						Kind = "NovaRing",
+						Pos = state.Position,
+						Radius = novaRadius,
+						Duration = 1.8,
+						Color = coreCol,
+					})
+					task.delay(1.8, function()
+						if state.Phase ~= "Active" then
+							return
+						end
+						local blastOrigin = state.Position
+						for _, plr in ipairs(Players:GetPlayers()) do
+							if hooks.IsPlayerInArena(plr) then
+								local curPos = hooks.GetPlayerPlanetPos(plr)
+								if curPos and (curPos - blastOrigin).Magnitude <= novaRadius then
+									hooks.DamagePlayer(plr, math.floor(tmpl.AttackDamage * 1.35), tmpl.Name)
+								end
+							end
+						end
+					end)
+				else
+					-- Targeted Plasma Strikes (1.6s red danger zone players can Shift-boost out of!)
+					local hitsSent = 0
+					for _, plr in ipairs(Players:GetPlayers()) do
+						if hooks.IsPlayerInArena(plr) then
+							local pPos = hooks.GetPlayerPlanetPos(plr)
+							if pPos and (pPos - state.Position).Magnitude <= 265 then
+								hitsSent += 1
+								local snapPos = pPos
+								local strikeRadius = 44
+								hooks.BossTelegraphRemote:FireAllClients({
+									Kind = "PlasmaStrike",
+									Pos = snapPos,
+									Radius = strikeRadius,
+									Duration = 1.6,
+									Color = ringCol,
+								})
+								task.delay(1.6, function()
+									if state.Phase ~= "Active" then
+										return
+									end
+									local pModel = hooks.GetPlayerPlanetModel(plr)
+									local shotDir = (snapPos - state.Position)
+									local dirUnit = (shotDir.Magnitude > 0.1) and shotDir.Unit or Vector3.new(0, 0, -1)
+									hooks.DroneBeamFXRemote:FireAllClients(-999, nil, 0, false, snapPos, {
+										Style = "HeavySlug",
+										DroneUid = "WorldBoss",
+										BeamColor = ringCol,
+										BulletRadius = 3.6,
+										BulletSpeed = 240,
+										OriginPos = state.Position,
+										Bullets = {
+											{
+												Dir = dirUnit,
+												HitPos = snapPos,
+												TargetModel = nil,
+											},
+										},
+									})
+									if hooks.IsPlayerInArena(plr) then
+										local curPos = hooks.GetPlayerPlanetPos(plr)
+										if curPos and (curPos - snapPos).Magnitude <= strikeRadius then
+											hooks.DamagePlayer(plr, tmpl.AttackDamage, tmpl.Name)
+										end
+									end
+									_ = pModel
+								end)
+								if hitsSent >= 2 then
+									break
+								end
 							end
 						end
 					end

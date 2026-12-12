@@ -53,6 +53,10 @@ local diepHUD: { [string]: any } = {
 	BuyMastery = Remotes:WaitForChild("BuyMastery") :: RemoteEvent,
 	BossEventSync = Remotes:WaitForChild("BossEventSync") :: RemoteEvent,
 	SoundCue = Remotes:WaitForChild("SoundCue") :: RemoteEvent,
+	ClaimDailyReward = Remotes:WaitForChild("ClaimDailyReward") :: RemoteEvent,
+	StorePurchase = Remotes:WaitForChild("StorePurchase") :: RemoteEvent,
+	KillFeed = Remotes:WaitForChild("KillFeed") :: RemoteEvent,
+	BossTelegraphFX = Remotes:WaitForChild("BossTelegraphFX") :: RemoteEvent,
 	WasInSpaceArena = false,
 	WasBoosting = false,
 	LastBoostSfx = 0,
@@ -1539,25 +1543,27 @@ do
 
 	local topCategoryDefs = {
 		{ Order = 1, Key = "Drones", Label = "DRONES", Title = "DRONE SHOP" },
-		{ Order = 2, Key = "DronePath", Label = "CLASS PATH", Title = "DIEP.IO DRONE PATH" },
-		{ Order = 3, Key = "PlanetValue", Label = "ATTRIBUTES", Title = "8-STAT ATTRIBUTES" },
+		{ Order = 2, Key = "DronePath", Label = "CLASS", Title = "DIEP.IO DRONE PATH" },
+		{ Order = 3, Key = "PlanetValue", Label = "STATS", Title = "8-STAT ATTRIBUTES" },
 		{ Order = 4, Key = "Contracts", Label = "CONTRACTS", Title = "CONTRACTS & STAR MASTERY" },
-		{ Order = 5, Key = "PlanetSkins", Label = "SKINS", Title = "PLANET SKINS" },
-		{ Order = 6, Key = "SpinWheel", Label = "SPIN", Title = "LUCKY SPIN WHEEL" },
-		{ Order = 7, Key = "BoostsRewards", Label = "CODES", Title = "CODES & REWARDS" },
-		{ Order = 8, Key = "WarpAscend", Label = "STATIONS", Title = "STATIONS & WARP" },
-		{ Order = 9, Key = "Settings", Label = "SETTINGS", Title = "SETTINGS & CREDITS" },
+		{ Order = 5, Key = "DailyRewards", Label = "DAILY", Title = "7-DAY DAILY REWARDS" },
+		{ Order = 6, Key = "Store", Label = "STORE", Title = "COSMIC STORE & GAMEPASSES" },
+		{ Order = 7, Key = "PlanetSkins", Label = "SKINS", Title = "PLANET SKINS" },
+		{ Order = 8, Key = "SpinWheel", Label = "SPIN", Title = "LUCKY SPIN WHEEL" },
+		{ Order = 9, Key = "BoostsRewards", Label = "CODES", Title = "CODES & REWARDS" },
+		{ Order = 10, Key = "WarpAscend", Label = "STATIONS", Title = "STATIONS & WARP" },
+		{ Order = 11, Key = "Settings", Label = "SETTINGS", Title = "SETTINGS & CREDITS" },
 	}
 
 	for _, cDef in ipairs(topCategoryDefs) do
 		local tBtn = Instance.new("TextButton")
 		tBtn.LayoutOrder = cDef.Order
-		tBtn.Size = UDim2.new(0, 86, 0, 36)
+		tBtn.Size = UDim2.new(0, 68, 0, 34)
 		tBtn.BackgroundColor3 = Color3.fromRGB(64, 82, 102)
 		tBtn.Text = cDef.Label
 		tBtn.TextColor3 = Color3.fromRGB(244, 248, 255)
 		tBtn.Font = Enum.Font.GothamBlack
-		tBtn.TextSize = 11
+		tBtn.TextSize = 10
 		tBtn.Parent = topCategoryBar
 		addCorner(tBtn, 10)
 		addBorderStroke(tBtn, UITheme.Outline, 3.0)
@@ -1630,6 +1636,9 @@ toggleTab = function(tabKey: string, titleText: string)
 	modalFrame.Visible = true
 	if diepHUD.RefreshContractsAndMastery then
 		diepHUD.RefreshContractsAndMastery()
+	end
+	if diepHUD.RefreshDailyAndStore then
+		diepHUD.RefreshDailyAndStore()
 	end
 	if updateDiepEvoBanner then
 		updateDiepEvoBanner()
@@ -2389,6 +2398,376 @@ do
 					ui.Btn.Text = string.format("UPGRADE (%s💎 + %s Ore)", PlanetConfig.FormatNumber(gemCost), PlanetConfig.FormatNumber(minCost))
 					UITheme.StyleBevelButton(ui.Btn, canAfford and "Gold" or "Slate", 9)
 				end
+			end
+		end
+	end
+end
+
+-- BUILD 7-DAY DAILY LOGIN CALENDAR & COSMIC STORE / GAMEPASS TABS
+do
+	local dailyPage = createTabPage("DailyRewards")
+	local dPad = Instance.new("UIPadding")
+	dPad.PaddingTop = UDim.new(0, 8)
+	dPad.PaddingBottom = UDim.new(0, 12)
+	dPad.PaddingLeft = UDim.new(0, 8)
+	dPad.PaddingRight = UDim.new(0, 8)
+	dPad.Parent = dailyPage
+
+	local dList = Instance.new("UIListLayout")
+	dList.Padding = UDim.new(0, 10)
+	dList.SortOrder = Enum.SortOrder.LayoutOrder
+	dList.Parent = dailyPage
+
+	local dailyHdrCard = Instance.new("Frame")
+	dailyHdrCard.LayoutOrder = 1
+	dailyHdrCard.Size = UDim2.new(1, -6, 0, 68)
+	dailyHdrCard.Parent = dailyPage
+	UITheme.StyleSlatePanel(dailyHdrCard, 12)
+
+	local dailyStreakLbl = Instance.new("TextLabel")
+	dailyStreakLbl.Size = UDim2.new(1, -240, 0, 26)
+	dailyStreakLbl.Position = UDim2.new(0, 14, 0, 8)
+	dailyStreakLbl.BackgroundTransparency = 1
+	dailyStreakLbl.Text = "🔥 LOGIN STREAK: 0 DAYS • DAY 7 JACKPOT: +500 💎 & 3 SPINS!"
+	dailyStreakLbl.TextColor3 = Color3.fromRGB(255, 224, 92)
+	dailyStreakLbl.Font = Enum.Font.GothamBlack
+	dailyStreakLbl.TextSize = 13
+	dailyStreakLbl.TextXAlignment = Enum.TextXAlignment.Left
+	dailyStreakLbl.Parent = dailyHdrCard
+
+	local dailyResetLbl = Instance.new("TextLabel")
+	dailyResetLbl.Size = UDim2.new(1, -240, 0, 20)
+	dailyResetLbl.Position = UDim2.new(0, 14, 0, 36)
+	dailyResetLbl.BackgroundTransparency = 1
+	dailyResetLbl.Text = "⏰ Resets daily at 00:00 UTC • Keep logging in to grow your streak!"
+	dailyResetLbl.TextColor3 = Color3.fromRGB(165, 210, 245)
+	dailyResetLbl.Font = Enum.Font.GothamBold
+	dailyResetLbl.TextSize = 11
+	dailyResetLbl.TextXAlignment = Enum.TextXAlignment.Left
+	dailyResetLbl.Parent = dailyHdrCard
+
+	local dailyClaimBtn = Instance.new("TextButton")
+	dailyClaimBtn.Size = UDim2.new(0, 210, 0, 44)
+	dailyClaimBtn.Position = UDim2.new(1, -222, 0.5, -22)
+	dailyClaimBtn.Text = "✨ CLAIM TODAY!"
+	dailyClaimBtn.Font = Enum.Font.GothamBlack
+	dailyClaimBtn.TextSize = 13
+	dailyClaimBtn.Parent = dailyHdrCard
+	UITheme.StyleBevelButton(dailyClaimBtn, "Gold", 10)
+	dailyClaimBtn.MouseButton1Click:Connect(function()
+		diepHUD.PlayAudio("UIClick")
+		diepHUD.ClaimDailyReward:FireServer()
+	end)
+
+	local dailyGridHolder = Instance.new("Frame")
+	dailyGridHolder.LayoutOrder = 2
+	dailyGridHolder.Size = UDim2.new(1, -6, 0, 290)
+	dailyGridHolder.BackgroundTransparency = 1
+	dailyGridHolder.Parent = dailyPage
+
+	local dGrid = Instance.new("UIGridLayout")
+	dGrid.CellSize = UDim2.new(0, 192, 0, 136)
+	dGrid.CellPadding = UDim2.new(0, 10, 0, 10)
+	dGrid.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	dGrid.SortOrder = Enum.SortOrder.LayoutOrder
+	dGrid.Parent = dailyGridHolder
+
+	local dailyCardsUI: { [number]: { Stroke: UIStroke, StatusLbl: TextLabel, Card: Frame } } = {}
+	for _, rSpec in ipairs(PlanetConfig.DailyLoginRewards or {}) do
+		local cArr = rSpec.Color or { 95, 205, 255 }
+		local col = Color3.fromRGB(cArr[1], cArr[2], cArr[3])
+		local card = Instance.new("Frame")
+		card.LayoutOrder = rSpec.Day
+		card.BackgroundColor3 = Color3.fromRGB(18, 28, 48)
+		card.Parent = dailyGridHolder
+		addCorner(card, 11)
+		local cStroke = addBorderStroke(card, col, 2.2)
+
+		local dayTag = Instance.new("TextLabel")
+		dayTag.Size = UDim2.new(1, -16, 0, 20)
+		dayTag.Position = UDim2.new(0, 8, 0, 8)
+		dayTag.BackgroundTransparency = 1
+		dayTag.Text = (rSpec.Day == 7) and "👑 DAY 7 JACKPOT" or ("DAY " .. tostring(rSpec.Day))
+		dayTag.TextColor3 = col
+		dayTag.Font = Enum.Font.GothamBlack
+		dayTag.TextSize = 12
+		dayTag.Parent = card
+
+		local titleTag = Instance.new("TextLabel")
+		titleTag.Size = UDim2.new(1, -16, 0, 18)
+		titleTag.Position = UDim2.new(0, 8, 0, 29)
+		titleTag.BackgroundTransparency = 1
+		titleTag.Text = rSpec.Title
+		titleTag.TextColor3 = Color3.fromRGB(240, 246, 255)
+		titleTag.Font = Enum.Font.GothamBold
+		titleTag.TextSize = 11
+		titleTag.Parent = card
+
+		local parts = {
+			string.format("+%d 💎", rSpec.Gems or 0),
+			string.format("+%s Ore", PlanetConfig.FormatNumber(rSpec.Minerals or 0)),
+		}
+		if (rSpec.Spins or 0) > 0 then
+			table.insert(parts, string.format("+%d Spins", rSpec.Spins))
+		end
+		if type(rSpec.BoosterId) == "string" then
+			table.insert(parts, "+15m Booster")
+		end
+		local rewLbl = Instance.new("TextLabel")
+		rewLbl.Size = UDim2.new(1, -14, 0, 40)
+		rewLbl.Position = UDim2.new(0, 7, 0, 50)
+		rewLbl.BackgroundTransparency = 1
+		rewLbl.Text = table.concat(parts, " • ")
+		rewLbl.TextColor3 = Color3.fromRGB(168, 245, 198)
+		rewLbl.Font = Enum.Font.GothamBlack
+		rewLbl.TextSize = 11
+		rewLbl.TextWrapped = true
+		rewLbl.Parent = card
+
+		local statusLbl = Instance.new("TextLabel")
+		statusLbl.Size = UDim2.new(1, -20, 0, 24)
+		statusLbl.Position = UDim2.new(0, 10, 1, -32)
+		statusLbl.BackgroundColor3 = Color3.fromRGB(30, 44, 72)
+		statusLbl.Text = "LOCKED"
+		statusLbl.TextColor3 = Color3.fromRGB(190, 210, 235)
+		statusLbl.Font = Enum.Font.GothamBlack
+		statusLbl.TextSize = 10
+		statusLbl.Parent = card
+		addCorner(statusLbl, 7)
+
+		dailyCardsUI[rSpec.Day] = { Stroke = cStroke, StatusLbl = statusLbl, Card = card }
+	end
+
+	-- COSMIC STORE PAGE (GAMEPASSES + DEVELOPER PRODUCTS)
+	local storePage = createTabPage("Store")
+	local sPad = Instance.new("UIPadding")
+	sPad.PaddingTop = UDim.new(0, 8)
+	sPad.PaddingBottom = UDim.new(0, 14)
+	sPad.PaddingLeft = UDim.new(0, 8)
+	sPad.PaddingRight = UDim.new(0, 8)
+	sPad.Parent = storePage
+
+	local sList = Instance.new("UIListLayout")
+	sList.Padding = UDim.new(0, 10)
+	sList.SortOrder = Enum.SortOrder.LayoutOrder
+	sList.Parent = storePage
+
+	local gpHdr = Instance.new("TextLabel")
+	gpHdr.LayoutOrder = 1
+	gpHdr.Size = UDim2.new(1, -8, 0, 24)
+	gpHdr.BackgroundTransparency = 1
+	gpHdr.Text = "👑 PERMANENT GAMEPASSES (ACCOUNT-WIDE MULTIPLIERS)"
+	gpHdr.TextColor3 = Color3.fromRGB(255, 224, 92)
+	gpHdr.Font = Enum.Font.GothamBlack
+	gpHdr.TextSize = 12
+	gpHdr.TextXAlignment = Enum.TextXAlignment.Left
+	gpHdr.Parent = storePage
+
+	local gpGridHolder = Instance.new("Frame")
+	gpGridHolder.LayoutOrder = 2
+	gpGridHolder.Size = UDim2.new(1, -6, 0, 224)
+	gpGridHolder.BackgroundTransparency = 1
+	gpGridHolder.Parent = storePage
+
+	local gpGrid = Instance.new("UIGridLayout")
+	gpGrid.CellSize = UDim2.new(0, 392, 0, 106)
+	gpGrid.CellPadding = UDim2.new(0, 10, 0, 10)
+	gpGrid.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	gpGrid.Parent = gpGridHolder
+
+	local gamepassBtns: { [string]: { Btn: TextButton, Price: number } } = {}
+	for _, gpId in ipairs(PlanetConfig.GamepassOrder or {}) do
+		local spec = PlanetConfig.Gamepasses[gpId]
+		if spec then
+			local cArr = spec.Color or { 85, 225, 255 }
+			local col = Color3.fromRGB(cArr[1], cArr[2], cArr[3])
+			local card = Instance.new("Frame")
+			card.BackgroundColor3 = Color3.fromRGB(16, 26, 46)
+			card.Parent = gpGridHolder
+			addCorner(card, 11)
+			addBorderStroke(card, col, 2.0)
+
+			local badge = Instance.new("TextLabel")
+			badge.Size = UDim2.new(0, 74, 0, 20)
+			badge.Position = UDim2.new(0, 10, 0, 8)
+			badge.BackgroundColor3 = col
+			badge.Text = spec.Badge
+			badge.TextColor3 = Color3.fromRGB(15, 22, 34)
+			badge.Font = Enum.Font.GothamBlack
+			badge.TextSize = 10
+			badge.Parent = card
+			addCorner(badge, 6)
+
+			local titleLbl = Instance.new("TextLabel")
+			titleLbl.Size = UDim2.new(1, -98, 0, 22)
+			titleLbl.Position = UDim2.new(0, 92, 0, 7)
+			titleLbl.BackgroundTransparency = 1
+			titleLbl.Text = spec.Name
+			titleLbl.TextColor3 = Color3.fromRGB(248, 252, 255)
+			titleLbl.Font = Enum.Font.GothamBlack
+			titleLbl.TextSize = 13
+			titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+			titleLbl.Parent = card
+
+			local descLbl = Instance.new("TextLabel")
+			descLbl.Size = UDim2.new(1, -148, 0, 56)
+			descLbl.Position = UDim2.new(0, 10, 0, 36)
+			descLbl.BackgroundTransparency = 1
+			descLbl.Text = spec.Desc
+			descLbl.TextColor3 = Color3.fromRGB(186, 212, 240)
+			descLbl.Font = Enum.Font.GothamMedium
+			descLbl.TextSize = 10
+			descLbl.TextWrapped = true
+			descLbl.TextXAlignment = Enum.TextXAlignment.Left
+			descLbl.Parent = card
+
+			local buyBtn = Instance.new("TextButton")
+			buyBtn.Size = UDim2.new(0, 122, 0, 44)
+			buyBtn.Position = UDim2.new(1, -132, 0.5, -14)
+			buyBtn.Text = string.format("R$ %d", spec.PriceRobux or 0)
+			buyBtn.Font = Enum.Font.GothamBlack
+			buyBtn.TextSize = 12
+			buyBtn.Parent = card
+			UITheme.StyleBevelButton(buyBtn, "Gold", 9)
+			local idCopy = gpId
+			buyBtn.MouseButton1Click:Connect(function()
+				diepHUD.PlayAudio("UIClick")
+				diepHUD.StorePurchase:FireServer("Gamepass", idCopy)
+			end)
+			gamepassBtns[gpId] = { Btn = buyBtn, Price = spec.PriceRobux or 0 }
+		end
+	end
+
+	local prodHdr = Instance.new("TextLabel")
+	prodHdr.LayoutOrder = 3
+	prodHdr.Size = UDim2.new(1, -8, 0, 24)
+	prodHdr.BackgroundTransparency = 1
+	prodHdr.Text = "💎 STAR GEM VAULTS & SERVER WORLD BOSS SUMMONS"
+	prodHdr.TextColor3 = Color3.fromRGB(95, 235, 255)
+	prodHdr.Font = Enum.Font.GothamBlack
+	prodHdr.TextSize = 12
+	prodHdr.TextXAlignment = Enum.TextXAlignment.Left
+	prodHdr.Parent = storePage
+
+	local prodGridHolder = Instance.new("Frame")
+	prodGridHolder.LayoutOrder = 4
+	prodGridHolder.Size = UDim2.new(1, -6, 0, 214)
+	prodGridHolder.BackgroundTransparency = 1
+	prodGridHolder.Parent = storePage
+
+	local prodGrid = Instance.new("UIGridLayout")
+	prodGrid.CellSize = UDim2.new(0, 392, 0, 100)
+	prodGrid.CellPadding = UDim2.new(0, 10, 0, 10)
+	prodGrid.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	prodGrid.Parent = prodGridHolder
+
+	for _, pId in ipairs(PlanetConfig.DevProductOrder or {}) do
+		local spec = PlanetConfig.DevProducts[pId]
+		if spec then
+			local cArr = spec.Color or { 85, 215, 255 }
+			local col = Color3.fromRGB(cArr[1], cArr[2], cArr[3])
+			local card = Instance.new("Frame")
+			card.BackgroundColor3 = Color3.fromRGB(16, 26, 46)
+			card.Parent = prodGridHolder
+			addCorner(card, 11)
+			addBorderStroke(card, col, 2.0)
+
+			local titleLbl = Instance.new("TextLabel")
+			titleLbl.Size = UDim2.new(1, -146, 0, 22)
+			titleLbl.Position = UDim2.new(0, 12, 0, 10)
+			titleLbl.BackgroundTransparency = 1
+			titleLbl.Text = spec.Name
+			titleLbl.TextColor3 = col
+			titleLbl.Font = Enum.Font.GothamBlack
+			titleLbl.TextSize = 13
+			titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+			titleLbl.Parent = card
+
+			local descLbl = Instance.new("TextLabel")
+			descLbl.Size = UDim2.new(1, -148, 0, 52)
+			descLbl.Position = UDim2.new(0, 12, 0, 36)
+			descLbl.BackgroundTransparency = 1
+			descLbl.Text = spec.Desc
+			descLbl.TextColor3 = Color3.fromRGB(186, 212, 240)
+			descLbl.Font = Enum.Font.GothamMedium
+			descLbl.TextSize = 10
+			descLbl.TextWrapped = true
+			descLbl.TextXAlignment = Enum.TextXAlignment.Left
+			descLbl.Parent = card
+
+			local buyBtn = Instance.new("TextButton")
+			buyBtn.Size = UDim2.new(0, 122, 0, 42)
+			buyBtn.Position = UDim2.new(1, -132, 0.5, -21)
+			buyBtn.Text = string.format("R$ %d", spec.PriceRobux or 0)
+			buyBtn.Font = Enum.Font.GothamBlack
+			buyBtn.TextSize = 12
+			buyBtn.Parent = card
+			UITheme.StyleBevelButton(buyBtn, "Pink", 9)
+			local idCopy = pId
+			buyBtn.MouseButton1Click:Connect(function()
+				diepHUD.PlayAudio("UIClick")
+				diepHUD.StorePurchase:FireServer("Product", idCopy)
+			end)
+		end
+	end
+
+	diepHUD.RefreshDailyAndStore = function()
+		local ds = currentState.DailyStatus
+		if type(ds) == "table" then
+			local streak = tonumber(ds.Streak) or 0
+			local nextDay = tonumber(ds.NextDayIndex) or 1
+			local canClaim = (ds.CanClaimToday == true)
+			local remSecs = math.max(0, tonumber(ds.SecondsUntilReset) or 0)
+			local hh = math.floor(remSecs / 3600)
+			local mm = math.floor((remSecs % 3600) / 60)
+
+			dailyStreakLbl.Text = string.format("🔥 DAILY STREAK: %d DAYS • NEXT REWARD: DAY %d", streak, nextDay)
+			dailyResetLbl.Text = canClaim
+				and "✨ TODAY'S LOGIN GIFT IS READY TO CLAIM!"
+				or string.format("⏰ Next Daily Gift resets in %02dh %02dm (UTC)", hh, mm)
+
+			if canClaim then
+				dailyClaimBtn.Text = string.format("✨ CLAIM DAY %d!", nextDay)
+				UITheme.StyleBevelButton(dailyClaimBtn, "Gold", 10)
+			else
+				dailyClaimBtn.Text = "✓ CLAIMED TODAY"
+				UITheme.StyleBevelButton(dailyClaimBtn, "Slate", 10)
+			end
+
+			for dayIdx, ui in pairs(dailyCardsUI) do
+				local rSpec = PlanetConfig.DailyLoginRewards[dayIdx]
+				local baseArr = (rSpec and rSpec.Color) or { 95, 205, 255 }
+				local baseCol = Color3.fromRGB(baseArr[1], baseArr[2], baseArr[3])
+				if canClaim and dayIdx == nextDay then
+					ui.Stroke.Color = Color3.fromRGB(255, 224, 72)
+					ui.Stroke.Thickness = 3.2
+					ui.StatusLbl.BackgroundColor3 = Color3.fromRGB(210, 152, 28)
+					ui.StatusLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+					ui.StatusLbl.Text = "✨ CLAIM READY!"
+				elseif (not canClaim and dayIdx <= nextDay) or (canClaim and dayIdx < nextDay) then
+					ui.Stroke.Color = Color3.fromRGB(72, 228, 138)
+					ui.Stroke.Thickness = 2.0
+					ui.StatusLbl.BackgroundColor3 = Color3.fromRGB(32, 118, 72)
+					ui.StatusLbl.TextColor3 = Color3.fromRGB(220, 255, 232)
+					ui.StatusLbl.Text = "✓ CLAIMED"
+				else
+					ui.Stroke.Color = baseCol
+					ui.Stroke.Thickness = 1.8
+					ui.StatusLbl.BackgroundColor3 = Color3.fromRGB(30, 44, 72)
+					ui.StatusLbl.TextColor3 = Color3.fromRGB(190, 210, 235)
+					ui.StatusLbl.Text = "DAY " .. tostring(dayIdx)
+				end
+			end
+		end
+
+		local owned = currentState.OwnedGamepasses or {}
+		for gpId, info in pairs(gamepassBtns) do
+			if owned[gpId] == true then
+				info.Btn.Text = "✓ OWNED"
+				UITheme.StyleBevelButton(info.Btn, "Teal", 9)
+			else
+				info.Btn.Text = string.format("R$ %d", info.Price)
+				UITheme.StyleBevelButton(info.Btn, "Gold", 9)
 			end
 		end
 	end
@@ -4143,6 +4522,90 @@ do
 		end
 	end)
 
+	-- Arena Kill Feed (Stacked right below Top-10 Leaderboard, max 5 auto-fading pills)
+	do
+		local kfFrame = Instance.new("Frame")
+		kfFrame.Name = "ArenaKillFeed"
+		kfFrame.AnchorPoint = Vector2.new(1, 0)
+		kfFrame.Position = UDim2.new(1, -14, 0, 294)
+		kfFrame.Size = UDim2.new(0, 236, 0, 152)
+		kfFrame.BackgroundTransparency = 1
+		kfFrame.ZIndex = 7
+		kfFrame.Parent = inGameHUD
+
+		local kfList = Instance.new("UIListLayout")
+		kfList.Padding = UDim.new(0, 4)
+		kfList.HorizontalAlignment = Enum.HorizontalAlignment.Right
+		kfList.SortOrder = Enum.SortOrder.LayoutOrder
+		kfList.Parent = kfFrame
+
+		local kfOrder = 0
+		diepHUD.KillFeed.OnClientEvent:Connect(function(ev: any)
+			if type(ev) ~= "table" then
+				return
+			end
+			kfOrder += 1
+			local pill = Instance.new("Frame")
+			pill.LayoutOrder = kfOrder
+			pill.Size = UDim2.new(1, 0, 0, 26)
+			pill.BackgroundColor3 = Color3.fromRGB(16, 22, 38)
+			pill.BackgroundTransparency = 0.14
+			pill.ZIndex = 7
+			pill.Parent = kfFrame
+			addCorner(pill, 7)
+
+			local kind = tostring(ev.Kind or "Kill")
+			local col = (kind == "Boss") and Color3.fromRGB(255, 215, 68)
+				or ((kind == "Pylon") and Color3.fromRGB(85, 238, 255) or Color3.fromRGB(255, 110, 92))
+			local stroke = addBorderStroke(pill, col, 1.5)
+
+			local lbl = Instance.new("TextLabel")
+			lbl.Size = UDim2.new(1, -10, 1, -2)
+			lbl.Position = UDim2.new(0, 5, 0, 1)
+			lbl.BackgroundTransparency = 1
+			local prefix = (kind == "Boss") and "👑 " or ((kind == "Pylon") and "🛡️ " or "⚔️ ")
+			local streakTxt = (type(ev.Streak) == "number" and ev.Streak >= 2) and string.format(" [%d🔥]", ev.Streak) or ""
+			lbl.Text = string.format("%s%s → %s%s", prefix, tostring(ev.Killer or "?"), tostring(ev.Victim or "?"), streakTxt)
+			lbl.TextColor3 = Color3.fromRGB(244, 248, 255)
+			lbl.Font = Enum.Font.GothamBold
+			lbl.TextSize = 10
+			lbl.TextTruncate = Enum.TextTruncate.AtEnd
+			lbl.TextXAlignment = Enum.TextXAlignment.Left
+			lbl.ZIndex = 8
+			lbl.Parent = pill
+
+			-- Cap at 5 visible pills
+			local activePills = {}
+			for _, child in ipairs(kfFrame:GetChildren()) do
+				if child:IsA("Frame") then
+					table.insert(activePills, child)
+				end
+			end
+			if #activePills > 5 then
+				table.sort(activePills, function(a, b)
+					return a.LayoutOrder < b.LayoutOrder
+				end)
+				for i = 1, (#activePills - 5) do
+					activePills[i]:Destroy()
+				end
+			end
+
+			task.delay(5.5, function()
+				if not pill or not pill.Parent then
+					return
+				end
+				TweenService:Create(pill, TweenInfo.new(0.45), { BackgroundTransparency = 1 }):Play()
+				TweenService:Create(lbl, TweenInfo.new(0.45), { TextTransparency = 1 }):Play()
+				TweenService:Create(stroke, TweenInfo.new(0.45), { Transparency = 1 }):Play()
+				task.delay(0.5, function()
+					if pill and pill.Parent then
+						pill:Destroy()
+					end
+				end)
+			end)
+		end)
+	end
+
 	local lastComboSeen = 0
 	local lastComboClock = 0
 	diepHUD.RefreshProgressionHUD = function()
@@ -4218,9 +4681,15 @@ do
 				local distM = math.floor((bPos - localPlanetPos).Magnitude)
 				bossFill.Size = UDim2.fromScale(math.clamp(hp / maxHP, 0, 1), 1)
 				bossFill.BackgroundColor3 = Color3.fromRGB(228, 62, 68)
+				local alivePy = tonumber(bState.AlivePylons) or 0
+				local totalPy = math.max(1, tonumber(bState.TotalPylons) or 6)
+				local pyTxt = (alivePy > 0)
+					and string.format("🛡️ %d/%d PYLONS", alivePy, totalPy)
+					or "🔥 SHIELD BROKEN (+35% DMG!)"
 				bossText.Text = string.format(
-					"☠️ %s  •  %s / %s HP  •  DMG: %s  (%dm)",
+					"☠️ %s • %s • %s/%s HP • DMG: %s (%dm)",
 					tostring(bState.BossName or "WORLD BOSS"),
+					pyTxt,
 					PlanetConfig.FormatNumber(hp),
 					PlanetConfig.FormatNumber(maxHP),
 					PlanetConfig.FormatNumber(myDmg),
@@ -4626,8 +5095,8 @@ bottomLeftDock.Parent = inGameHUD
 
 do
 	local dockGrid = Instance.new("UIGridLayout")
-	dockGrid.CellSize = UDim2.new(0, 104, 0, 54)
-	dockGrid.CellPadding = UDim2.new(0, 8, 0, 8)
+	dockGrid.CellSize = UDim2.new(0, 104, 0, 44)
+	dockGrid.CellPadding = UDim2.new(0, 8, 0, 6)
 	dockGrid.HorizontalAlignment = Enum.HorizontalAlignment.Left
 	dockGrid.VerticalAlignment = Enum.VerticalAlignment.Top
 	dockGrid.SortOrder = Enum.SortOrder.LayoutOrder
@@ -4649,8 +5118,8 @@ do
 		local pal = (UITheme.Palettes :: any)[paletteKey] or UITheme.Palettes.Gold
 
 		local iconImg = Instance.new("ImageLabel")
-		iconImg.Size = UDim2.new(0, 30, 0, 30)
-		iconImg.Position = UDim2.new(0, 7, 0.5, -16)
+		iconImg.Size = UDim2.new(0, 26, 0, 26)
+		iconImg.Position = UDim2.new(0, 6, 0.5, -13)
 		iconImg.BackgroundTransparency = 1
 		iconImg.Image = imageAsset
 		iconImg.ScaleType = Enum.ScaleType.Fit
@@ -4658,13 +5127,13 @@ do
 		iconImg.Parent = btn
 
 		local lb = Instance.new("TextLabel")
-		lb.Size = UDim2.new(1, -40, 1, -4)
-		lb.Position = UDim2.new(0, 39, 0, 0)
+		lb.Size = UDim2.new(1, -37, 1, -2)
+		lb.Position = UDim2.new(0, 35, 0, 0)
 		lb.BackgroundTransparency = 1
 		lb.Text = label
 		lb.TextColor3 = pal.Ink
 		lb.Font = Enum.Font.GothamBlack
-		lb.TextSize = 11
+		lb.TextSize = 10
 		lb.TextWrapped = true
 		lb.TextXAlignment = Enum.TextXAlignment.Left
 		lb.ZIndex = 3
@@ -4708,6 +5177,14 @@ do
 
 	makeSimulatorActionBtn("Gold", CUSTOM_UI_ICONS.Quests, "CONTRACTS", function()
 		toggleTab("Contracts", "CONTRACTS & STAR MASTERY")
+	end)
+
+	makeSimulatorActionBtn("Pink", CUSTOM_UI_ICONS.Dice, "DAILY GIFTS", function()
+		toggleTab("DailyRewards", "7-DAY DAILY REWARDS")
+	end)
+
+	makeSimulatorActionBtn("Gold", CUSTOM_UI_ICONS.Coin, "STORE", function()
+		toggleTab("Store", "COSMIC STORE & GAMEPASSES")
 	end)
 
 	makeSimulatorActionBtn("Ice", CUSTOM_UI_ICONS.Hoverboard, "STATIONS", function()
@@ -5030,15 +5507,23 @@ local function spawnHitImpactFX(pos: Vector3, color: Color3, size: number, textS
 	spark.CFrame = CFrame.new(pos)
 	spark.Parent = beamFXFolder
 
-	local dur = duration or 0.34
+	local dur = duration or 0.38
 	if textStr and #textStr > 0 then
+		local jx = (math.random() - 0.5) * 4.5
+		local jz = (math.random() - 0.5) * 3.5
+		local isCrit = string.find(textStr, "💥") ~= nil or string.find(textStr, "K") ~= nil
+
 		local bb = Instance.new("BillboardGui")
-		bb.Size = UDim2.fromOffset(110, 28)
-		bb.StudsOffset = Vector3.new(0, 4.5, 0)
+		bb.Size = UDim2.fromOffset(130, 34)
+		bb.StudsOffset = Vector3.new(jx, 4.5, jz)
 		bb.AlwaysOnTop = true
-		bb.MaxDistance = 420
+		bb.MaxDistance = 460
 		bb.Adornee = spark
 		bb.Parent = spark
+
+		local uiScale = Instance.new("UIScale")
+		uiScale.Scale = isCrit and 1.65 or 1.4
+		uiScale.Parent = bb
 
 		local dmgLbl = Instance.new("TextLabel")
 		dmgLbl.Size = UDim2.fromScale(1, 1)
@@ -5046,12 +5531,18 @@ local function spawnHitImpactFX(pos: Vector3, color: Color3, size: number, textS
 		dmgLbl.Text = textStr
 		dmgLbl.TextColor3 = textCol or Color3.fromRGB(255, 255, 255)
 		dmgLbl.Font = Enum.Font.GothamBlack
-		dmgLbl.TextSize = 13
+		dmgLbl.TextSize = isCrit and 17 or 14
 		dmgLbl.Parent = bb
-		addTextStroke(dmgLbl, 1.2)
+		addTextStroke(dmgLbl, 1.4)
 
-		TweenService:Create(bb, TweenInfo.new(dur + 0.06, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-			StudsOffset = Vector3.new(0, 10, 0),
+		TweenService:Create(uiScale, TweenInfo.new(0.14, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+			Scale = 1.0,
+		}):Play()
+		TweenService:Create(bb, TweenInfo.new(dur + 0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			StudsOffset = Vector3.new(jx * 1.45, 13, jz * 1.45),
+		}):Play()
+		TweenService:Create(dmgLbl, TweenInfo.new(dur + 0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+			TextTransparency = 0.95,
 		}):Play()
 	end
 
@@ -5258,6 +5749,8 @@ do
 			diepHUD.TutorialAction:FireServer("Restart")
 		elseif action == "Contracts" then
 			toggleTab("Contracts", "CONTRACTS & STAR MASTERY")
+		elseif action == "DailyRewards" then
+			toggleTab("DailyRewards", "7-DAY DAILY REWARDS")
 		end
 	end)
 
@@ -5371,6 +5864,69 @@ do
 	end
 end
 
+-- World Boss Attack Telegraph Danger Rings (PlasmaStrike & NovaRing)
+do
+	diepHUD.BossTelegraphFX.OnClientEvent:Connect(function(data: any)
+		if type(data) ~= "table" or typeof(data.Pos) ~= "Vector3" then
+			return
+		end
+		local pos = data.Pos
+		if (pos - localPlanetPos).Magnitude > 950 then
+			return
+		end
+		local radius = math.max(10, tonumber(data.Radius) or 44)
+		local duration = math.max(0.4, tonumber(data.Duration) or 1.6)
+		local col = typeof(data.Color) == "Color3" and data.Color or Color3.fromRGB(255, 78, 72)
+
+		local outer = Instance.new("Part")
+		outer.Name = "BossTelegraphOuter"
+		outer.Shape = Enum.PartType.Cylinder
+		outer.Anchored = true
+		outer.CanCollide = false
+		outer.CastShadow = false
+		outer.Material = Enum.Material.Neon
+		outer.Color = col
+		outer.Transparency = 0.68
+		outer.Size = Vector3.new(0.65, radius * 2, radius * 2)
+		outer.CFrame = CFrame.new(pos) * CFrame.Angles(0, 0, math.rad(90))
+		outer.Parent = beamFXFolder
+
+		local inner = Instance.new("Part")
+		inner.Name = "BossTelegraphCharge"
+		inner.Shape = Enum.PartType.Cylinder
+		inner.Anchored = true
+		inner.CanCollide = false
+		inner.CastShadow = false
+		inner.Material = Enum.Material.Neon
+		inner.Color = Color3.fromRGB(255, 224, 92)
+		inner.Transparency = 0.45
+		inner.Size = Vector3.new(0.95, 4, 4)
+		inner.CFrame = CFrame.new(pos) * CFrame.Angles(0, 0, math.rad(90))
+		inner.Parent = beamFXFolder
+
+		TweenService:Create(inner, TweenInfo.new(duration, Enum.EasingStyle.Linear), {
+			Size = Vector3.new(0.95, radius * 2, radius * 2),
+			Color = col,
+		}):Play()
+		diepHUD.PlayKenneySFX("laserSmall_000.ogg", 0.22, 0.72)
+
+		task.delay(duration, function()
+			if outer and outer.Parent then
+				outer.Transparency = 0.25
+				TweenService:Create(outer, TweenInfo.new(0.22), { Transparency = 1 }):Play()
+			end
+			if inner and inner.Parent then
+				TweenService:Create(inner, TweenInfo.new(0.22), { Transparency = 1 }):Play()
+			end
+			diepHUD.AddScreenShake(data.Kind == "NovaRing" and 0.9 or 0.4)
+			task.delay(0.25, function()
+				if outer and outer.Parent then outer:Destroy() end
+				if inner and inner.Parent then inner:Destroy() end
+			end)
+		end)
+	end)
+end
+
 DroneBeamFXEvent.OnClientEvent:Connect(function(
 	shooterUserId: number,
 	targetModel: Model?,
@@ -5436,10 +5992,14 @@ DroneBeamFXEvent.OnClientEvent:Connect(function(
 
 	local function emitImpactFX(impPos: Vector3)
 		if totalDamage and totalDamage > 0 then
-			local initSz = destroyed and 6.0 or ((style == "HeavySlug") and 5.2 or 2.8)
-			local col = destroyed and Color3.fromRGB(255, 215, 75) or fxColor
-			local txt = (destroyed and "💥 -" or "-") .. PlanetConfig.FormatNumber(totalDamage)
-			spawnHitImpactFX(impPos, col, initSz, txt, col, 0.32)
+			local isPylonHit = (targetModel ~= nil) and (targetModel:GetAttribute("IsBossPylon") == true)
+			local isHeavy = destroyed or (totalDamage >= 80)
+			local initSz = destroyed and 6.2 or (isHeavy and 5.2 or 3.0)
+			local col = destroyed and Color3.fromRGB(255, 215, 75)
+				or (isPylonHit and Color3.fromRGB(95, 240, 255)
+				or (isHeavy and Color3.fromRGB(255, 198, 68) or fxColor))
+			local txt = (isHeavy and "💥 -" or "-") .. PlanetConfig.FormatNumber(totalDamage)
+			spawnHitImpactFX(impPos, col, initSz, txt, col, isHeavy and 0.52 or 0.40)
 		end
 		if isLocal and style == "HeavySlug" and type(fxData) == "table" and (fxData.BlastRadius or 0) > 0 then
 			spawnVoxelBlastFX(impPos, math.min(22, fxData.BlastRadius), fxColor, nil)
@@ -6162,6 +6722,9 @@ refreshUI = function()
 	if diepHUD.RefreshContractsAndMastery then
 		diepHUD.RefreshContractsAndMastery()
 	end
+	if diepHUD.RefreshDailyAndStore then
+		diepHUD.RefreshDailyAndStore()
+	end
 	if diepHUD.RefreshProgressionHUD then
 		diepHUD.RefreshProgressionHUD()
 	end
@@ -6395,7 +6958,7 @@ local function getMouseAimData(camRot: CFrame): (Model?, Vector3, Vector3)
 	if hit and hit.Instance then
 		local inst: Instance? = hit.Instance
 		while inst and inst ~= Workspace do
-			if inst:IsA("Model") and (inst:GetAttribute("IsSpaceCollectible") == true or inst:GetAttribute("NodeType") ~= nil or inst:GetAttribute("OwnerUserId") ~= nil or inst:GetAttribute("IsWorldBoss") == true) then
+			if inst:IsA("Model") and (inst:GetAttribute("IsSpaceCollectible") == true or inst:GetAttribute("NodeType") ~= nil or inst:GetAttribute("OwnerUserId") ~= nil or inst:GetAttribute("IsWorldBoss") == true or inst:GetAttribute("IsBossPylon") == true) then
 				if inst:GetAttribute("OwnerUserId") ~= localPlayer.UserId then
 					local hp = (inst:GetAttribute("HP") :: number?) or 1
 					if inst:GetAttribute("Available") ~= false and hp > 0 then
@@ -6609,7 +7172,50 @@ RunService.RenderStepped:Connect(function(dt: number)
 				local tNow = os.clock()
 				for idx, npcModel in ipairs(lobby:GetChildren()) do
 					if npcModel:IsA("Model") and npcModel:GetAttribute("IsHubNPC") == true then
-						local torso = npcModel:FindFirstChild("Torso")
+						if npcModel:GetAttribute("IsRealR15NPC") == true then
+							if playerPos and npcModel.PrimaryPart then
+								diepHUD.NPCWaveCache = diepHUD.NPCWaveCache or {}
+								local rec = diepHUD.NPCWaveCache[npcModel]
+								if not rec then
+									rec = { LastWaveAt = 0, Track = nil :: AnimationTrack? }
+									diepHUD.NPCWaveCache[npcModel] = rec
+									npcModel.Destroying:Connect(function()
+										if diepHUD.NPCWaveCache then
+											diepHUD.NPCWaveCache[npcModel] = nil
+										end
+									end)
+								end
+								local distToPlayer = (playerPos - npcModel.PrimaryPart.Position).Magnitude
+								if distToPlayer <= 18 and (tNow - rec.LastWaveAt) >= 7.5 then
+									rec.LastWaveAt = tNow
+									if not rec.Track then
+										local hum = npcModel:FindFirstChildOfClass("Humanoid")
+										local animObj = npcModel:FindFirstChild("WaveAnimation")
+										if hum and animObj and animObj:IsA("Animation") then
+											local animator = hum:FindFirstChildOfClass("Animator")
+											if not animator then
+												animator = Instance.new("Animator")
+												animator.Parent = hum
+											end
+											local ok, tr = pcall(function()
+												return (animator :: Animator):LoadAnimation(animObj)
+											end)
+											if ok and tr then
+												tr.Priority = Enum.AnimationPriority.Action
+												tr.Looped = false
+												rec.Track = tr
+											end
+										end
+									end
+									if rec.Track then
+										pcall(function()
+											rec.Track:Play(0.15)
+										end)
+									end
+								end
+							end
+						else
+							local torso = npcModel:FindFirstChild("Torso")
 						local head = npcModel:FindFirstChild("Head")
 						local rightArm = npcModel:FindFirstChild("RightArm")
 						local baseTorsoCF = torso and torso:GetAttribute("NPCTorsoBaseCF")
@@ -6659,6 +7265,7 @@ RunService.RenderStepped:Connect(function(dt: number)
 									end
 								end
 							end
+						end
 						end
 					end
 				end

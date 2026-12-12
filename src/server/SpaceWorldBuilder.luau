@@ -755,6 +755,15 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		return ring
 	end
 
+	local function spawnHubNPCAsync(def: PlanetGenerator.HubNPCDef)
+		task.spawn(function()
+			local npcModel = PlanetGenerator.BuildHubNPCRig(def)
+			if npcModel and hubLobby.Parent then
+				npcModel.Parent = hubLobby
+			end
+		end)
+	end
+
 	-- ========================================================================
 	-- HUB ZONE 2 (EAST -26Z): ROLL DRONES FOUNDRY & ENGINEER AXEL NPC
 	-- ========================================================================
@@ -781,7 +790,7 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 			Parent = hubLobby,
 		})
 	end
-	local rollNPC = PlanetGenerator.BuildHubNPCRig({
+	spawnHubNPCAsync({
 		Id = "RollDrones",
 		Name = "Engineer Axel",
 		RoleTag = "🛸 ROLL DRONES",
@@ -792,13 +801,14 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		FacingPos = hubCenter + Vector3.new(0, 3, 0),
 		ArmorColor = Color3.fromRGB(235, 152, 34),
 		VisorColor = Color3.fromRGB(255, 215, 72),
-		FaceId = AssetManifest.NPCFaces.WinningSmile,
+		FaceAssetId = AssetManifest.NPCFaceIds.WinningSmile,
 		SkinColor = Color3.fromRGB(246, 206, 170),
 		PantsColor = Color3.fromRGB(48, 56, 76),
-		HatType = "Goggles",
-		PropType = "Wrench",
+		ShirtId = AssetManifest.CatalogOutfits.Shirts.ClassicShirt,
+		PantsId = AssetManifest.CatalogOutfits.Pants.DarkJeans,
+		HatAccessory = tostring(AssetManifest.CatalogOutfits.Hats.RedCap),
+		HairAccessory = tostring(AssetManifest.CatalogOutfits.Hair.BrownHair),
 	})
-	rollNPC.Parent = hubLobby
 
 	-- ========================================================================
 	-- HUB ZONE 3 (WEST -26Z): LUCKY SPIN WHEEL & LADY FORTUNA NPC
@@ -838,7 +848,7 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 			Parent = spinWheelModel,
 		})
 	end
-	local spinNPC = PlanetGenerator.BuildHubNPCRig({
+	spawnHubNPCAsync({
 		Id = "SpinWheel",
 		Name = "Lady Fortuna",
 		RoleTag = "🎡 LUCKY SPIN",
@@ -849,14 +859,13 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		FacingPos = hubCenter + Vector3.new(0, 3, 0),
 		ArmorColor = Color3.fromRGB(186, 48, 168),
 		VisorColor = Color3.fromRGB(255, 130, 228),
-		FaceId = AssetManifest.NPCFaces.Wink,
+		FaceAssetId = AssetManifest.NPCFaceIds.Wink,
 		SkinColor = Color3.fromRGB(252, 218, 196),
 		PantsColor = Color3.fromRGB(42, 24, 58),
-		HatType = "TopHat",
-		PropType = "Gem",
-		HasCape = true,
+		ShirtId = AssetManifest.CatalogOutfits.Shirts.DenimHoodie,
+		PantsId = AssetManifest.CatalogOutfits.Pants.WhiteShoesJeans,
+		HairAccessory = tostring(AssetManifest.CatalogOutfits.Hair.GirlHair),
 	})
-	spinNPC.Parent = hubLobby
 
 	-- ========================================================================
 	-- HUB ZONE 4 (WEST +26Z): CODES & FREE BOOSTS ("Commander Nova")
@@ -881,7 +890,7 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		Transparency = 0.25,
 		Parent = hubLobby,
 	})
-	local codesNPC = PlanetGenerator.BuildHubNPCRig({
+	spawnHubNPCAsync({
 		Id = "Codes",
 		Name = "Commander Nova",
 		RoleTag = "🎁 PROMO CODES",
@@ -892,13 +901,14 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		FacingPos = hubCenter + Vector3.new(0, 3, 52),
 		ArmorColor = Color3.fromRGB(36, 122, 212),
 		VisorColor = Color3.fromRGB(85, 228, 255),
-		FaceId = AssetManifest.NPCFaces.Confident,
+		FaceAssetId = AssetManifest.NPCFaceIds.Confident,
 		SkinColor = Color3.fromRGB(240, 200, 168),
 		PantsColor = Color3.fromRGB(26, 38, 66),
-		HatType = "OfficerCap",
-		PropType = "Radio",
+		ShirtId = AssetManifest.CatalogOutfits.Shirts.MotoBlue,
+		PantsId = AssetManifest.CatalogOutfits.Pants.DarkJeans,
+		HatAccessory = tostring(AssetManifest.CatalogOutfits.Hats.PoliceCap),
+		HairAccessory = tostring(AssetManifest.CatalogOutfits.Hair.PalHair),
 	})
-	codesNPC.Parent = hubLobby
 
 	-- ========================================================================
 	-- HUB ZONE 5 (EAST +26Z): JOIN GROUP CHEST & PLAYTIME GIFTS ("Captain Orion")
@@ -923,7 +933,7 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		Material = Enum.Material.Neon,
 		Parent = hubLobby,
 	})
-	local groupNPC = PlanetGenerator.BuildHubNPCRig({
+	spawnHubNPCAsync({
 		Id = "GroupRewards",
 		Name = "Captain Orion",
 		RoleTag = "⭐ GROUP & GIFTS",
@@ -934,14 +944,13 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		FacingPos = hubCenter + Vector3.new(0, 3, 52),
 		ArmorColor = Color3.fromRGB(28, 164, 102),
 		VisorColor = Color3.fromRGB(88, 248, 165),
-		FaceId = AssetManifest.NPCFaces.EpicGrin,
+		UserId = 734385521, -- Loads real Roblox Avatar look with automatic R15 fallback!
+		FaceAssetId = AssetManifest.NPCFaceIds.EpicGrin,
 		SkinColor = Color3.fromRGB(235, 192, 152),
 		PantsColor = Color3.fromRGB(24, 52, 42),
-		HatType = "Crown",
-		PropType = "Trophy",
-		HasCape = true,
+		ShirtId = AssetManifest.CatalogOutfits.Shirts.DenimHoodie,
+		PantsId = AssetManifest.CatalogOutfits.Pants.DarkJeans,
 	})
-	groupNPC.Parent = hubLobby
 
 	-- ========================================================================
 	-- HUB ZONE 6 (NORTH-WEST -54Z): PLANET SKINS MERCHANT ("Astro Tailor")
@@ -951,7 +960,7 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 	local previewPlanet = PlanetGenerator.BuildPlanetModel("HubPreviewPlanet", { Biome = "Terrestrial" }, nil, nil, 0.36, true)
 	previewPlanet:PivotTo(CFrame.new(skinPadPos + Vector3.new(-5, 9.5, 0)))
 	previewPlanet.Parent = hubLobby
-	local skinNPC = PlanetGenerator.BuildHubNPCRig({
+	spawnHubNPCAsync({
 		Id = "PlanetSkins",
 		Name = "Astro Tailor",
 		RoleTag = "🪐 PLANET SKINS",
@@ -962,13 +971,13 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		FacingPos = hubCenter + Vector3.new(0, 3, 0),
 		ArmorColor = Color3.fromRGB(64, 112, 215),
 		VisorColor = Color3.fromRGB(115, 215, 255),
-		FaceId = AssetManifest.NPCFaces.CoolShades,
+		FaceAssetId = AssetManifest.NPCFaceIds.CoolShades,
 		SkinColor = Color3.fromRGB(245, 210, 178),
 		PantsColor = Color3.fromRGB(32, 42, 68),
-		HatType = "AstroVisor",
-		PropType = "Gem",
+		ShirtId = AssetManifest.CatalogOutfits.Shirts.MotoBlue,
+		PantsId = AssetManifest.CatalogOutfits.Pants.WhiteShoesJeans,
+		HatAccessory = tostring(AssetManifest.CatalogOutfits.Hats.Astronaut),
 	})
-	skinNPC.Parent = hubLobby
 
 	-- ========================================================================
 	-- HUB ZONE 7 (NORTH-EAST -54Z): DIEP.IO DRONE CLASS TREE ("Master Diep")
@@ -978,7 +987,7 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 	local previewDrone = PlanetGenerator.BuildCompanionDroneModel("OctoDrone", false, 6)
 	previewDrone:PivotTo(CFrame.new(classPadPos + Vector3.new(5, 9.0, 0)))
 	previewDrone.Parent = hubLobby
-	local classNPC = PlanetGenerator.BuildHubNPCRig({
+	spawnHubNPCAsync({
 		Id = "DronePath",
 		Name = "Master Diep",
 		RoleTag = "🧬 DRONE TREE",
@@ -989,21 +998,20 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		FacingPos = hubCenter + Vector3.new(0, 3, 0),
 		ArmorColor = Color3.fromRGB(192, 54, 54),
 		VisorColor = Color3.fromRGB(255, 118, 92),
-		FaceId = AssetManifest.NPCFaces.Determined,
+		FaceAssetId = AssetManifest.NPCFaceIds.Determined,
 		SkinColor = Color3.fromRGB(242, 202, 166),
 		PantsColor = Color3.fromRGB(48, 24, 30),
-		HatType = "WizardHat",
-		PropType = "Staff",
-		HasCape = true,
+		ShirtId = AssetManifest.CatalogOutfits.Shirts.ClassicShirt,
+		PantsId = AssetManifest.CatalogOutfits.Pants.DarkJeans,
+		HatAccessory = tostring(AssetManifest.CatalogOutfits.Hats.Wizard),
 	})
-	classNPC.Parent = hubLobby
 
 	-- ========================================================================
 	-- HUB ZONE 7B (LEFT OF SPAWN): ACADEMY TUTORIAL GUIDE ("Cadet Guide")
 	-- ========================================================================
 	local guidePadPos = hubCenter + Vector3.new(-24, 2.3, 54)
 	buildHubPad("AcademyGuidePad", guidePadPos, 13, Color3.fromRGB(56, 225, 255), "Tutorial")
-	local guideNPC = PlanetGenerator.BuildHubNPCRig({
+	spawnHubNPCAsync({
 		Id = "TutorialGuide",
 		Name = "Cadet Guide",
 		RoleTag = "📘 ACADEMY GUIDE",
@@ -1014,20 +1022,20 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		FacingPos = hubCenter + Vector3.new(0, 3, 52),
 		ArmorColor = Color3.fromRGB(44, 152, 238),
 		VisorColor = Color3.fromRGB(92, 235, 255),
-		FaceId = AssetManifest.NPCFaces.Smile,
+		FaceAssetId = AssetManifest.NPCFaceIds.Smile,
 		SkinColor = Color3.fromRGB(250, 214, 180),
 		PantsColor = Color3.fromRGB(32, 46, 78),
-		HatType = "GradCap",
-		PropType = "GuideBook",
+		ShirtId = AssetManifest.CatalogOutfits.Shirts.DenimHoodie,
+		PantsId = AssetManifest.CatalogOutfits.Pants.WhiteShoesJeans,
+		HairAccessory = tostring(AssetManifest.CatalogOutfits.Hair.BlondeSpiky),
 	})
-	guideNPC.Parent = hubLobby
 
 	-- ========================================================================
 	-- HUB ZONE 7C (NORTH APPROACH): BOUNTY MASTER ("Bounty Master Rex")
 	-- ========================================================================
 	local contractsPadPos = hubCenter + Vector3.new(19, 2.3, -42)
 	buildHubPad("ContractsMasteryPad", contractsPadPos, 14, Color3.fromRGB(255, 188, 52), "Contracts")
-	local contractsNPC = PlanetGenerator.BuildHubNPCRig({
+	spawnHubNPCAsync({
 		Id = "ContractsMaster",
 		Name = "Bounty Master Rex",
 		RoleTag = "🎯 CONTRACTS & MASTERY",
@@ -1038,14 +1046,37 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		FacingPos = hubCenter + Vector3.new(0, 3, 0),
 		ArmorColor = Color3.fromRGB(214, 128, 34),
 		VisorColor = Color3.fromRGB(255, 206, 68),
-		FaceId = AssetManifest.NPCFaces.Chill,
+		FaceAssetId = AssetManifest.NPCFaceIds.Chill,
 		SkinColor = Color3.fromRGB(224, 182, 144),
 		PantsColor = Color3.fromRGB(44, 34, 28),
-		HatType = "BountyHelmet",
-		PropType = "BountyScroll",
-		HasCape = true,
+		ShirtId = AssetManifest.CatalogOutfits.Shirts.MotoBlue,
+		PantsId = AssetManifest.CatalogOutfits.Pants.DarkJeans,
+		HairAccessory = tostring(AssetManifest.CatalogOutfits.Hair.PalHair),
 	})
-	contractsNPC.Parent = hubLobby
+
+	-- ========================================================================
+	-- HUB ZONE 7D (WEST APPROACH): CHRONO KEEPER ("Daily Calendar & VIP Store")
+	-- ========================================================================
+	local dailyPadPos = hubCenter + Vector3.new(-19, 2.3, -42)
+	buildHubPad("DailyCalendarPad", dailyPadPos, 14, Color3.fromRGB(92, 245, 175), "DailyRewards")
+	spawnHubNPCAsync({
+		Id = "DailyCalendar",
+		Name = "Chrono Keeper",
+		RoleTag = "📅 DAILY & STORE",
+		Subtitle = "7-Day Login Rewards & VIP!",
+		PromptActionText = "OPEN DAILY REWARDS & STORE",
+		ActionKey = "DailyRewards",
+		Position = dailyPadPos + Vector3.new(0, 0.5, 0),
+		FacingPos = hubCenter + Vector3.new(0, 3, 0),
+		ArmorColor = Color3.fromRGB(48, 188, 138),
+		VisorColor = Color3.fromRGB(92, 255, 188),
+		FaceAssetId = AssetManifest.NPCFaceIds.SillyFun,
+		SkinColor = Color3.fromRGB(246, 212, 180),
+		PantsColor = Color3.fromRGB(28, 42, 64),
+		ShirtId = AssetManifest.CatalogOutfits.Shirts.ClassicShirt,
+		PantsId = AssetManifest.CatalogOutfits.Pants.WhiteShoesJeans,
+		HairAccessory = tostring(AssetManifest.CatalogOutfits.Hair.BrownHair),
+	})
 
 	-- ========================================================================
 	-- HUB ZONE 8: PHYSICAL TOP-10 LEADERBOARD MONUMENT (Right of Spawn)
