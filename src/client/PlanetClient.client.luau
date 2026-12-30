@@ -7831,6 +7831,9 @@ RunService.RenderStepped:Connect(function(dt: number)
 						local smPos = ((tgtPos - curPos).Magnitude > 140) and tgtPos or curPos:Lerp(tgtPos, math.clamp(dt * 9, 0, 1))
 						local spin = (type(tgtSpin) == "number") and tgtSpin or (os.clock() * 0.75)
 						pm:PivotTo(CFrame.new(smPos) * CFrame.Angles(0, spin, math.rad(6)))
+						if (smPos - localPlanetPos).Magnitude < 420 and diepHUD.AnimateCelestialOrbits then
+							diepHUD.AnimateCelestialOrbits(pm, tNow)
+						end
 
 						for _, ch in ipairs(pm:GetChildren()) do
 							if ch:IsA("Model") and string.sub(ch.Name, 1, 9) == "BotDrone_" then

@@ -283,6 +283,16 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 	colorCorrection.TintColor = Color3.fromRGB(246, 250, 255)
 	colorCorrection.Parent = Lighting
 
+	-- Subtle dark midnight-navy space haze to calm overly bright magenta skybox reflections
+	local atmo = Instance.new("Atmosphere")
+	atmo.Density = 0.03
+	atmo.Offset = 0
+	atmo.Color = Color3.fromRGB(4, 8, 20)
+	atmo.Decay = Color3.fromRGB(8, 12, 28)
+	atmo.Glare = 0
+	atmo.Haze = 2.1
+	atmo.Parent = Lighting
+
 	local existingCosmos = Workspace:FindFirstChild("CosmicEnvironment")
 	if existingCosmos then
 		existingCosmos:Destroy()

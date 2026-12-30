@@ -2212,50 +2212,18 @@ local function attachPlanetEvolutionUpgrades(model: Model, originCF: CFrame, rad
 	if evoTier < 2 then
 		return
 	end
-	-- Tier 1..5 Grow a Planet: Soft Radial Atmosphere Halo + Polar Auroras + Puffy Clouds + Moons + Dust Ring + Thin Rings!
-	local glowBill = Instance.new("BillboardGui")
-	glowBill.Name = "AtmoGlowHalo"
-	glowBill.Size = UDim2.new(radius * 2.95, 0, radius * 2.95, 0)
-	glowBill.AlwaysOnTop = false
-	glowBill.MaxDistance = 2400
-	glowBill.LightInfluence = 0
-	glowBill.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	glowBill.Parent = model.PrimaryPart
-
-	local outerGlow = Instance.new("Frame")
-	outerGlow.Size = UDim2.fromScale(1, 1)
-	outerGlow.BackgroundColor3 = atmoColor
-	outerGlow.BackgroundTransparency = (evoTier >= 3) and 0.84 or 0.90
-	outerGlow.BorderSizePixel = 0
-	outerGlow.Parent = glowBill
-	local ogCorner = Instance.new("UICorner")
-	ogCorner.CornerRadius = UDim.new(1, 0)
-	ogCorner.Parent = outerGlow
-
-	local midGlow = Instance.new("Frame")
-	midGlow.Size = UDim2.fromScale(0.84, 0.84)
-	midGlow.AnchorPoint = Vector2.new(0.5, 0.5)
-	midGlow.Position = UDim2.fromScale(0.5, 0.5)
-	midGlow.BackgroundColor3 = atmoColor:Lerp(Color3.fromRGB(225, 248, 255), 0.35)
-	midGlow.BackgroundTransparency = (evoTier >= 3) and 0.78 or 0.86
-	midGlow.BorderSizePixel = 0
-	midGlow.Parent = glowBill
-	local mgCorner = Instance.new("UICorner")
-	mgCorner.CornerRadius = UDim.new(1, 0)
-	mgCorner.Parent = midGlow
-
-	-- Soft glass/forcefield outer Fresnel atmosphere shell
+	-- Tier 1..5 Grow a Planet: Soft Atmospheric Rim Haze + Polar Auroras + Puffy Clouds + Moons + Dust Ring + Thin Rings!
 	local atmoShell = Instance.new("Part")
 	atmoShell.Name = "EvoAtmoHalo"
 	atmoShell.Shape = Enum.PartType.Ball
-	atmoShell.Size = Vector3.new(radius * 2.13, radius * 2.13, radius * 2.13)
+	atmoShell.Size = Vector3.new(radius * 2.09, radius * 2.09, radius * 2.09)
 	atmoShell.CFrame = originCF
 	atmoShell.Anchored = true
 	atmoShell.CanCollide = false
 	atmoShell.CastShadow = false
 	atmoShell.Color = atmoColor
-	atmoShell.Material = Enum.Material.ForceField
-	atmoShell.Transparency = (evoTier >= 3) and 0.62 or 0.74
+	atmoShell.Material = Enum.Material.Neon
+	atmoShell.Transparency = (evoTier >= 3) and 0.89 or 0.92
 	atmoShell.Parent = model
 
 	-- Polar Aurora Curtains (Tier 3+)
@@ -2391,8 +2359,8 @@ local function attachPlanetEvolutionUpgrades(model: Model, originCF: CFrame, rad
 	end
 end
 
--- Procedural Sculpted Grow-a-Planet Vertex-Colored Icosphere via EditableMesh (cached per biome+tier to avoid memory budget limits!)
-local cachedTerrainMeshes: { [string]: { Mesh: MeshPart, BaseRadius: number } } = {}
+-- Procedural Sculpted Grow-a-Planet Vertex-Colored Icosphere via EditableMesh (cached per biome+tier, keeping FixedSize EditableMesh alive!)
+local cachedTerrainMeshes: { [string]: { Mesh: MeshPart, Editable: any, BaseRadius: number } } = {}
 
 local function buildGrowAPlanetTerrainMesh(
 	radius: number,
@@ -2409,8 +2377,19 @@ local function buildGrowAPlanetTerrainMesh(
 	local cached = cachedTerrainMeshes[cacheKey]
 	if cached and cached.Mesh then
 		local clone = cached.Mesh:Clone()
+		pcall(function()
+			if clone.MeshSize.Magnitude < 0.1 and cached.Editable then
+				local rebuilt = (AssetService :: any):CreateMeshPartAsync((Content :: any).fromObject(cached.Editable))
+				if rebuilt then
+					clone:Destroy()
+					clone = rebuilt
+				end
+			end
+		end)
 		local scale = radius / math.max(0.1, cached.BaseRadius)
 		clone.Size = cached.Mesh.Size * scale
+		clone.Color = Color3.fromRGB(255, 255, 255)
+		clone.Material = Enum.Material.SmoothPlastic
 		clone.Anchored = true
 		clone.CanCollide = false
 		return clone
@@ -2426,6 +2405,7 @@ local function buildGrowAPlanetTerrainMesh(
 			return nil
 		end
 
+		local baseR = 18.0
 		local phi = (1 + math.sqrt(5)) * 0.5
 		local verts: { Vector3 } = {
 			Vector3.new(-1, phi, 0).Unit, Vector3.new(1, phi, 0).Unit, Vector3.new(-1, -phi, 0).Unit, Vector3.new(1, -phi, 0).Unit,
@@ -2469,8 +2449,10 @@ local function buildGrowAPlanetTerrainMesh(
 
 		local vIds: { number } = {}
 		local cIds: { number } = {}
-		local seaLevel = (evoTier <= 1) and -0.45 or ((evoTier == 2) and 0.08 or 0.04)
-		local isVolcanic = (biomeId == "Volcanic") or (evoTier <= 1)
+		local posList: { Vector3 } = {}
+		local normAcc: { Vector3 } = {}
+		local isVolcanic = (biomeId == "Volcanic")
+		local seaLevel = (biomeId == "Oceanic") and 0.14 or 0.03
 
 		for i, n in ipairs(verts) do
 			local s1 = math.noise(n.X * 1.9 + seedVal, n.Y * 1.9 + seedVal * 0.3, n.Z * 1.9 - seedVal)
@@ -2491,48 +2473,85 @@ local function buildGrowAPlanetTerrainMesh(
 				else
 					col = rockColor:Lerp(Color3.fromRGB(48, 44, 52), 0.55)
 				end
-			elseif absLat > 0.77 + h * 0.08 then
-				rMult = 1.0 + math.max(0.015, h * 0.045)
-				col = cloudColor:Lerp(Color3.fromRGB(220, 238, 255), 0.25)
+			elseif absLat > 0.78 + h * 0.07 then
+				rMult = 1.028 + math.max(0, h * 0.05)
+				col = Color3.fromRGB(240, 248, 255)
 			elseif h < seaLevel then
-				rMult = 0.945 -- sits cleanly beneath glossy Ocean Sphere!
+				rMult = 0.93 -- submerged cleanly beneath glossy Ocean Sphere!
 				col = waterColor:Lerp(Color3.fromRGB(12, 48, 96), 0.45)
-			elseif h < seaLevel + 0.09 then
-				rMult = 1.0 + (h - seaLevel) * 0.14 + 0.008
-				col = landColor:Lerp(Color3.fromRGB(224, 202, 148), 0.55)
-			elseif h < seaLevel + 0.36 then
-				rMult = 1.0 + (h - seaLevel) * 0.14 + 0.012
-				local t = (h - (seaLevel + 0.09)) / 0.27
-				col = landColor:Lerp(treeColor, t * 0.75)
-			elseif h < seaLevel + 0.62 then
-				rMult = 1.0 + (h - seaLevel) * 0.18 + 0.016
-				col = rockColor:Lerp(landColor, 0.28)
+			elseif h < seaLevel + 0.075 then
+				rMult = 1.0 + (h - seaLevel) * 0.24 + 0.012
+				col = landColor:Lerp(Color3.fromRGB(232, 210, 152), 0.60)
+			elseif h < seaLevel + 0.34 then
+				rMult = 1.0 + (h - seaLevel) * 0.24 + 0.016
+				local t = (h - (seaLevel + 0.075)) / 0.265
+				col = landColor:Lerp(treeColor, t * 0.80)
+			elseif h < seaLevel + 0.56 then
+				rMult = 1.0 + (h - seaLevel) * 0.24 + 0.020
+				col = rockColor:Lerp(Color3.fromRGB(108, 116, 132), 0.45)
 			else
-				rMult = 1.0 + (h - seaLevel) * 0.22 + 0.02
-				col = Color3.fromRGB(238, 244, 252)
+				rMult = 1.0 + (h - seaLevel) * 0.24 + 0.022
+				col = Color3.fromRGB(245, 250, 255)
 			end
 
-			vIds[i] = em:AddVertex(n * (radius * rMult))
+			local p = n * (baseR * rMult)
+			posList[i] = p
+			normAcc[i] = Vector3.zero
+			vIds[i] = em:AddVertex(p)
 			cIds[i] = em:AddColor(col, 1.0)
+		end
+
+		-- Compute smooth per-vertex normals pointing outward
+		for _, t in ipairs(tris) do
+			local p1, p2, p3 = posList[t[1]], posList[t[2]], posList[t[3]]
+			local fn = (p2 - p1):Cross(p3 - p1)
+			normAcc[t[1]] += fn
+			normAcc[t[2]] += fn
+			normAcc[t[3]] += fn
+		end
+
+		local nIds: { number } = {}
+		for i, v in ipairs(verts) do
+			local vNorm = (normAcc[i].Magnitude > 1e-4) and normAcc[i].Unit or v
+			if vNorm:Dot(v) < 0 then
+				vNorm = -vNorm
+			end
+			nIds[i] = em:AddNormal(vNorm)
 		end
 
 		for _, t in ipairs(tris) do
 			local fId = em:AddTriangle(vIds[t[1]], vIds[t[2]], vIds[t[3]])
 			em:SetFaceColors(fId, { cIds[t[1]], cIds[t[2]], cIds[t[3]] })
+			pcall(function()
+				em:SetFaceNormals(fId, { nIds[t[1]], nIds[t[2]], nIds[t[3]] })
+			end)
 		end
 
-		local mp = asAny:CreateMeshPartAsync((Content :: any).fromObject(em))
-		pcall(function()
-			em:Destroy()
+		-- Convert to FixedSize EditableMesh and KEEP finalEm alive (destroying it wipes MeshPart geometry!)
+		local finalEm = em
+		local okFixed, fixedEm = pcall(function()
+			return asAny:CreateEditableMeshAsync((Content :: any).fromObject(em), { FixedSize = true })
 		end)
+		if okFixed and fixedEm then
+			finalEm = fixedEm
+			pcall(function()
+				em:Destroy()
+			end)
+		end
+
+		local mp = asAny:CreateMeshPartAsync((Content :: any).fromObject(finalEm))
 		if mp and mp:IsA("MeshPart") then
 			mp.Name = "SculptedPlanetTerrain"
+			mp.Color = Color3.fromRGB(255, 255, 255) -- Critical so vertex colors render at full brightness!
 			mp.Material = Enum.Material.SmoothPlastic
 			mp.Anchored = true
 			mp.CanCollide = false
 			mp.CastShadow = true
-			mp.Reflectance = 0.04
-			cachedTerrainMeshes[cacheKey] = { Mesh = mp:Clone(), BaseRadius = radius }
+			mp.Reflectance = 0.03
+			local template = mp:Clone()
+			cachedTerrainMeshes[cacheKey] = { Mesh = template, Editable = finalEm, BaseRadius = baseR }
+			local scale = radius / baseR
+			mp.Size = mp.Size * scale
 			return mp
 		end
 		return nil
@@ -2624,19 +2643,26 @@ function PlanetGenerator.BuildPlanetModel(
 	)
 
 	if sculptedTerrain then
-		-- Smooth glossy Ocean / Core Sphere beneath sculpted continents
+		-- Smooth glossy Ocean / Core Sphere beneath sculpted continents (Never force Tier 1 Earth into lava!)
 		local oceanCore = Instance.new("Part")
 		oceanCore.Name = "PlanetCore"
 		oceanCore.Shape = Enum.PartType.Ball
-		oceanCore.Size = Vector3.new(diameter * 0.992, diameter * 0.992, diameter * 0.992)
+		oceanCore.Size = Vector3.new(diameter, diameter, diameter)
 		oceanCore.CFrame = originCF
 		oceanCore.Anchored = true
 		oceanCore.CanCollide = false
 		oceanCore.CastShadow = true
-		oceanCore.Color = (biomeId == "Volcanic" or evoTier <= 1) and Color3.fromRGB(255, 92, 18) or waterColor
-		oceanCore.Material = (biomeId == "Volcanic" or evoTier <= 1) and Enum.Material.Neon or Enum.Material.Glass
-		oceanCore.Reflectance = (biomeId == "Volcanic" or evoTier <= 1) and 0 or 0.18
-		oceanCore.Transparency = (biomeId == "Volcanic" or evoTier <= 1) and 0 or 0.08
+		if biomeId == "Volcanic" then
+			oceanCore.Color = Color3.fromRGB(185, 58, 18)
+			oceanCore.Material = Enum.Material.CrackedLava
+			oceanCore.Reflectance = 0
+			oceanCore.Transparency = 0
+		else
+			oceanCore.Color = waterColor
+			oceanCore.Material = Enum.Material.Glass
+			oceanCore.Reflectance = 0.16
+			oceanCore.Transparency = 0.08
+		end
 		oceanCore.Parent = model
 		model.PrimaryPart = oceanCore
 
@@ -2645,14 +2671,14 @@ function PlanetGenerator.BuildPlanetModel(
 
 		-- Soft rim/key light so the planet glows softly in deep space
 		local planetLight = Instance.new("PointLight")
-		planetLight.Color = (biomeId == "Volcanic" or evoTier <= 1) and Color3.fromRGB(255, 138, 65) or atmoColor:Lerp(Color3.fromRGB(240, 248, 255), 0.55)
-		planetLight.Brightness = (evoTier <= 1) and 1.25 or 0.82
+		planetLight.Color = (biomeId == "Volcanic") and Color3.fromRGB(255, 138, 65) or atmoColor:Lerp(Color3.fromRGB(240, 248, 255), 0.55)
+		planetLight.Brightness = (biomeId == "Volcanic") and 1.15 or 0.78
 		planetLight.Range = radius * 4.8
 		planetLight.Shadows = false
 		planetLight.Parent = oceanCore
 
-		-- Drifting Puffy Low-Poly Cloud Clusters (`OrbitingClouds` animated smoothly on client!)
-		if evoTier >= 2 and biomeId ~= "Volcanic" then
+		-- Drifting Puffy Low-Poly Cloud Clusters (`OrbitingClouds` starting at Tier 1!)
+		if biomeId ~= "Volcanic" then
 			local cloudGroup = Instance.new("Model")
 			cloudGroup.Name = "OrbitingClouds"
 			cloudGroup:SetAttribute("OrbSpeed", 0.085)
@@ -2667,7 +2693,7 @@ function PlanetGenerator.BuildPlanetModel(
 			cloudRoot.Parent = cloudGroup
 			cloudGroup.PrimaryPart = cloudRoot
 
-			local numClusters = math.clamp(5 + evoTier * 2, 7, 13)
+			local numClusters = math.clamp(4 + evoTier * 2, 6, 13)
 			for c = 1, numClusters do
 				local ang = (c / numClusters) * math.pi * 2 + seedHash * 0.07
 				local lat = math.sin(c * 2.1 + seedHash * 0.1) * 0.55
@@ -2689,26 +2715,6 @@ function PlanetGenerator.BuildPlanetModel(
 					puffPart.Transparency = 0.08
 					puffPart.Parent = cloudGroup
 				end
-			end
-		end
-
-		-- Normal-aligned Glowing Volcano Cones (Tier 1..3)
-		if evoTier <= 3 or biomeId == "Volcanic" then
-			local vCount = (evoTier <= 1 or biomeId == "Volcanic") and 5 or 2
-			for v = 1, vCount do
-				local va = (v / vCount) * math.pi * 2 + 0.5
-				local vDir = Vector3.new(math.cos(va), ((v % 2 == 0) and 0.25 or -0.22), math.sin(va)).Unit
-				local vCF = radialCFrame(originPos, vDir, radius * 1.02, va)
-				local magma = Instance.new("Part")
-				magma.Name = "VolcanoGlow_" .. v
-				magma.Shape = Enum.PartType.Ball
-				magma.Size = Vector3.new(radius * 0.11, radius * 0.09, radius * 0.11)
-				magma.CFrame = vCF
-				magma.Anchored = true
-				magma.CanCollide = false
-				magma.Color = Color3.fromRGB(255, 92, 18)
-				magma.Material = Enum.Material.Neon
-				magma.Parent = model
 			end
 		end
 
