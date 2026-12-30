@@ -2391,7 +2391,9 @@ local function attachPlanetEvolutionUpgrades(model: Model, originCF: CFrame, rad
 	end
 end
 
--- Procedural Sculpted Grow-a-Planet Vertex-Colored Icosphere via EditableMesh (with safe pcall fallback!)
+-- Procedural Sculpted Grow-a-Planet Vertex-Colored Icosphere via EditableMesh (cached per biome+tier to avoid memory budget limits!)
+local cachedTerrainMeshes: { [string]: { Mesh: MeshPart, BaseRadius: number } } = {}
+
 local function buildGrowAPlanetTerrainMesh(
 	radius: number,
 	seedVal: number,
@@ -2403,6 +2405,17 @@ local function buildGrowAPlanetTerrainMesh(
 	rockColor: Color3,
 	cloudColor: Color3
 ): MeshPart?
+	local cacheKey = string.format("%s_T%d", biomeId, evoTier)
+	local cached = cachedTerrainMeshes[cacheKey]
+	if cached and cached.Mesh then
+		local clone = cached.Mesh:Clone()
+		local scale = radius / math.max(0.1, cached.BaseRadius)
+		clone.Size = cached.Mesh.Size * scale
+		clone.Anchored = true
+		clone.CanCollide = false
+		return clone
+	end
+
 	local ok, result = pcall(function()
 		local asAny = AssetService :: any
 		if not asAny or type(asAny.CreateEditableMesh) ~= "function" then
@@ -2509,6 +2522,9 @@ local function buildGrowAPlanetTerrainMesh(
 		end
 
 		local mp = asAny:CreateMeshPartAsync((Content :: any).fromObject(em))
+		pcall(function()
+			em:Destroy()
+		end)
 		if mp and mp:IsA("MeshPart") then
 			mp.Name = "SculptedPlanetTerrain"
 			mp.Material = Enum.Material.SmoothPlastic
@@ -2516,12 +2532,16 @@ local function buildGrowAPlanetTerrainMesh(
 			mp.CanCollide = false
 			mp.CastShadow = true
 			mp.Reflectance = 0.04
+			cachedTerrainMeshes[cacheKey] = { Mesh = mp:Clone(), BaseRadius = radius }
 			return mp
 		end
 		return nil
 	end)
 	if ok and result then
 		return result :: MeshPart
+	end
+	if not ok then
+		warn("[PlanetGenerator] EditableMesh failed, using fallback sphere:", result)
 	end
 	return nil
 end

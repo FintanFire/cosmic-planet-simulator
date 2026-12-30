@@ -1035,35 +1035,12 @@ local levelXPBarText = Instance.new("TextLabel")
 levelXPBarText.Size = UDim2.new(1, -16, 1, 0)
 levelXPBarText.Position = UDim2.new(0, 8, 0, 0)
 levelXPBarText.BackgroundTransparency = 1
-levelXPBarText.Text = "Era 1 · Proto-World  •  Lv.1"
+levelXPBarText.Text = "LEVEL 1  •  0 / 45 XP"
 levelXPBarText.TextColor3 = Color3.fromRGB(240, 246, 255)
 levelXPBarText.Font = Enum.Font.GothamBold
 levelXPBarText.TextSize = 12
 levelXPBarText.ZIndex = 2
 levelXPBarText.Parent = levelXPBarBg
-
-do
-	local pipsRow = Instance.new("Frame")
-	pipsRow.Name = "EraDiamondPips"
-	pipsRow.Size = UDim2.new(0, 96, 0, 10)
-	pipsRow.AnchorPoint = Vector2.new(0.5, 0)
-	pipsRow.Position = UDim2.new(0.5, 0, 1, 5)
-	pipsRow.BackgroundTransparency = 1
-	pipsRow.Parent = levelXPBarBg
-
-	diepHUD.EraPips = {}
-	for pIdx = 1, 5 do
-		local d = Instance.new("Frame")
-		d.Size = UDim2.new(0, 7, 0, 7)
-		d.AnchorPoint = Vector2.new(0.5, 0.5)
-		d.Position = UDim2.new((pIdx - 0.5) / 5, 0, 0.5, 0)
-		d.Rotation = 45
-		d.BackgroundColor3 = (pIdx == 1) and Color3.fromRGB(242, 204, 92) or Color3.fromRGB(48, 66, 94)
-		d.BorderSizePixel = 0
-		d.Parent = pipsRow
-		diepHUD.EraPips[pIdx] = d
-	end
-end
 
 -- A1-DIEP. DIEP.IO LIVE EVOLUTION CHOICE BANNER (Auto-appears below XP bar at Level 3 & Level 8!)
 local isDiepBannerMinimized = false
@@ -6468,20 +6445,12 @@ refreshUI = function()
 	local xpRatio = math.clamp(curXP / math.max(1, reqXP), 0, 1)
 
 	levelXPBarFill.Size = UDim2.new(xpRatio, 0, 1, 0)
-	local evoSpec = PlanetConfig.GetPlanetEvolutionTier(playerLvl)
 	levelXPBarText.Text = string.format(
-		"Era %d · %s  •  Lv.%d (%s/%s)",
-		evoSpec.Tier or 1,
-		evoSpec.Name or "Proto-World",
+		"LEVEL %d  •  %s / %s XP",
 		playerLvl,
 		PlanetConfig.FormatNumber(curXP),
 		PlanetConfig.FormatNumber(reqXP)
 	)
-	if diepHUD.EraPips then
-		for pIdx, pip in ipairs(diepHUD.EraPips) do
-			pip.BackgroundColor3 = (pIdx <= (evoSpec.Tier or 1)) and Color3.fromRGB(242, 204, 92) or Color3.fromRGB(48, 66, 94)
-		end
-	end
 
 	statCards.Minerals.ValueLabel.Text = PlanetConfig.FormatNumber(res.Minerals or 0)
 	statCards.Gems.ValueLabel.Text = PlanetConfig.FormatNumber(currentState.Gems or 0)
@@ -7527,10 +7496,11 @@ RunService.RenderStepped:Connect(function(dt: number)
 	local tNow = os.clock()
 
 	-- Silky spring-damped camera angles & zoom (exponential smoothing, frame-rate independent!)
-	local camAlpha = 1 - math.exp(-dt * 11.5)
+	local camAlpha = 1 - math.exp(-dt * 6.5)
+	local zoomAlpha = 1 - math.exp(-dt * 7.5)
 	camCtrl.Yaw = camCtrl.Yaw + (camCtrl.TargetYaw - camCtrl.Yaw) * camAlpha
 	camCtrl.Pitch = camCtrl.Pitch + (camCtrl.TargetPitch - camCtrl.Pitch) * camAlpha
-	camCtrl.Dist = camCtrl.Dist + (camCtrl.TargetDist - camCtrl.Dist) * camAlpha
+	camCtrl.Dist = camCtrl.Dist + (camCtrl.TargetDist - camCtrl.Dist) * zoomAlpha
 
 	-- Periodic distant shooting star across space skybox
 	if tNow >= (camCtrl.NextCometAt or 0) then
@@ -8120,7 +8090,7 @@ RunService.RenderStepped:Connect(function(dt: number)
 		diepHUD.ShakeIntensity = 0
 	end
 
-	local focusAlpha = 1 - math.exp(-dt * 14.0)
+	local focusAlpha = 1 - math.exp(-dt * 8.0)
 	if (camCtrl.FocusPos - localPlanetPos).Magnitude > 220 then
 		camCtrl.FocusPos = localPlanetPos
 	else
