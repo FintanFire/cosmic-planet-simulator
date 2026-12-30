@@ -566,198 +566,194 @@ local function addGradient(parent: Instance, topColor: Color3, bottomColor: Colo
 	g.Parent = parent
 end
 
--- Arcade Vector UI Design System (Matching Reference Dark Gunmetal Slate + Blue Header + 4 Glossy Palettes)
+-- Grow a Planet Dark Glassmorphic Sci-Fi Design System (deep translucent navy + crisp slate borders + warm gold/cyan/emerald accents)
 local UITheme = {
-	Outline = Color3.fromRGB(17, 22, 28),
-	SlateTop = Color3.fromRGB(52, 68, 84),
-	SlateBot = Color3.fromRGB(32, 44, 56),
-	InsetBg = Color3.fromRGB(26, 36, 46),
-	BlueTop = Color3.fromRGB(82, 146, 208),
-	BlueBot = Color3.fromRGB(42, 95, 152),
+	Outline = Color3.fromRGB(42, 59, 85),
+	SlateTop = Color3.fromRGB(16, 25, 42),
+	SlateBot = Color3.fromRGB(10, 16, 28),
+	InsetBg = Color3.fromRGB(18, 28, 46),
+	BlueTop = Color3.fromRGB(19, 30, 50),
+	BlueBot = Color3.fromRGB(13, 21, 36),
 	Palettes = {
 		Gold = {
-			Top = Color3.fromRGB(255, 210, 76),
-			Bot = Color3.fromRGB(232, 141, 26),
-			Lip = Color3.fromRGB(178, 96, 10),
-			Ink = Color3.fromRGB(36, 25, 12),
+			Top = Color3.fromRGB(238, 200, 88),
+			Bot = Color3.fromRGB(205, 158, 52),
+			Lip = Color3.fromRGB(162, 120, 32),
+			Ink = Color3.fromRGB(22, 18, 10),
 		},
 		Teal = {
-			Top = Color3.fromRGB(47, 212, 168),
-			Bot = Color3.fromRGB(19, 155, 118),
-			Lip = Color3.fromRGB(11, 107, 81),
-			Ink = Color3.fromRGB(13, 38, 31),
+			Top = Color3.fromRGB(36, 178, 198),
+			Bot = Color3.fromRGB(22, 132, 156),
+			Lip = Color3.fromRGB(16, 98, 118),
+			Ink = Color3.fromRGB(240, 250, 255),
 		},
 		Pink = {
-			Top = Color3.fromRGB(247, 117, 214),
-			Bot = Color3.fromRGB(207, 60, 168),
-			Lip = Color3.fromRGB(147, 31, 116),
-			Ink = Color3.fromRGB(43, 12, 35),
+			Top = Color3.fromRGB(168, 86, 215),
+			Bot = Color3.fromRGB(122, 52, 168),
+			Lip = Color3.fromRGB(92, 36, 132),
+			Ink = Color3.fromRGB(250, 245, 255),
 		},
 		Ice = {
-			Top = Color3.fromRGB(201, 238, 252),
-			Bot = Color3.fromRGB(138, 204, 235),
-			Lip = Color3.fromRGB(84, 150, 184),
-			Ink = Color3.fromRGB(20, 39, 54),
+			Top = Color3.fromRGB(30, 48, 76),
+			Bot = Color3.fromRGB(20, 34, 56),
+			Lip = Color3.fromRGB(42, 68, 104),
+			Ink = Color3.fromRGB(215, 236, 255),
 		},
 		Red = {
-			Top = Color3.fromRGB(255, 107, 107),
-			Bot = Color3.fromRGB(214, 50, 50),
-			Lip = Color3.fromRGB(148, 28, 28),
-			Ink = Color3.fromRGB(255, 255, 255),
+			Top = Color3.fromRGB(214, 72, 82),
+			Bot = Color3.fromRGB(168, 44, 56),
+			Lip = Color3.fromRGB(122, 28, 38),
+			Ink = Color3.fromRGB(255, 245, 246),
 		},
 		Slate = {
-			Top = Color3.fromRGB(58, 76, 92),
-			Bot = Color3.fromRGB(34, 46, 58),
-			Lip = Color3.fromRGB(20, 28, 36),
-			Ink = Color3.fromRGB(240, 246, 252),
+			Top = Color3.fromRGB(22, 34, 54),
+			Bot = Color3.fromRGB(14, 22, 38),
+			Lip = Color3.fromRGB(42, 59, 85),
+			Ink = Color3.fromRGB(232, 242, 255),
 		},
 	},
 }
 
 function UITheme.StyleSlatePanel(frame: GuiObject, radius: number?)
-	local rad = radius or 16
-	frame.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	local rad = radius or 14
+	frame.BackgroundColor3 = Color3.fromRGB(13, 21, 36)
+	frame.BackgroundTransparency = 0.14
 	addCorner(frame, rad)
-	addBorderStroke(frame, UITheme.Outline, 3.2)
+	local bStroke = addBorderStroke(frame, UITheme.Outline, 1.35)
+	bStroke.Transparency = 0.16
 	addGradient(frame, UITheme.SlateTop, UITheme.SlateBot, 90)
 
 	if not frame:FindFirstChild("ForgeInnerRim") then
 		local rim = Instance.new("Frame")
 		rim.Name = "ForgeInnerRim"
-		rim.Size = UDim2.new(1, -6, 1, -6)
-		rim.Position = UDim2.new(0, 3, 0, 3)
+		rim.Size = UDim2.new(1, -2, 1, -2)
+		rim.Position = UDim2.new(0, 1, 0, 1)
 		rim.BackgroundTransparency = 1
 		rim.ZIndex = math.max(1, frame.ZIndex)
 		rim.Parent = frame
-		addCorner(rim, math.max(4, rad - 3))
+		addCorner(rim, math.max(4, rad - 1))
 		local rimStroke = Instance.new("UIStroke")
-		rimStroke.Color = Color3.fromRGB(108, 174, 240)
-		rimStroke.Thickness = 1.25
-		rimStroke.Transparency = 0.56
+		rimStroke.Color = Color3.fromRGB(135, 195, 255)
+		rimStroke.Thickness = 1.0
+		rimStroke.Transparency = 0.84
 		rimStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 		rimStroke.Parent = rim
 
 		local topSpec = Instance.new("Frame")
 		topSpec.Name = "ForgeTopSpecular"
-		topSpec.Size = UDim2.new(1, -18, 0, 2)
-		topSpec.Position = UDim2.new(0, 9, 0, 2)
-		topSpec.BackgroundColor3 = Color3.fromRGB(178, 224, 255)
-		topSpec.BackgroundTransparency = 0.62
+		topSpec.Size = UDim2.new(1, -28, 0, 1)
+		topSpec.Position = UDim2.new(0, 14, 0, 1)
+		topSpec.BackgroundColor3 = Color3.fromRGB(186, 228, 255)
+		topSpec.BackgroundTransparency = 0.78
 		topSpec.BorderSizePixel = 0
 		topSpec.ZIndex = math.max(1, frame.ZIndex)
 		topSpec.Parent = frame
-		addCorner(topSpec, 2)
+		addCorner(topSpec, 1)
 	end
 end
 
 function UITheme.StyleBevelButton(btn: TextButton, paletteKey: string, radius: number?): UIStroke
-	local p = (UITheme.Palettes :: any)[paletteKey] or UITheme.Palettes.Teal
-	-- Color the BackgroundColor3 directly and keep UIGradient neutral white->silver
-	-- so button TextColor3 is NEVER darkened by UIGradient multiplication!
+	local p = (UITheme.Palettes :: any)[paletteKey] or UITheme.Palettes.Slate
 	btn.BackgroundColor3 = p.Top
+	btn.BackgroundTransparency = (paletteKey == "Slate" or paletteKey == "Ice") and 0.14 or 0.04
 	btn.BorderSizePixel = 0
 	btn.TextColor3 = p.Ink
 
 	local corner = btn:FindFirstChildOfClass("UICorner")
 	if corner then
-		corner.CornerRadius = UDim.new(0, radius or 11)
+		corner.CornerRadius = UDim.new(0, radius or 10)
 	else
-		addCorner(btn, radius or 11)
+		addCorner(btn, radius or 10)
 	end
 
 	local stroke = btn:FindFirstChildOfClass("UIStroke") :: UIStroke?
 	if not stroke then
-		stroke = addBorderStroke(btn, UITheme.Outline, 3.0)
+		stroke = addBorderStroke(btn, (paletteKey == "Gold") and Color3.fromRGB(255, 225, 130) or UITheme.Outline, 1.3)
+	else
+		stroke.Color = (paletteKey == "Gold") and Color3.fromRGB(255, 225, 130) or UITheme.Outline
+		stroke.Thickness = 1.3
+		stroke.Transparency = 0.18
 	end
 
 	if not btn:FindFirstChildOfClass("UIGradient") then
-		addGradient(btn, Color3.fromRGB(255, 255, 255), Color3.fromRGB(206, 214, 224), 90)
+		addGradient(btn, Color3.fromRGB(255, 255, 255), Color3.fromRGB(228, 234, 244), 90)
 	end
 
 	local topGloss = btn:FindFirstChild("TopGloss") :: Frame?
-	if not topGloss then
+	if topGloss then
+		topGloss.BackgroundTransparency = 0.90
+	else
 		topGloss = Instance.new("Frame")
 		topGloss.Name = "TopGloss"
-		topGloss.Size = UDim2.new(1, -10, 0.34, 0)
-		topGloss.Position = UDim2.new(0, 5, 0, 3)
+		topGloss.Size = UDim2.new(1, -12, 0.28, 0)
+		topGloss.Position = UDim2.new(0, 6, 0, 2)
 		topGloss.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-		topGloss.BackgroundTransparency = 0.72
+		topGloss.BackgroundTransparency = 0.90
 		topGloss.BorderSizePixel = 0
 		topGloss.ZIndex = btn.ZIndex + 1
 		topGloss.Parent = btn
-		addCorner(topGloss, math.max(4, (radius or 11) - 3))
+		addCorner(topGloss, math.max(3, (radius or 10) - 3))
 	end
 
 	local bottomLip = btn:FindFirstChild("BottomLip") :: Frame?
 	if bottomLip then
-		bottomLip.BackgroundColor3 = p.Lip
-	else
-		bottomLip = Instance.new("Frame")
-		bottomLip.Name = "BottomLip"
-		bottomLip.Size = UDim2.new(1, -4, 0, 5)
-		bottomLip.Position = UDim2.new(0, 2, 1, -5)
-		bottomLip.BackgroundColor3 = p.Lip
-		bottomLip.BackgroundTransparency = 0.15
-		bottomLip.BorderSizePixel = 0
-		bottomLip.ZIndex = btn.ZIndex + 1
-		bottomLip.Parent = btn
-		addCorner(bottomLip, 4)
+		bottomLip.BackgroundTransparency = 1
 	end
 
 	return stroke :: UIStroke
 end
 
 function UITheme.BuildBlueHeaderBar(parent: GuiObject, titleText: string, height: number?, onClose: (() -> ())?): (Frame, TextLabel)
-	local h = height or 44
+	local h = height or 42
 	local hdr = Instance.new("Frame")
 	hdr.Name = "BlueSteelHeader"
-	hdr.Size = UDim2.new(1, 16, 0, h)
-	hdr.Position = UDim2.new(0, -8, 0, -6)
-	hdr.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	hdr.Size = UDim2.new(1, 0, 0, h)
+	hdr.Position = UDim2.new(0, 0, 0, 0)
+	hdr.BackgroundColor3 = Color3.fromRGB(16, 26, 44)
+	hdr.BackgroundTransparency = 0.08
 	hdr.ZIndex = parent.ZIndex + 2
 	hdr.Parent = parent
 	addCorner(hdr, 12)
-	addBorderStroke(hdr, UITheme.Outline, 3.2)
+	local hStroke = addBorderStroke(hdr, UITheme.Outline, 1.2)
+	hStroke.Transparency = 0.25
 	addGradient(hdr, UITheme.BlueTop, UITheme.BlueBot, 90)
 
-	local gloss = Instance.new("Frame")
-	gloss.Size = UDim2.new(1, -12, 0.32, 0)
-	gloss.Position = UDim2.new(0, 6, 0, 3)
-	gloss.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	gloss.BackgroundTransparency = 0.78
-	gloss.BorderSizePixel = 0
-	gloss.ZIndex = hdr.ZIndex + 1
-	gloss.Parent = hdr
-	addCorner(gloss, 6)
+	local divider = Instance.new("Frame")
+	divider.Size = UDim2.new(1, -16, 0, 1)
+	divider.Position = UDim2.new(0, 8, 1, -1)
+	divider.BackgroundColor3 = Color3.fromRGB(68, 98, 138)
+	divider.BackgroundTransparency = 0.45
+	divider.BorderSizePixel = 0
+	divider.ZIndex = hdr.ZIndex + 1
+	divider.Parent = hdr
 
 	local titleLbl = Instance.new("TextLabel")
-	titleLbl.Size = UDim2.new(1, onClose and -62 or -28, 1, -2)
-	titleLbl.Position = UDim2.new(0, 18, 0, 0)
+	titleLbl.Size = UDim2.new(1, onClose and -58 or -28, 1, -2)
+	titleLbl.Position = UDim2.new(0, 16, 0, 0)
 	titleLbl.BackgroundTransparency = 1
-	titleLbl.Text = string.upper(titleText)
-	titleLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-	titleLbl.Font = Enum.Font.GothamBlack
-	titleLbl.TextSize = (h >= 44) and 18 or 14
+	titleLbl.Text = titleText
+	titleLbl.TextColor3 = Color3.fromRGB(238, 245, 255)
+	titleLbl.Font = Enum.Font.GothamBold
+	titleLbl.TextSize = (h >= 42) and 16 or 13
 	titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
 	titleLbl.TextXAlignment = Enum.TextXAlignment.Left
 	titleLbl.TextYAlignment = Enum.TextYAlignment.Center
 	titleLbl.ZIndex = hdr.ZIndex + 2
 	titleLbl.Parent = hdr
-	addTextStroke(titleLbl, 2.0, UITheme.Outline)
 
 	if onClose then
 		local xBtn = Instance.new("TextButton")
 		xBtn.Size = UDim2.new(0, h - 14, 0, h - 14)
-		xBtn.Position = UDim2.new(1, -(h - 4), 0.5, -(h - 14) * 0.5)
-		xBtn.BackgroundColor3 = Color3.fromRGB(36, 78, 126)
+		xBtn.Position = UDim2.new(1, -(h - 8), 0.5, -(h - 14) * 0.5)
+		xBtn.BackgroundColor3 = Color3.fromRGB(22, 34, 54)
 		xBtn.Text = "✕"
-		xBtn.TextColor3 = Color3.fromRGB(190, 224, 252)
-		xBtn.Font = Enum.Font.GothamBlack
-		xBtn.TextSize = (h >= 44) and 18 or 14
+		xBtn.TextColor3 = Color3.fromRGB(185, 210, 242)
+		xBtn.Font = Enum.Font.GothamBold
+		xBtn.TextSize = (h >= 42) and 15 or 13
 		xBtn.ZIndex = hdr.ZIndex + 3
 		xBtn.Parent = hdr
 		addCorner(xBtn, 8)
-		addBorderStroke(xBtn, UITheme.Outline, 2.4)
+		addBorderStroke(xBtn, UITheme.Outline, 1.2)
 		xBtn.MouseButton1Click:Connect(onClose)
 	end
 
@@ -1014,36 +1010,60 @@ topRallyText.TextSize = 12
 topRallyText.Parent = topRallyBanner
 addTextStroke(topRallyText, 1.8)
 
--- Prominent Player Level & Live XP Progress Bar (Only element at Top-Center!)
+-- Top-Center Grow a Planet Era Pill + Live XP Fill + 5 Diamond Era Progress Pips!
 local levelXPBarBg = Instance.new("Frame")
 levelXPBarBg.Name = "TopLevelXPBar"
-levelXPBarBg.Size = UDim2.new(0, 340, 0, 28)
+levelXPBarBg.Size = UDim2.new(0, 326, 0, 28)
 levelXPBarBg.AnchorPoint = Vector2.new(0.5, 0)
-levelXPBarBg.Position = UDim2.new(0.5, 0, 0, 14)
-levelXPBarBg.BackgroundColor3 = Color3.fromRGB(16, 22, 42)
+levelXPBarBg.Position = UDim2.new(0.5, 0, 0, 12)
+levelXPBarBg.BackgroundColor3 = Color3.fromRGB(13, 21, 36)
+levelXPBarBg.BackgroundTransparency = 0.14
 levelXPBarBg.Parent = inGameHUD
-addCorner(levelXPBarBg, 10)
-addBorderStroke(levelXPBarBg, Color3.fromRGB(10, 14, 24), 2.8)
+addCorner(levelXPBarBg, 14)
+addBorderStroke(levelXPBarBg, UITheme.Outline, 1.3)
 
 local levelXPBarFill = Instance.new("Frame")
 levelXPBarFill.Size = UDim2.new(0, 0, 1, 0)
 levelXPBarFill.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+levelXPBarFill.BackgroundTransparency = 0.58
 levelXPBarFill.BorderSizePixel = 0
 levelXPBarFill.Parent = levelXPBarBg
-addCorner(levelXPBarFill, 10)
-addGradient(levelXPBarFill, Color3.fromRGB(255, 225, 65), Color3.fromRGB(235, 155, 20), 0)
+addCorner(levelXPBarFill, 14)
+addGradient(levelXPBarFill, Color3.fromRGB(72, 188, 255), Color3.fromRGB(238, 200, 88), 0)
 
 local levelXPBarText = Instance.new("TextLabel")
-levelXPBarText.Size = UDim2.new(1, -12, 1, 0)
-levelXPBarText.Position = UDim2.new(0, 6, 0, 0)
+levelXPBarText.Size = UDim2.new(1, -16, 1, 0)
+levelXPBarText.Position = UDim2.new(0, 8, 0, 0)
 levelXPBarText.BackgroundTransparency = 1
-levelXPBarText.Text = "⭐ LEVEL 1  •  0 / 45 XP"
-levelXPBarText.TextColor3 = Color3.fromRGB(255, 255, 255)
-levelXPBarText.Font = Enum.Font.GothamBlack
-levelXPBarText.TextSize = 13
+levelXPBarText.Text = "Era 1 · Proto-World  •  Lv.1"
+levelXPBarText.TextColor3 = Color3.fromRGB(240, 246, 255)
+levelXPBarText.Font = Enum.Font.GothamBold
+levelXPBarText.TextSize = 12
 levelXPBarText.ZIndex = 2
 levelXPBarText.Parent = levelXPBarBg
-addTextStroke(levelXPBarText, 1.8)
+
+do
+	local pipsRow = Instance.new("Frame")
+	pipsRow.Name = "EraDiamondPips"
+	pipsRow.Size = UDim2.new(0, 96, 0, 10)
+	pipsRow.AnchorPoint = Vector2.new(0.5, 0)
+	pipsRow.Position = UDim2.new(0.5, 0, 1, 5)
+	pipsRow.BackgroundTransparency = 1
+	pipsRow.Parent = levelXPBarBg
+
+	diepHUD.EraPips = {}
+	for pIdx = 1, 5 do
+		local d = Instance.new("Frame")
+		d.Size = UDim2.new(0, 7, 0, 7)
+		d.AnchorPoint = Vector2.new(0.5, 0.5)
+		d.Position = UDim2.new((pIdx - 0.5) / 5, 0, 0.5, 0)
+		d.Rotation = 45
+		d.BackgroundColor3 = (pIdx == 1) and Color3.fromRGB(242, 204, 92) or Color3.fromRGB(48, 66, 94)
+		d.BorderSizePixel = 0
+		d.Parent = pipsRow
+		diepHUD.EraPips[pIdx] = d
+	end
+end
 
 -- A1-DIEP. DIEP.IO LIVE EVOLUTION CHOICE BANNER (Auto-appears below XP bar at Level 3 & Level 8!)
 local isDiepBannerMinimized = false
@@ -5705,6 +5725,30 @@ local function spawnHitImpactFX(pos: Vector3, color: Color3, size: number, textS
 		Transparency = 1,
 		Size = Vector3.new(size * 2.3, size * 2.3, size * 2.3),
 	}):Play()
+
+	-- Grow a Planet expanding circular ripple shockwave
+	local ripple = Instance.new("Part")
+	ripple.Name = "ImpactRippleRing"
+	ripple.Shape = Enum.PartType.Cylinder
+	ripple.Anchored = true
+	ripple.CanCollide = false
+	ripple.CastShadow = false
+	ripple.Material = Enum.Material.Neon
+	ripple.Color = color:Lerp(Color3.fromRGB(245, 252, 255), 0.55)
+	ripple.Transparency = 0.25
+	ripple.Size = Vector3.new(0.18, size * 0.8, size * 0.8)
+	ripple.CFrame = CFrame.new(pos) * CFrame.Angles(0, 0, math.rad(90))
+	ripple.Parent = beamFXFolder
+	TweenService:Create(ripple, TweenInfo.new(0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Transparency = 1,
+		Size = Vector3.new(0.08, size * 4.2, size * 4.2),
+	}):Play()
+	task.delay(0.36, function()
+		if ripple and ripple.Parent then
+			ripple:Destroy()
+		end
+	end)
+
 	task.delay(dur + 0.08, function()
 		if spark and spark.Parent then
 			spark:Destroy()
@@ -6424,14 +6468,20 @@ refreshUI = function()
 	local xpRatio = math.clamp(curXP / math.max(1, reqXP), 0, 1)
 
 	levelXPBarFill.Size = UDim2.new(xpRatio, 0, 1, 0)
-	local pathHint = (playerLvl < (PlanetConfig.DronePathUnlockLevels.Tier1 or 5)) and "  •  Path @ Lv.5" or ""
+	local evoSpec = PlanetConfig.GetPlanetEvolutionTier(playerLvl)
 	levelXPBarText.Text = string.format(
-		"⭐ LEVEL %d  •  %s / %s XP%s",
+		"Era %d · %s  •  Lv.%d (%s/%s)",
+		evoSpec.Tier or 1,
+		evoSpec.Name or "Proto-World",
 		playerLvl,
 		PlanetConfig.FormatNumber(curXP),
-		PlanetConfig.FormatNumber(reqXP),
-		pathHint
+		PlanetConfig.FormatNumber(reqXP)
 	)
+	if diepHUD.EraPips then
+		for pIdx, pip in ipairs(diepHUD.EraPips) do
+			pip.BackgroundColor3 = (pIdx <= (evoSpec.Tier or 1)) and Color3.fromRGB(242, 204, 92) or Color3.fromRGB(48, 66, 94)
+		end
+	end
 
 	statCards.Minerals.ValueLabel.Text = PlanetConfig.FormatNumber(res.Minerals or 0)
 	statCards.Gems.ValueLabel.Text = PlanetConfig.FormatNumber(currentState.Gems or 0)
@@ -7115,6 +7165,11 @@ local camCtrl = {
 	Yaw = 0,
 	Pitch = -0.18,
 	Dist = 92,
+	TargetYaw = 0,
+	TargetPitch = -0.18,
+	TargetDist = 92,
+	FocusPos = Vector3.new(0, 48, 480),
+	NextCometAt = 4.0,
 	CreatorYaw = 0.35,
 	CreatorPitch = -0.15,
 	CreatorZoom = 56,
@@ -7139,6 +7194,10 @@ local moveKeys = {
 function diepHUD.ResetCameraAndControls()
 	camCtrl.LeftDown = false
 	camCtrl.RightDown = false
+	camCtrl.TargetYaw = camCtrl.Yaw
+	camCtrl.TargetPitch = camCtrl.Pitch
+	camCtrl.TargetDist = camCtrl.Dist
+	camCtrl.FocusPos = localPlanetPos
 	diepHUD.RecoilVel = Vector3.zero
 	for k, _ in pairs(moveKeys) do
 		moveKeys[k] = false
@@ -7383,17 +7442,80 @@ UserInputService.InputChanged:Connect(function(input: InputObject, gameProcessed
 			camCtrl.CreatorYaw -= input.Delta.X * 0.005
 			camCtrl.CreatorPitch = math.clamp(camCtrl.CreatorPitch - input.Delta.Y * 0.005, -1.1, 1.1)
 		elseif currentState.InSpaceArena then
-			camCtrl.Yaw -= input.Delta.X * 0.0045
-			camCtrl.Pitch = math.clamp(camCtrl.Pitch - input.Delta.Y * 0.0045, -1.25, 1.25)
+			camCtrl.TargetYaw -= input.Delta.X * 0.0042
+			camCtrl.TargetPitch = math.clamp(camCtrl.TargetPitch - input.Delta.Y * 0.0042, -1.25, 1.25)
 		end
 	elseif input.UserInputType == Enum.UserInputType.MouseWheel and not gameProcessed then
 		if is2DMenuActive() then
 			camCtrl.CreatorZoom = math.clamp(camCtrl.CreatorZoom - input.Position.Z * 5, 34, 95)
 		elseif currentState.InSpaceArena then
-			camCtrl.Dist = math.clamp(camCtrl.Dist - input.Position.Z * 8, 46, 260)
+			camCtrl.TargetDist = math.clamp(camCtrl.TargetDist - input.Position.Z * 10, 48, 280)
 		end
 	end
 end)
+
+-- 60 FPS Grow-a-Planet Moon, Cloud, Dust Ring & Distant Shooting Star Animator
+diepHUD.AnimateCelestialOrbits = function(planetModel: Model?, tNow: number)
+	if not planetModel or not planetModel.Parent then
+		return
+	end
+	local centerPos = planetModel:GetPivot().Position
+	for _, ch in ipairs(planetModel:GetChildren()) do
+		if ch:IsA("Model") then
+			if string.sub(ch.Name, 1, 13) == "OrbitingMoon_" then
+				local r = tonumber(ch:GetAttribute("MoonRadius")) or 36
+				local tilt = tonumber(ch:GetAttribute("MoonTilt")) or 0.14
+				local spd = tonumber(ch:GetAttribute("MoonSpeed")) or 0.35
+				local phase = tonumber(ch:GetAttribute("MoonPhase")) or 0
+				local a = phase + tNow * spd
+				local mPos = centerPos + Vector3.new(math.cos(a) * r, math.sin(a) * r * tilt, math.sin(a) * r)
+				ch:PivotTo(CFrame.new(mPos) * CFrame.Angles(0, a * 0.6, 0))
+			elseif ch.Name == "OrbitingClouds" or ch.Name == "OrbitalDustRing" then
+				local spd = tonumber(ch:GetAttribute("OrbSpeed")) or 0.12
+				ch:PivotTo(CFrame.new(centerPos) * CFrame.Angles(0, tNow * spd, math.rad(6)))
+			end
+		end
+	end
+end
+
+diepHUD.SpawnDistantComet = function(anchorPos: Vector3)
+	local startOff = Vector3.new(math.random(-650, 650), math.random(220, 460), math.random(-650, 650))
+	local startPos = anchorPos + startOff
+	local dir = Vector3.new(math.random(-10, 10), -math.random(3, 6), math.random(-10, 10)).Unit
+	local endPos = startPos + dir * 920
+
+	local comet = Instance.new("Part")
+	comet.Name = "DistantShootingStar"
+	comet.Shape = Enum.PartType.Ball
+	comet.Size = Vector3.new(3.2, 3.2, 3.2)
+	comet.Color = Color3.fromRGB(235, 248, 255)
+	comet.Material = Enum.Material.Neon
+	comet.Anchored = true
+	comet.CanCollide = false
+	comet.CastShadow = false
+	comet.CFrame = CFrame.new(startPos)
+	comet.Parent = beamFXFolder
+
+	local a0 = Instance.new("Attachment", comet)
+	a0.Position = Vector3.new(0, 0.9, 0)
+	local a1 = Instance.new("Attachment", comet)
+	a1.Position = Vector3.new(0, -0.9, 0)
+	local trail = Instance.new("Trail")
+	trail.Attachment0 = a0
+	trail.Attachment1 = a1
+	trail.Lifetime = 0.85
+	trail.LightEmission = 1
+	trail.Color = ColorSequence.new(Color3.fromRGB(255, 248, 210), Color3.fromRGB(85, 210, 255))
+	trail.Transparency = NumberSequence.new(0.05, 1)
+	trail.Parent = comet
+
+	TweenService:Create(comet, TweenInfo.new(2.0, Enum.EasingStyle.Linear), { CFrame = CFrame.new(endPos) }):Play()
+	task.delay(2.6, function()
+		if comet and comet.Parent then
+			comet:Destroy()
+		end
+	end)
+end
 
 RunService.RenderStepped:Connect(function(dt: number)
 	camera = Workspace.CurrentCamera
@@ -7402,6 +7524,31 @@ RunService.RenderStepped:Connect(function(dt: number)
 	end
 
 	local rotSpeed = getRotationSpeedValue()
+	local tNow = os.clock()
+
+	-- Silky spring-damped camera angles & zoom (exponential smoothing, frame-rate independent!)
+	local camAlpha = 1 - math.exp(-dt * 11.5)
+	camCtrl.Yaw = camCtrl.Yaw + (camCtrl.TargetYaw - camCtrl.Yaw) * camAlpha
+	camCtrl.Pitch = camCtrl.Pitch + (camCtrl.TargetPitch - camCtrl.Pitch) * camAlpha
+	camCtrl.Dist = camCtrl.Dist + (camCtrl.TargetDist - camCtrl.Dist) * camAlpha
+
+	-- Periodic distant shooting star across space skybox
+	if tNow >= (camCtrl.NextCometAt or 0) then
+		camCtrl.NextCometAt = tNow + math.random(7, 13)
+		diepHUD.SpawnDistantComet(currentState.InSpaceArena and localPlanetPos or Vector3.new(4000, 1500, 4000))
+	end
+
+	-- Animate Hub Center Showcase Planet when in Hub
+	if not currentState.InSpaceArena then
+		local env = Workspace:FindFirstChild("CosmicEnvironment")
+		local hub = env and env:FindFirstChild("WalkableHubLobby")
+		local centerPl = hub and hub:FindFirstChild("HubCenterShowcasePlanet") :: Model?
+		if centerPl then
+			local baseP = Vector3.new(4000, 1522 + math.sin(tNow * 0.9) * 1.4, 4000)
+			centerPl:PivotTo(CFrame.new(baseP) * CFrame.Angles(0, tNow * 0.25, math.rad(7)))
+			diepHUD.AnimateCelestialOrbits(centerPl, tNow)
+		end
+	end
 
 	if diepHUD.StepProjectiles then
 		diepHUD.StepProjectiles(dt)
@@ -7656,6 +7803,9 @@ RunService.RenderStepped:Connect(function(dt: number)
 
 	if localActivePlanetModel then
 		localActivePlanetModel:PivotTo(CFrame.new(localPlanetPos + bounceOffset) * planetTiltCF)
+		if diepHUD.AnimateCelestialOrbits then
+			diepHUD.AnimateCelestialOrbits(localActivePlanetModel, tNow)
+		end
 		local rootPart = localActivePlanetModel.PrimaryPart
 		if rootPart then
 			local wake = rootPart:FindFirstChild("PlanetarySlipstreamVFX") :: ParticleEmitter?
@@ -7970,8 +8120,14 @@ RunService.RenderStepped:Connect(function(dt: number)
 		diepHUD.ShakeIntensity = 0
 	end
 
-	local camPos = localPlanetPos + (camRot * Vector3.new(0, 14, camCtrl.Dist)) + shakeVec
-	local lookAtTarget = localPlanetPos + Vector3.new(0, 3, 0) + shakeVec * 0.4
+	local focusAlpha = 1 - math.exp(-dt * 14.0)
+	if (camCtrl.FocusPos - localPlanetPos).Magnitude > 220 then
+		camCtrl.FocusPos = localPlanetPos
+	else
+		camCtrl.FocusPos = camCtrl.FocusPos:Lerp(localPlanetPos, focusAlpha)
+	end
+	local camPos = camCtrl.FocusPos + (camRot * Vector3.new(0, 14, camCtrl.Dist)) + shakeVec
+	local lookAtTarget = camCtrl.FocusPos + Vector3.new(0, 3, 0) + shakeVec * 0.4
 	camera.CFrame = CFrame.lookAt(camPos, lookAtTarget)
 end)
 end)() -- End Section 11 scope

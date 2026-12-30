@@ -247,13 +247,13 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		child:Destroy()
 	end
 
-	Lighting.ClockTime = 14.0
-	Lighting.Ambient = Color3.fromRGB(115, 128, 158)
-	Lighting.OutdoorAmbient = Color3.fromRGB(132, 146, 174)
-	Lighting.Brightness = 1.35
-	Lighting.GlobalShadows = false
-	Lighting.EnvironmentSpecularScale = 0.0
-	Lighting.EnvironmentDiffuseScale = 0.35
+	Lighting.ClockTime = 14.4
+	Lighting.Ambient = Color3.fromRGB(28, 36, 58)
+	Lighting.OutdoorAmbient = Color3.fromRGB(42, 54, 82)
+	Lighting.Brightness = 2.05
+	Lighting.GlobalShadows = true
+	Lighting.EnvironmentSpecularScale = 0.22
+	Lighting.EnvironmentDiffuseScale = 0.45
 	Lighting.FogEnd = 100000
 	Lighting.FogStart = 100000
 
@@ -266,20 +266,21 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 	sky.SkyboxRt = AssetManifest.Skybox.Rt
 	sky.SkyboxUp = AssetManifest.Skybox.Up
 	sky.CelestialBodiesShown = false
-	sky.StarCount = 4500
+	sky.StarCount = 4800
 	sky.Parent = Lighting
 
-	-- High-threshold subtle bloom so ONLY true Neon (Stars & Radioactive Cores) glows softly
+	-- Soft luminous bloom matching Grow a Planet (golden meteorites, lava cracks, auroras & halos!)
 	local bloom = Instance.new("BloomEffect")
-	bloom.Intensity = 0.16
-	bloom.Size = 18
-	bloom.Threshold = 1.65
+	bloom.Intensity = 0.56
+	bloom.Size = 26
+	bloom.Threshold = 0.94
 	bloom.Parent = Lighting
 
 	local colorCorrection = Instance.new("ColorCorrectionEffect")
 	colorCorrection.Brightness = 0.0
-	colorCorrection.Contrast = 0.08
-	colorCorrection.Saturation = 0.08
+	colorCorrection.Contrast = 0.12
+	colorCorrection.Saturation = 0.16
+	colorCorrection.TintColor = Color3.fromRGB(246, 250, 255)
 	colorCorrection.Parent = Lighting
 
 	local existingCosmos = Workspace:FindFirstChild("CosmicEnvironment")
@@ -385,44 +386,111 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		end
 	end
 
-	-- 3D Deep-Space Nebula Backdrop Clouds (gives rich cosmic nebula depth even if Skybox assets are offline)
+	-- Soft Radial Cosmic Nebula Clouds (deep purple, midnight indigo & cyan washes like Grow a Planet)
 	for nIdx, neb in ipairs({
-		{ Pos = Vector3.new(3600, 700, -3600), Size = 2400, Col = Color3.fromRGB(58, 32, 118) },
-		{ Pos = Vector3.new(-3800, 420, 3400), Size = 2600, Col = Color3.fromRGB(22, 72, 138) },
-		{ Pos = Vector3.new(-3400, -680, -3300), Size = 2200, Col = Color3.fromRGB(108, 32, 92) },
-		{ Pos = Vector3.new(3400, -520, 3600), Size = 2500, Col = Color3.fromRGB(28, 86, 112) },
+		{ Pos = Vector3.new(3600, 620, -3400), Size = 2800, Col = Color3.fromRGB(64, 28, 132), Transp = 0.86 },
+		{ Pos = Vector3.new(-3600, 380, 3300), Size = 3000, Col = Color3.fromRGB(18, 52, 128), Transp = 0.85 },
+		{ Pos = Vector3.new(-3200, -540, -3200), Size = 2600, Col = Color3.fromRGB(98, 28, 118), Transp = 0.87 },
+		{ Pos = Vector3.new(3300, -480, 3500), Size = 2900, Col = Color3.fromRGB(16, 78, 118), Transp = 0.86 },
 	}) do
-		makePart({
-			Name = "NebulaBackdrop_" .. nIdx,
-			Shape = Enum.PartType.Ball,
-			Size = Vector3.new(neb.Size, neb.Size * 0.72, neb.Size),
+		local anchor = makePart({
+			Name = "NebulaAnchor_" .. nIdx,
+			Size = Vector3.new(1, 1, 1),
 			CFrame = CFrame.new(neb.Pos),
-			Color = neb.Col,
-			Material = Enum.Material.Neon,
-			Transparency = 0.88,
+			Transparency = 1,
 			Parent = starsModel,
 		})
+		local bb = Instance.new("BillboardGui")
+		bb.Size = UDim2.new(neb.Size, 0, neb.Size * 0.78, 0)
+		bb.AlwaysOnTop = false
+		bb.MaxDistance = 40000
+		bb.LightInfluence = 0
+		bb.Adornee = anchor
+		bb.Parent = anchor
+
+		for layer = 1, 3 do
+			local f = Instance.new("Frame")
+			local sc = (layer == 1) and 1.0 or ((layer == 2) and 0.68 or 0.42)
+			f.Size = UDim2.fromScale(sc, sc)
+			f.AnchorPoint = Vector2.new(0.5, 0.5)
+			f.Position = UDim2.fromScale(0.5, 0.5)
+			f.BackgroundColor3 = (layer == 3) and neb.Col:Lerp(Color3.fromRGB(170, 145, 255), 0.35) or neb.Col
+			f.BackgroundTransparency = math.clamp(neb.Transp + (layer == 1 and 0.04 or 0), 0.78, 0.96)
+			f.BorderSizePixel = 0
+			f.Parent = bb
+			local cr = Instance.new("UICorner")
+			cr.CornerRadius = UDim.new(1, 0)
+			cr.Parent = f
+		end
+	end
+
+	-- 3 Distant Banded Ringed Gas Giants (Saturn-style horizon landmarks in Space Arena & Hub view!)
+	for gIdx, gg in ipairs({
+		{ Name = "DistantGasGiant_Chronos", Pos = Vector3.new(-2150, 320, -2400), Diam = 310, CoreCol = Color3.fromRGB(228, 212, 182), BandCol = Color3.fromRGB(178, 152, 122), RingCol = Color3.fromRGB(215, 202, 178), Tilt = CFrame.Angles(math.rad(18), math.rad(10), math.rad(14)) },
+		{ Name = "DistantGasGiant_Aether", Pos = Vector3.new(2450, 440, 2100), Diam = 260, CoreCol = Color3.fromRGB(115, 168, 232), BandCol = Color3.fromRGB(68, 112, 188), RingCol = Color3.fromRGB(168, 215, 255), Tilt = CFrame.Angles(math.rad(-22), math.rad(35), math.rad(-12)) },
+		{ Name = "DistantGasGiant_Ochre", Pos = Vector3.new(2600, -180, -2100), Diam = 225, CoreCol = Color3.fromRGB(218, 172, 138), BandCol = Color3.fromRGB(152, 102, 78), RingCol = Color3.fromRGB(228, 198, 164), Tilt = CFrame.Angles(math.rad(14), math.rad(-20), math.rad(24)) },
+	}) do
+		local gModel = makePersistentModel(gg.Name, starsModel)
+		local gCore = makePart({
+			Name = "GasCore",
+			Shape = Enum.PartType.Ball,
+			Size = Vector3.new(gg.Diam, gg.Diam, gg.Diam),
+			CFrame = CFrame.new(gg.Pos),
+			Color = gg.CoreCol,
+			Material = Enum.Material.SmoothPlastic,
+			Parent = gModel,
+		})
+		gModel.PrimaryPart = gCore
+		for b = -2, 2 do
+			local frac = b / 2.6
+			local yOff = frac * (gg.Diam * 0.44)
+			local bd = math.sqrt(math.max(0.15, 1 - frac * frac)) * gg.Diam * 1.015
+			makePart({
+				Name = "Band_" .. b,
+				Shape = Enum.PartType.Cylinder,
+				Size = Vector3.new(gg.Diam * 0.11, bd, bd),
+				CFrame = CFrame.new(gg.Pos) * gg.Tilt * CFrame.new(0, yOff, 0) * CFrame.Angles(0, 0, math.rad(90)),
+				Color = (b % 2 == 0) and gg.BandCol or gg.CoreCol:Lerp(Color3.fromRGB(248, 245, 240), 0.2),
+				Material = Enum.Material.SmoothPlastic,
+				Parent = gModel,
+			})
+		end
+		local ringR = gg.Diam * 0.88
+		for seg = 1, 28 do
+			local a = (seg / 28) * math.pi * 2
+			local segLen = (2 * math.pi * ringR) / 28 * 1.15
+			makePart({
+				Name = "GasRing_" .. seg,
+				Size = Vector3.new(gg.Diam * 0.16, gg.Diam * 0.015, segLen),
+				CFrame = CFrame.new(gg.Pos) * gg.Tilt * CFrame.Angles(0, a, 0) * CFrame.new(ringR, 0, 0),
+				Color = gg.RingCol,
+				Material = Enum.Material.Glass,
+				Transparency = 0.48,
+				Parent = gModel,
+			})
+		end
+		gModel:SetAttribute("GasGiantIdx", gIdx)
 	end
 
 	-- ========================================================================
-	-- 3A. WALKABLE SIMULATOR HUB PLAZA (Y = 1500, Separate Safe Avatar Zone!)
+	-- 3A. SLEEK DARK-GLASS OBSERVATORY HUB PLAZA (Y = 1500, Separate Safe Avatar Zone!)
 	-- ========================================================================
-	local BASALT_DARK = Color3.fromRGB(42, 46, 56)
-	local SLATE_MID = Color3.fromRGB(64, 72, 88)
-	local CONCRETE_LIGHT = Color3.fromRGB(132, 138, 152)
-	local SANDSTONE_TRIM = Color3.fromRGB(178, 154, 112)
+	local BASALT_DARK = Color3.fromRGB(10, 16, 28)
+	local SLATE_MID = Color3.fromRGB(14, 22, 38)
+	local CONCRETE_LIGHT = Color3.fromRGB(22, 34, 54)
+	local SANDSTONE_TRIM = Color3.fromRGB(228, 192, 92)
 
 	local hubLobby = makePersistentModel("WalkableHubLobby", cosmos)
 	local hubCenter = SpaceWorldBuilder.HUB_ORIGIN
 
-	-- Spacious 184x184 Collidable Hub Plaza Deck
+	-- Spacious 184x184 Collidable Dark Obsidian-Glass Hub Plaza Deck
 	makePart({
 		Name = "HubMainDeck",
 		Size = Vector3.new(184, 4, 184),
 		CFrame = CFrame.new(hubCenter),
 		CanCollide = true,
 		Color = SLATE_MID,
-		Material = Enum.Material.Slate,
+		Material = Enum.Material.SmoothPlastic,
 		Parent = hubLobby,
 	})
 	makePart({
@@ -431,7 +499,7 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		CFrame = CFrame.new(hubCenter + Vector3.new(0, -6, 0)),
 		CanCollide = true,
 		Color = BASALT_DARK,
-		Material = Enum.Material.Basalt,
+		Material = Enum.Material.SmoothPlastic,
 		Parent = hubLobby,
 	})
 	-- Center Octagon Emblem + Crosswalk Boulevards guiding Players to Gate & NPCs
@@ -442,7 +510,7 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		CFrame = CFrame.new(hubCenter + Vector3.new(0, 2.05, 0)) * CFrame.Angles(0, 0, math.rad(90)),
 		CanCollide = true,
 		Color = BASALT_DARK,
-		Material = Enum.Material.Concrete,
+		Material = Enum.Material.SmoothPlastic,
 		Parent = hubLobby,
 	})
 	makePart({
@@ -453,16 +521,30 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		CanCollide = false,
 		Color = Color3.fromRGB(56, 205, 255),
 		Material = Enum.Material.Neon,
-		Transparency = 0.45,
+		Transparency = 0.35,
 		Parent = hubLobby,
 	})
+	-- Rotating Centerpiece Grow-a-Planet Showcase World hovering above Hub Plaza!
+	local centerShowcase = PlanetGenerator.BuildPlanetModel(
+		"Nexus Prime",
+		{ Biome = "Terrestrial", RingStyle = "None", MoonStyle = "None" },
+		nil,
+		nil,
+		0.72,
+		true,
+		4
+	)
+	centerShowcase.Name = "HubCenterShowcasePlanet"
+	centerShowcase:PivotTo(CFrame.new(hubCenter + Vector3.new(0, 22, 0)))
+	centerShowcase.Parent = hubLobby
+
 	makePart({
 		Name = "HubCentralWalkway",
 		Size = Vector3.new(20, 0.4, 134),
 		CFrame = CFrame.new(hubCenter + Vector3.new(0, 2.1, -6)),
 		CanCollide = true,
 		Color = CONCRETE_LIGHT,
-		Material = Enum.Material.Cobblestone,
+		Material = Enum.Material.SmoothPlastic,
 		Parent = hubLobby,
 	})
 	makePart({
@@ -471,7 +553,7 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		CFrame = CFrame.new(hubCenter + Vector3.new(0, 2.08, -26)),
 		CanCollide = true,
 		Color = CONCRETE_LIGHT,
-		Material = Enum.Material.Cobblestone,
+		Material = Enum.Material.SmoothPlastic,
 		Parent = hubLobby,
 	})
 	makePart({
@@ -480,7 +562,7 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		CFrame = CFrame.new(hubCenter + Vector3.new(0, 2.08, 26)),
 		CanCollide = true,
 		Color = CONCRETE_LIGHT,
-		Material = Enum.Material.Cobblestone,
+		Material = Enum.Material.SmoothPlastic,
 		Parent = hubLobby,
 	})
 	for _, xSide in ipairs({ -10.5, 10.5 }) do
@@ -570,7 +652,7 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 			Material = Enum.Material.Neon,
 			Parent = hubLobby,
 		})
-		local holoPlanet = PlanetGenerator.BuildPlanetModel(showSpec.Biome, { Biome = showSpec.Biome, RingStyle = "None", MoonStyle = "None" }, nil, nil, 0.44, true)
+		local holoPlanet = PlanetGenerator.BuildPlanetModel(showSpec.Biome, { Biome = showSpec.Biome, RingStyle = "None", MoonStyle = "None" }, nil, nil, 0.42, true, 3)
 		holoPlanet:PivotTo(CFrame.new(pedBase + Vector3.new(0, 7.6, 0)))
 		holoPlanet.Parent = hubLobby
 

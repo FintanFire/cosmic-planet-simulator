@@ -1,4 +1,5 @@
 --!strict
+local AssetService = game:GetService("AssetService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -995,8 +996,9 @@ function PlanetGenerator.BuildSpaceCollectibleModel(
 	local customShapeSize = customSpec and customSpec.Size or (16.5 * s)
 	local tintCol = isRadiantGreen and Color3.fromRGB(58, 255, 118) or nodeColor
 	local tintAmt = isRadiantGreen and 0.78 or 0.72
-	local customAsteroid = tryCloneCustomModel(shapeModelName, customShapeSize, tintCol, tintAmt, false)
-	if not customAsteroid and customSpec and customSpec.FallbackName then
+	-- Use our procedural dark-slate + glowing yellow-gold crystal meteorites (Grow a Planet look)
+	local customAsteroid = (collectibleType ~= "Meteorite") and tryCloneCustomModel(shapeModelName, customShapeSize, tintCol, tintAmt, false) or nil
+	if (not customAsteroid) and collectibleType ~= "Meteorite" and customSpec and customSpec.FallbackName then
 		customAsteroid = tryCloneCustomModel(customSpec.FallbackName, customShapeSize, tintCol, tintAmt, false)
 	end
 	local core: Part
@@ -1112,42 +1114,69 @@ function PlanetGenerator.BuildSpaceCollectibleModel(
 			end
 		end
 	else
-		-- Bright Golden-Amber Cube-Style Diep Meteorite (and legacy asteroid ores)
+		-- Grow a Planet-style Dark Slate Faceted Meteorite with Glowing Golden-Yellow Crystal Veins!
 		local isCubeMeteorite = (collectibleType == "Meteorite")
+		local rockBodyCol = isCubeMeteorite and Color3.fromRGB(36, 40, 52) or Color3.fromRGB(48, 52, 66):Lerp(nodeColor, 0.22)
+		local crystalCol = isCubeMeteorite and Color3.fromRGB(255, 224, 58) or nodeColor
 		core = createPart({
 			Name = "CollectibleRoot",
-			Shape = isCubeMeteorite and Enum.PartType.Block or Enum.PartType.Ball,
-			Size = isCubeMeteorite and Vector3.new(13.5 * s, 13.5 * s, 13.5 * s) or Vector3.new(18 * s, 14.5 * s, 16.5 * s),
-			CFrame = originCF * (isCubeMeteorite and CFrame.Angles(math.rad(14), math.rad(22), math.rad(10)) or CFrame.identity),
-			Color = isCubeMeteorite and nodeColor:Lerp(Color3.fromRGB(95, 72, 32), 0.30) or Color3.fromRGB(78, 76, 82):Lerp(nodeColor, 0.35),
-			Material = zoneRockMat,
+			Shape = Enum.PartType.Ball,
+			Size = isCubeMeteorite and Vector3.new(13.2 * s, 11.4 * s, 12.6 * s) or Vector3.new(17.5 * s, 14.0 * s, 16.0 * s),
+			CFrame = originCF * CFrame.Angles(math.rad(12), math.rad(24), math.rad(16)),
+			Color = rockBodyCol,
+			Material = Enum.Material.Basalt,
 			Parent = model,
 		})
 		model.PrimaryPart = core
 
-		local veinCount = isCubeMeteorite and 4 or 6
-		for v = 1, veinCount do
-			local a = (v / veinCount) * math.pi * 2
-			local tilt = CFrame.Angles(math.rad(22 + (v % 3) * 14), a, math.rad(-18))
+		local mLight = Instance.new("PointLight")
+		mLight.Color = crystalCol
+		mLight.Brightness = isCubeMeteorite and 1.15 or 0.75
+		mLight.Range = 28 * s
+		mLight.Shadows = false
+		mLight.Parent = core
+
+		-- Jagged angular rock facets around core
+		for f = 1, 5 do
+			local fa = (f / 5) * math.pi * 2
 			createWedge({
-				Name = "MineralVein_" .. v,
-				Size = Vector3.new(3.6 * s, 7.8 * s, 3.6 * s),
-				CFrame = originCF * tilt * CFrame.new(0, 5.2 * s, 0),
-				Color = nodeColor,
-				Material = isCubeMeteorite and Enum.Material.Neon or veinMat,
+				Name = "RockFacet_" .. f,
+				Size = Vector3.new(6.8 * s, 8.2 * s, 6.8 * s),
+				CFrame = originCF * CFrame.Angles(math.rad(28 * ((f % 2 == 0) and 1 or -1)), fa, math.rad(f * 32)) * CFrame.new(0, 2.2 * s, 2.4 * s),
+				Color = rockBodyCol:Lerp(Color3.fromRGB(64, 70, 88), (f % 2 == 0) and 0.35 or 0.12),
+				Material = Enum.Material.Slate,
 				Parent = model,
 			})
 		end
 
+		-- Luminous protruding yellow-gold crystal shards / veins
+		local veinCount = isCubeMeteorite and 6 or 7
+		for v = 1, veinCount do
+			local a = (v / veinCount) * math.pi * 2 + 0.3
+			local lat = ((v % 3) - 1) * 0.55
+			local dir = Vector3.new(math.cos(a), lat, math.sin(a)).Unit
+			local vCF = radialCFrame(pos, dir, (isCubeMeteorite and 5.4 or 7.2) * s, v * 0.9)
+			createWedge({
+				Name = "CrystalVein_" .. v,
+				Size = Vector3.new(2.6 * s, 5.8 * s, 2.4 * s),
+				CFrame = vCF,
+				Color = crystalCol,
+				Material = Enum.Material.Neon,
+				Parent = model,
+			})
+		end
+
+		-- Embedded glowing crystal core flecks
 		for c = 1, 4 do
-			local ca = (c / 4) * math.pi * 2 + 0.8
+			local ca = (c / 4) * math.pi * 2 + 0.75
+			local dir = Vector3.new(math.cos(ca), (c % 2 == 0) and 0.38 or -0.35, math.sin(ca)).Unit
 			createPart({
-				Name = "OreChunk_" .. c,
+				Name = "CrystalCore_" .. c,
 				Shape = Enum.PartType.Block,
-				Size = Vector3.new(4.8 * s, 4.2 * s, 4.8 * s),
-				CFrame = originCF * CFrame.Angles(math.rad(c * 28), ca, math.rad(c * 17)) * CFrame.new(7.4 * s, 0, 0),
-				Color = nodeColor,
-				Material = isCubeMeteorite and Enum.Material.Neon or veinMat,
+				Size = Vector3.new(3.2 * s, 2.8 * s, 3.2 * s),
+				CFrame = radialCFrame(pos, dir, (isCubeMeteorite and 5.6 or 7.4) * s, c) * CFrame.Angles(math.rad(35), math.rad(45), 0),
+				Color = crystalCol:Lerp(Color3.fromRGB(255, 250, 195), 0.3),
+				Material = Enum.Material.Neon,
 				Parent = model,
 			})
 		end
@@ -2183,98 +2212,318 @@ local function attachPlanetEvolutionUpgrades(model: Model, originCF: CFrame, rad
 	if evoTier < 2 then
 		return
 	end
-	-- Tier 2+ (Lv.5+): Luminous Atmospheric Halo + Equatorial Ring + Evo Moon 1
-	createPart({
-		Name = "EvoAtmoHalo",
-		Shape = Enum.PartType.Ball,
-		Size = Vector3.new(radius * 2.16, radius * 2.16, radius * 2.16),
-		CFrame = originCF,
-		Color = atmoColor,
-		Material = Enum.Material.Neon,
-		Transparency = 0.87,
-		Parent = model,
-	})
+	-- Tier 1..5 Grow a Planet: Soft Radial Atmosphere Halo + Polar Auroras + Puffy Clouds + Moons + Dust Ring + Thin Rings!
+	local glowBill = Instance.new("BillboardGui")
+	glowBill.Name = "AtmoGlowHalo"
+	glowBill.Size = UDim2.new(radius * 2.95, 0, radius * 2.95, 0)
+	glowBill.AlwaysOnTop = false
+	glowBill.MaxDistance = 2400
+	glowBill.LightInfluence = 0
+	glowBill.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	glowBill.Parent = model.PrimaryPart
 
-	local function buildEvoRing(prefix: string, ringR: number, segs: number, col: Color3, tiltCF: CFrame, thickness: number)
-		local segLen = (2 * math.pi * ringR) / segs * 1.12
-		for i = 1, segs do
-			local a = (i / segs) * math.pi * 2
-			createPart({
-				Name = prefix .. "_" .. i,
-				Size = Vector3.new(radius * thickness, radius * 0.045, segLen),
-				CFrame = originCF * tiltCF * CFrame.Angles(0, a, 0) * CFrame.new(ringR, 0, 0),
-				Color = (i % 3 == 0) and atmoColor or col,
-				Material = (i % 3 == 0) and Enum.Material.Neon or Enum.Material.Glass,
-				Transparency = 0.15,
-				Parent = model,
-			})
-		end
-	end
+	local outerGlow = Instance.new("Frame")
+	outerGlow.Size = UDim2.fromScale(1, 1)
+	outerGlow.BackgroundColor3 = atmoColor
+	outerGlow.BackgroundTransparency = (evoTier >= 3) and 0.84 or 0.90
+	outerGlow.BorderSizePixel = 0
+	outerGlow.Parent = glowBill
+	local ogCorner = Instance.new("UICorner")
+	ogCorner.CornerRadius = UDim.new(1, 0)
+	ogCorner.Parent = outerGlow
 
-	buildEvoRing("EvoRing1", radius * 1.48, 18, ringColor, CFrame.Angles(math.rad(14), 0, math.rad(10)), 0.12)
+	local midGlow = Instance.new("Frame")
+	midGlow.Size = UDim2.fromScale(0.84, 0.84)
+	midGlow.AnchorPoint = Vector2.new(0.5, 0.5)
+	midGlow.Position = UDim2.fromScale(0.5, 0.5)
+	midGlow.BackgroundColor3 = atmoColor:Lerp(Color3.fromRGB(225, 248, 255), 0.35)
+	midGlow.BackgroundTransparency = (evoTier >= 3) and 0.78 or 0.86
+	midGlow.BorderSizePixel = 0
+	midGlow.Parent = glowBill
+	local mgCorner = Instance.new("UICorner")
+	mgCorner.CornerRadius = UDim.new(1, 0)
+	mgCorner.Parent = midGlow
 
-	local maxEvoMoons = math.min(4, evoTier - 1)
-	for m = 1, maxEvoMoons do
-		local a = ((m - 1) / maxEvoMoons) * math.pi * 2 + 0.4
-		local d = radius * (1.88 + m * 0.18)
-		local y = ((m % 2 == 0) and 1 or -1) * (radius * 0.25)
-		createPart({
-			Name = "EvoMoon_" .. m,
-			Shape = Enum.PartType.Ball,
-			Size = Vector3.new(radius * 0.28, radius * 0.28, radius * 0.28),
-			CFrame = originCF * CFrame.new(math.cos(a) * d, y, math.sin(a) * d),
-			Color = (m % 2 == 0) and atmoColor:Lerp(Color3.fromRGB(235, 245, 255), 0.35) or ringColor,
-			Material = (m >= 3) and Enum.Material.Neon or Enum.Material.Glacier,
-			Parent = model,
-		})
-	end
+	-- Soft glass/forcefield outer Fresnel atmosphere shell
+	local atmoShell = Instance.new("Part")
+	atmoShell.Name = "EvoAtmoHalo"
+	atmoShell.Shape = Enum.PartType.Ball
+	atmoShell.Size = Vector3.new(radius * 2.13, radius * 2.13, radius * 2.13)
+	atmoShell.CFrame = originCF
+	atmoShell.Anchored = true
+	atmoShell.CanCollide = false
+	atmoShell.CastShadow = false
+	atmoShell.Color = atmoColor
+	atmoShell.Material = Enum.Material.ForceField
+	atmoShell.Transparency = (evoTier >= 3) and 0.62 or 0.74
+	atmoShell.Parent = model
 
+	-- Polar Aurora Curtains (Tier 3+)
 	if evoTier >= 3 then
-		-- Tier 3+ (Lv.15+): Super-Titan Dual Cross-Tilted Ring + Glowing Equatorial Belt
-		buildEvoRing("EvoRing2", radius * 1.66, 20, atmoColor, CFrame.Angles(math.rad(-26), 0, math.rad(-18)), 0.10)
-		createPart({
-			Name = "EvoEquatorBelt",
-			Shape = Enum.PartType.Cylinder,
-			Size = Vector3.new(radius * 0.16, radius * 2.08, radius * 2.08),
-			CFrame = originCF * CFrame.Angles(0, 0, math.rad(90)),
-			Color = atmoColor,
-			Material = Enum.Material.Neon,
-			Transparency = 0.45,
-			Parent = model,
-		})
-	end
-
-	if evoTier >= 4 then
-		-- Tier 4+ (Lv.30+): Starforge Sovereign Corona + 4 Orbital Defense Satellites
-		createPart({
-			Name = "EvoSolarCorona",
-			Shape = Enum.PartType.Ball,
-			Size = Vector3.new(radius * 2.34, radius * 2.34, radius * 2.34),
-			CFrame = originCF,
-			Color = Color3.fromRGB(255, 212, 85):Lerp(atmoColor, 0.45),
-			Material = Enum.Material.Neon,
-			Transparency = 0.89,
-			Parent = model,
-		})
-		for s = 1, 4 do
-			local sa = ((s - 1) / 4) * math.pi * 2
-			createPart({
-				Name = "EvoSentinel_" .. s,
-				Size = Vector3.new(radius * 0.18, radius * 0.18, radius * 0.32),
-				CFrame = originCF * CFrame.Angles(0, sa, 0) * CFrame.new(radius * 1.56, radius * 0.34, 0),
-				Color = Color3.fromRGB(255, 224, 92),
-				Material = Enum.Material.Neon,
-				Parent = model,
-			})
+		for _, pSign in ipairs({ 1, -1 }) do
+			local aurR = radius * 0.62
+			local segs = 16
+			for s = 1, segs do
+				local a = (s / segs) * math.pi * 2
+				local segLen = (2 * math.pi * aurR) / segs * 1.18
+				local aur = Instance.new("Part")
+				aur.Name = string.format("PolarAurora_%d_%d", pSign, s)
+				aur.Size = Vector3.new(radius * 0.03, radius * 0.16, segLen)
+				aur.CFrame = originCF * CFrame.new(0, pSign * radius * 0.96, 0) * CFrame.Angles(0, a, 0) * CFrame.new(aurR, 0, 0)
+				aur.Anchored = true
+				aur.CanCollide = false
+				aur.CastShadow = false
+				aur.Color = (s % 2 == 0) and Color3.fromRGB(48, 255, 208) or Color3.fromRGB(68, 198, 255)
+				aur.Material = Enum.Material.Neon
+				aur.Transparency = 0.68
+				aur.Parent = model
+			end
 		end
 	end
 
-	if evoTier >= 5 then
-		-- Tier 5 (Lv.45): Apex Dyson Galaxy Golden Containment Rings!
-		local goldCol = Color3.fromRGB(255, 212, 68)
-		buildEvoRing("EvoDysonRingA", radius * 1.82, 22, goldCol, CFrame.Angles(math.rad(68), math.rad(22), 0), 0.11)
-		buildEvoRing("EvoDysonRingB", radius * 1.82, 22, goldCol, CFrame.Angles(math.rad(-68), math.rad(-22), 0), 0.11)
+	-- Equatorial Orbital Dust Ring (animated on client!)
+	local dustModel = Instance.new("Model")
+	dustModel.Name = "OrbitalDustRing"
+	dustModel:SetAttribute("OrbSpeed", 0.22)
+	dustModel.Parent = model
+	local dustRoot = Instance.new("Part")
+	dustRoot.Name = "DustRoot"
+	dustRoot.Size = Vector3.new(0.2, 0.2, 0.2)
+	dustRoot.Transparency = 1
+	dustRoot.Anchored = true
+	dustRoot.CanCollide = false
+	dustRoot.CFrame = originCF
+	dustRoot.Parent = dustModel
+	dustModel.PrimaryPart = dustRoot
+	local dustCount = 24
+	for d = 1, dustCount do
+		local ang = (d / dustCount) * math.pi * 2 + (d % 3) * 0.08
+		local dRad = radius * (1.36 + ((d % 5) * 0.12))
+		local dY = (((d * 7) % 11) - 5) * radius * 0.032
+		local sz = (d % 4 == 0) and (radius * 0.042) or (radius * 0.025)
+		local p = Instance.new("Part")
+		p.Name = "DustSpeck_" .. d
+		p.Shape = Enum.PartType.Ball
+		p.Size = Vector3.new(sz, sz, sz)
+		p.CFrame = originCF * CFrame.new(math.cos(ang) * dRad, dY, math.sin(ang) * dRad)
+		p.Anchored = true
+		p.CanCollide = false
+		p.CastShadow = false
+		p.Color = (d % 5 == 0) and Color3.fromRGB(255, 232, 130) or Color3.fromRGB(235, 245, 255)
+		p.Material = Enum.Material.Neon
+		p.Transparency = 0.2
+		p.Parent = dustModel
 	end
+
+	-- Smoothly Revolving Cratered Moons (animated on client!)
+	local moonCount = (evoTier >= 5) and 3 or ((evoTier >= 3) and 2 or 1)
+	for m = 1, moonCount do
+		local moonModel = Instance.new("Model")
+		moonModel.Name = "OrbitingMoon_" .. m
+		local orbR = radius * (1.92 + (m - 1) * 0.42)
+		local orbTilt = (m == 1 and 0.14) or ((m == 2) and -0.28 or 0.42)
+		local orbSpeed = (m == 1 and 0.42) or ((m == 2) and 0.26 or 0.19)
+		local orbPhase = ((m - 1) / math.max(1, moonCount)) * math.pi * 2 + 0.6
+		moonModel:SetAttribute("MoonRadius", orbR)
+		moonModel:SetAttribute("MoonTilt", orbTilt)
+		moonModel:SetAttribute("MoonSpeed", orbSpeed)
+		moonModel:SetAttribute("MoonPhase", orbPhase)
+		moonModel.Parent = model
+
+		local mDiam = radius * ((m == 1) and 0.34 or 0.24)
+		local mPos = originCF.Position + Vector3.new(math.cos(orbPhase) * orbR, math.sin(orbPhase) * orbR * orbTilt, math.sin(orbPhase) * orbR)
+		local mColor = (m == 1) and Color3.fromRGB(214, 220, 232) or ((m == 2) and atmoColor:Lerp(Color3.fromRGB(228, 236, 248), 0.55) or Color3.fromRGB(238, 224, 198))
+
+		local mBody = Instance.new("Part")
+		mBody.Name = "MoonCore"
+		mBody.Shape = Enum.PartType.Ball
+		mBody.Size = Vector3.new(mDiam, mDiam, mDiam)
+		mBody.CFrame = CFrame.new(mPos)
+		mBody.Anchored = true
+		mBody.CanCollide = false
+		mBody.CastShadow = true
+		mBody.Color = mColor
+		mBody.Material = Enum.Material.SmoothPlastic
+		mBody.Parent = moonModel
+		moonModel.PrimaryPart = mBody
+
+		for cIdx, cDir in ipairs({ Vector3.new(0.4, 0.65, -0.64).Unit, Vector3.new(-0.7, -0.2, 0.68).Unit, Vector3.new(0.7, -0.5, 0.5).Unit }) do
+			local cr = Instance.new("Part")
+			cr.Name = "MoonCrater_" .. cIdx
+			cr.Shape = Enum.PartType.Ball
+			cr.Size = Vector3.new(mDiam * 0.28, mDiam * 0.08, mDiam * 0.28)
+			cr.CFrame = radialCFrame(mPos, cDir, mDiam * 0.46, cIdx)
+			cr.Anchored = true
+			cr.CanCollide = false
+			cr.CastShadow = false
+			cr.Color = mColor:Lerp(Color3.fromRGB(48, 54, 68), 0.42)
+			cr.Material = Enum.Material.Slate
+			cr.Parent = moonModel
+		end
+	end
+
+	-- Thin Translucent Glass Planetary Rings (Tier 4+!)
+	if evoTier >= 4 then
+		local function buildThinRing(prefix: string, ringR: number, segs: number, col: Color3, tiltCF: CFrame, bandW: number, transp: number)
+			local segLen = (2 * math.pi * ringR) / segs * 1.14
+			for i = 1, segs do
+				local a = (i / segs) * math.pi * 2
+				local seg = Instance.new("Part")
+				seg.Name = prefix .. "_" .. i
+				seg.Size = Vector3.new(radius * bandW, radius * 0.018, segLen)
+				seg.CFrame = originCF * tiltCF * CFrame.Angles(0, a, 0) * CFrame.new(ringR, 0, 0)
+				seg.Anchored = true
+				seg.CanCollide = false
+				seg.CastShadow = false
+				seg.Color = col
+				seg.Material = (evoTier >= 5 and i % 4 == 0) and Enum.Material.Neon or Enum.Material.Glass
+				seg.Transparency = transp
+				seg.Parent = model
+			end
+		end
+		local ringTilt = CFrame.Angles(math.rad(16), 0, math.rad(11))
+		buildThinRing("EvoFrostRingOuter", radius * 1.62, 36, atmoColor:Lerp(Color3.fromRGB(235, 246, 255), 0.55), ringTilt, 0.22, 0.54)
+		buildThinRing("EvoFrostRingInner", radius * 1.40, 32, ringColor:Lerp(Color3.fromRGB(255, 245, 225), 0.45), ringTilt, 0.14, 0.62)
+		if evoTier >= 5 then
+			local goldCol = Color3.fromRGB(255, 218, 92)
+			buildThinRing("EvoDysonHalo", radius * 1.82, 36, goldCol, CFrame.Angles(math.rad(-24), math.rad(15), 0), 0.08, 0.36)
+		end
+	end
+end
+
+-- Procedural Sculpted Grow-a-Planet Vertex-Colored Icosphere via EditableMesh (with safe pcall fallback!)
+local function buildGrowAPlanetTerrainMesh(
+	radius: number,
+	seedVal: number,
+	biomeId: string,
+	evoTier: number,
+	waterColor: Color3,
+	landColor: Color3,
+	treeColor: Color3,
+	rockColor: Color3,
+	cloudColor: Color3
+): MeshPart?
+	local ok, result = pcall(function()
+		local asAny = AssetService :: any
+		if not asAny or type(asAny.CreateEditableMesh) ~= "function" then
+			return nil
+		end
+		local em = asAny:CreateEditableMesh()
+		if not em then
+			return nil
+		end
+
+		local phi = (1 + math.sqrt(5)) * 0.5
+		local verts: { Vector3 } = {
+			Vector3.new(-1, phi, 0).Unit, Vector3.new(1, phi, 0).Unit, Vector3.new(-1, -phi, 0).Unit, Vector3.new(1, -phi, 0).Unit,
+			Vector3.new(0, -1, phi).Unit, Vector3.new(0, 1, phi).Unit, Vector3.new(0, -1, -phi).Unit, Vector3.new(0, 1, -phi).Unit,
+			Vector3.new(phi, 0, -1).Unit, Vector3.new(phi, 0, 1).Unit, Vector3.new(-phi, 0, -1).Unit, Vector3.new(-phi, 0, 1).Unit,
+		}
+		local tris: { { number } } = {
+			{ 1, 12, 6 }, { 1, 6, 2 }, { 1, 2, 8 }, { 1, 8, 11 }, { 1, 11, 12 },
+			{ 2, 6, 10 }, { 6, 12, 5 }, { 12, 11, 3 }, { 11, 8, 7 }, { 8, 2, 9 },
+			{ 4, 10, 5 }, { 4, 5, 3 }, { 4, 3, 7 }, { 4, 7, 9 }, { 4, 9, 10 },
+			{ 5, 10, 6 }, { 3, 5, 12 }, { 7, 3, 11 }, { 9, 7, 8 }, { 10, 9, 2 },
+		}
+
+		local midCache: { [string]: number } = {}
+		local function getMid(i1: number, i2: number): number
+			local a, b = math.min(i1, i2), math.max(i1, i2)
+			local key = tostring(a) .. "_" .. tostring(b)
+			if midCache[key] then
+				return midCache[key]
+			end
+			local m = (verts[i1] + verts[i2]).Unit
+			table.insert(verts, m)
+			local idx = #verts
+			midCache[key] = idx
+			return idx
+		end
+
+		for _ = 1, 3 do
+			local nextTris: { { number } } = {}
+			for _, t in ipairs(tris) do
+				local m1 = getMid(t[1], t[2])
+				local m2 = getMid(t[2], t[3])
+				local m3 = getMid(t[3], t[1])
+				table.insert(nextTris, { t[1], m1, m3 })
+				table.insert(nextTris, { t[2], m2, m1 })
+				table.insert(nextTris, { t[3], m3, m2 })
+				table.insert(nextTris, { m1, m2, m3 })
+			end
+			tris = nextTris
+		end
+
+		local vIds: { number } = {}
+		local cIds: { number } = {}
+		local seaLevel = (evoTier <= 1) and -0.45 or ((evoTier == 2) and 0.08 or 0.04)
+		local isVolcanic = (biomeId == "Volcanic") or (evoTier <= 1)
+
+		for i, n in ipairs(verts) do
+			local s1 = math.noise(n.X * 1.9 + seedVal, n.Y * 1.9 + seedVal * 0.3, n.Z * 1.9 - seedVal)
+			local s2 = math.noise(n.X * 4.2 - seedVal * 0.6, n.Y * 4.2 + seedVal, n.Z * 4.2 + seedVal * 0.5) * 0.5
+			local s3 = math.noise(n.X * 8.4 + seedVal * 0.2, n.Y * 8.4 - seedVal, n.Z * 8.4 + seedVal * 0.8) * 0.22
+			local h = s1 + s2 + s3
+
+			local absLat = math.abs(n.Y)
+			local rMult: number
+			local col: Color3
+
+			if isVolcanic then
+				rMult = 1.0 + h * 0.09
+				if h < -0.18 then
+					col = Color3.fromRGB(255, 118, 24)
+				elseif h < -0.05 then
+					col = Color3.fromRGB(168, 52, 22)
+				else
+					col = rockColor:Lerp(Color3.fromRGB(48, 44, 52), 0.55)
+				end
+			elseif absLat > 0.77 + h * 0.08 then
+				rMult = 1.0 + math.max(0.015, h * 0.045)
+				col = cloudColor:Lerp(Color3.fromRGB(220, 238, 255), 0.25)
+			elseif h < seaLevel then
+				rMult = 0.945 -- sits cleanly beneath glossy Ocean Sphere!
+				col = waterColor:Lerp(Color3.fromRGB(12, 48, 96), 0.45)
+			elseif h < seaLevel + 0.09 then
+				rMult = 1.0 + (h - seaLevel) * 0.14 + 0.008
+				col = landColor:Lerp(Color3.fromRGB(224, 202, 148), 0.55)
+			elseif h < seaLevel + 0.36 then
+				rMult = 1.0 + (h - seaLevel) * 0.14 + 0.012
+				local t = (h - (seaLevel + 0.09)) / 0.27
+				col = landColor:Lerp(treeColor, t * 0.75)
+			elseif h < seaLevel + 0.62 then
+				rMult = 1.0 + (h - seaLevel) * 0.18 + 0.016
+				col = rockColor:Lerp(landColor, 0.28)
+			else
+				rMult = 1.0 + (h - seaLevel) * 0.22 + 0.02
+				col = Color3.fromRGB(238, 244, 252)
+			end
+
+			vIds[i] = em:AddVertex(n * (radius * rMult))
+			cIds[i] = em:AddColor(col, 1.0)
+		end
+
+		for _, t in ipairs(tris) do
+			local fId = em:AddTriangle(vIds[t[1]], vIds[t[2]], vIds[t[3]])
+			em:SetFaceColors(fId, { cIds[t[1]], cIds[t[2]], cIds[t[3]] })
+		end
+
+		local mp = asAny:CreateMeshPartAsync((Content :: any).fromObject(em))
+		if mp and mp:IsA("MeshPart") then
+			mp.Name = "SculptedPlanetTerrain"
+			mp.Material = Enum.Material.SmoothPlastic
+			mp.Anchored = true
+			mp.CanCollide = false
+			mp.CastShadow = true
+			mp.Reflectance = 0.04
+			return mp
+		end
+		return nil
+	end)
+	if ok and result then
+		return result :: MeshPart
+	end
+	return nil
 end
 
 function PlanetGenerator.BuildPlanetModel(
@@ -2331,47 +2580,146 @@ function PlanetGenerator.BuildPlanetModel(
 	end
 
 	local accentGlow = atmoColor
-	local customPlanetMap: { [string]: string } = {
-		Terrestrial = "Planet_Terrestrial",
-		Oceanic = "Planet_Oceanic",
-		GasGiant = "Planet_GasGiant",
-		Volcanic = "Planet_Volcanic",
-		CryoGlacial = "Planet_CryoGlacial",
-		Crystalline = "Planet_Crystalline",
-		Bioluminescent = "Planet_Bioluminescent",
-		CyberForge = "Planet_CyberForge",
-		VoidSingularity = "Planet_BlackHole",
-	}
-	local mappedCustomName = customPlanetMap[safeLook.Biome or safeLook.PlanetType or "Terrestrial"]
-	local customPlanet = mappedCustomName and tryCloneCustomModel(mappedCustomName, diameter, nil, 0, false) or nil
+	local evoTier = math.max(1, math.floor(evolutionTier or 1))
+	local biomeId = tostring(safeLook.Biome or safeLook.PlanetType or "Terrestrial")
 
-	if customPlanet then
-		for _, ch in ipairs(customPlanet:GetChildren()) do
-			ch.Parent = model
-		end
-		customPlanet:Destroy()
-		local pRoot = model:FindFirstChild("CustomModelRoot") :: Part
-		pRoot.Name = "PlanetCore"
-		pRoot.Size = Vector3.new(diameter, diameter, diameter)
-		model.PrimaryPart = pRoot
-		model:PivotTo(originCF)
+	-- Try Procedural Grow-a-Planet Vertex-Colored Sculpted Icosphere FIRST (gorgeous organic worlds!)
+	local seedHash = 0
+	for i = 1, #playerName do
+		seedHash += string.byte(playerName, i) * (i * 1.37)
+	end
+	for i = 1, #biomeId do
+		seedHash += string.byte(biomeId, i) * 3.1
+	end
+	local sculptedTerrain = buildGrowAPlanetTerrainMesh(
+		radius,
+		seedHash * 0.13,
+		biomeId,
+		evoTier,
+		waterColor,
+		landColor,
+		treeColor,
+		rockColor,
+		cloudColor
+	)
 
+	if sculptedTerrain then
+		-- Smooth glossy Ocean / Core Sphere beneath sculpted continents
+		local oceanCore = Instance.new("Part")
+		oceanCore.Name = "PlanetCore"
+		oceanCore.Shape = Enum.PartType.Ball
+		oceanCore.Size = Vector3.new(diameter * 0.992, diameter * 0.992, diameter * 0.992)
+		oceanCore.CFrame = originCF
+		oceanCore.Anchored = true
+		oceanCore.CanCollide = false
+		oceanCore.CastShadow = true
+		oceanCore.Color = (biomeId == "Volcanic" or evoTier <= 1) and Color3.fromRGB(255, 92, 18) or waterColor
+		oceanCore.Material = (biomeId == "Volcanic" or evoTier <= 1) and Enum.Material.Neon or Enum.Material.Glass
+		oceanCore.Reflectance = (biomeId == "Volcanic" or evoTier <= 1) and 0 or 0.18
+		oceanCore.Transparency = (biomeId == "Volcanic" or evoTier <= 1) and 0 or 0.08
+		oceanCore.Parent = model
+		model.PrimaryPart = oceanCore
+
+		sculptedTerrain.CFrame = originCF
+		sculptedTerrain.Parent = model
+
+		-- Soft rim/key light so the planet glows softly in deep space
 		local planetLight = Instance.new("PointLight")
-		planetLight.Color = Color3.fromRGB(235, 240, 250)
-		planetLight.Brightness = 0.75
-		planetLight.Range = radius * 4.5
+		planetLight.Color = (biomeId == "Volcanic" or evoTier <= 1) and Color3.fromRGB(255, 138, 65) or atmoColor:Lerp(Color3.fromRGB(240, 248, 255), 0.55)
+		planetLight.Brightness = (evoTier <= 1) and 1.25 or 0.82
+		planetLight.Range = radius * 4.8
 		planetLight.Shadows = false
-		planetLight.Parent = pRoot
+		planetLight.Parent = oceanCore
 
-		attachPlanetEvolutionUpgrades(model, originCF, radius, math.max(1, math.floor(evolutionTier or 1)), atmoColor, ringColor)
+		-- Drifting Puffy Low-Poly Cloud Clusters (`OrbitingClouds` animated smoothly on client!)
+		if evoTier >= 2 and biomeId ~= "Volcanic" then
+			local cloudGroup = Instance.new("Model")
+			cloudGroup.Name = "OrbitingClouds"
+			cloudGroup:SetAttribute("OrbSpeed", 0.085)
+			cloudGroup.Parent = model
+			local cloudRoot = Instance.new("Part")
+			cloudRoot.Name = "CloudRoot"
+			cloudRoot.Size = Vector3.new(0.2, 0.2, 0.2)
+			cloudRoot.Transparency = 1
+			cloudRoot.Anchored = true
+			cloudRoot.CanCollide = false
+			cloudRoot.CFrame = originCF
+			cloudRoot.Parent = cloudGroup
+			cloudGroup.PrimaryPart = cloudRoot
+
+			local numClusters = math.clamp(5 + evoTier * 2, 7, 13)
+			for c = 1, numClusters do
+				local ang = (c / numClusters) * math.pi * 2 + seedHash * 0.07
+				local lat = math.sin(c * 2.1 + seedHash * 0.1) * 0.55
+				local cDir = Vector3.new(math.cos(ang), lat, math.sin(ang)).Unit
+				local baseCF = radialCFrame(originPos, cDir, radius * 1.078, ang)
+				for puff = 1, 3 do
+					local pOff = (puff == 1) and Vector3.zero or ((puff == 2) and Vector3.new(radius * 0.09, -radius * 0.012, radius * 0.03) or Vector3.new(-radius * 0.08, -radius * 0.01, -radius * 0.04))
+					local pSz = (puff == 1) and radius * 0.17 or radius * 0.12
+					local puffPart = Instance.new("Part")
+					puffPart.Name = string.format("Cloud_%d_%d", c, puff)
+					puffPart.Shape = Enum.PartType.Ball
+					puffPart.Size = Vector3.new(pSz * 1.25, pSz * 0.58, pSz)
+					puffPart.CFrame = baseCF * CFrame.new(pOff)
+					puffPart.Anchored = true
+					puffPart.CanCollide = false
+					puffPart.CastShadow = false
+					puffPart.Color = Color3.fromRGB(246, 250, 255)
+					puffPart.Material = Enum.Material.SmoothPlastic
+					puffPart.Transparency = 0.08
+					puffPart.Parent = cloudGroup
+				end
+			end
+		end
+
+		-- Normal-aligned Glowing Volcano Cones (Tier 1..3)
+		if evoTier <= 3 or biomeId == "Volcanic" then
+			local vCount = (evoTier <= 1 or biomeId == "Volcanic") and 5 or 2
+			for v = 1, vCount do
+				local va = (v / vCount) * math.pi * 2 + 0.5
+				local vDir = Vector3.new(math.cos(va), ((v % 2 == 0) and 0.25 or -0.22), math.sin(va)).Unit
+				local vCF = radialCFrame(originPos, vDir, radius * 1.02, va)
+				local magma = Instance.new("Part")
+				magma.Name = "VolcanoGlow_" .. v
+				magma.Shape = Enum.PartType.Ball
+				magma.Size = Vector3.new(radius * 0.11, radius * 0.09, radius * 0.11)
+				magma.CFrame = vCF
+				magma.Anchored = true
+				magma.CanCollide = false
+				magma.Color = Color3.fromRGB(255, 92, 18)
+				magma.Material = Enum.Material.Neon
+				magma.Parent = model
+			end
+		end
+
+		-- Warm Golden City Lights on Night/Land Surfaces (Tier 4+)
+		if evoTier >= 4 then
+			for lIdx = 1, 14 do
+				local la = (lIdx / 14) * math.pi * 2 + seedHash * 0.11
+				local lLat = math.sin(lIdx * 1.7 + seedHash * 0.2) * 0.52
+				local lDir = Vector3.new(math.cos(la), lLat, math.sin(la)).Unit
+				local cityDot = Instance.new("Part")
+				cityDot.Name = "CityLight_" .. lIdx
+				cityDot.Shape = Enum.PartType.Ball
+				cityDot.Size = Vector3.new(radius * 0.042, radius * 0.042, radius * 0.042)
+				cityDot.CFrame = radialCFrame(originPos, lDir, radius * 1.038, la)
+				cityDot.Anchored = true
+				cityDot.CanCollide = false
+				cityDot.Color = Color3.fromRGB(255, 228, 122)
+				cityDot.Material = Enum.Material.Neon
+				cityDot.Parent = model
+			end
+		end
+
+		attachPlanetEvolutionUpgrades(model, originCF, radius, evoTier, atmoColor, ringColor)
 		if not hideBillboard then
-			attachPlanetaryFlightVFX(pRoot, radius, atmoColor, ringColor)
-			attachPlanetWorldHUD(pRoot, model, radius, playerName, accentGlow)
+			attachPlanetaryFlightVFX(oceanCore, radius, atmoColor, ringColor)
+			attachPlanetWorldHUD(oceanCore, model, radius, playerName, accentGlow)
 		end
 		return model
 	end
 
-	-- 1. Solid Matte Ocean / Core Sphere (`PlanetCore`)
+	-- Fallback when EditableMesh is unavailable: Solid Smooth Ocean / Core Sphere (`PlanetCore`)
 	local root = createPart({
 		Name = "PlanetCore",
 		Shape = Enum.PartType.Ball,
