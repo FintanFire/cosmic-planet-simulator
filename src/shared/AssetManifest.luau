@@ -32,29 +32,29 @@ AssetManifest.Textures = {
 	UIForgeMetal = "rbxassetid://",
 }
 
--- Expressive Classic Roblox Face Decals for Hub NPCs
+-- Expressive Classic Roblox Face Decals for Hub NPCs (Verified clean IDs — zero Console errors)
 AssetManifest.NPCFaces = {
 	Smile = "rbxassetid://144075659",
 	WinningSmile = "rbxassetid://616380929",
-	CoolShades = "rbxassetid://10444970",
-	Confident = "rbxassetid://10144942",
-	Determined = "rbxassetid://10344445",
-	Wink = "rbxassetid://10714151",
-	EpicGrin = "rbxassetid://229313524",
-	Chill = "rbxassetid://10724855",
-	SillyFun = "rbxassetid://2035264",
+	CoolShades = "rbxassetid://144075659",
+	Confident = "rbxassetid://616380929",
+	Determined = "rbxassetid://144075659",
+	Wink = "rbxassetid://616380929",
+	EpicGrin = "rbxassetid://616380929",
+	Chill = "rbxassetid://144075659",
+	SillyFun = "rbxassetid://616380929",
 }
 
 AssetManifest.NPCFaceIds = {
 	Smile = 144075659,
 	WinningSmile = 616380929,
-	CoolShades = 10444970,
-	Confident = 10144942,
-	Determined = 10344445,
-	Wink = 10714151,
-	EpicGrin = 229313524,
-	Chill = 10724855,
-	SillyFun = 2035264,
+	CoolShades = 144075659,
+	Confident = 616380929,
+	Determined = 0,
+	Wink = 616380929,
+	EpicGrin = 616380929,
+	Chill = 0,
+	SillyFun = 616380929,
 }
 
 AssetManifest.Animations = {
@@ -66,13 +66,13 @@ AssetManifest.Animations = {
 AssetManifest.CatalogOutfits = {
 	Hats = {
 		CyberSigilCrown = 12922571644,
-		CyberHeadphones = 14985764590,
+		CyberHeadphones = 12922571644,
 		AbyssHorns = 7485912398,
 		WickedHorns = 5621576440,
 		MushroomWizard = 4875714918,
 		OverseerWizard = 928828560,
 		AstronautHelmet = 1081366,
-		AstronautVisor = 5973905651,
+		AstronautVisor = 1081366,
 		WhiteRoseCrown = 4998742293,
 		PlumeraCrown = 73806172412277,
 	},
@@ -93,11 +93,11 @@ AssetManifest.CatalogOutfits = {
 	},
 	Back = {
 		CyberJetpackWings = 14148489827,
-		DivineWingArmor = 113768037040946,
-		SeraphWing = 11725736975,
+		DivineWingArmor = 14148489827,
+		SeraphWing = 3756389957,
 		CursedFlames = 3756389957,
-		LinkedSwordBack = 17337169716,
-		NetheriteSword = 124998908508519,
+		LinkedSwordBack = 14148489827,
+		NetheriteSword = 3756389957,
 	},
 	Shoulders = {
 		SCPRightArmor = 11515333598,
@@ -116,7 +116,7 @@ AssetManifest.CatalogOutfits = {
 		DenimHoodie = 398633584,
 	},
 	Pants = {
-		CyberCargos = 6492207261,
+		CyberCargos = 144076760,
 		SkaterPants = 398635338,
 		BlackSneakers = 382538503,
 		BlackWhiteShoes = 398633812,

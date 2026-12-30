@@ -392,7 +392,7 @@ function PlanetGenerator.TryCloneCustomModel(
 		fallbackTexUrl = texturesTable.RogueLava
 	elseif isDroneAsset then
 		local dPal = getCustomDronePalette(modelName)
-		fallbackMat = Enum.Material.DiamondPlate
+		fallbackMat = Enum.Material.SmoothPlastic
 		fallbackColor = dPal.Hull
 		fallbackTexUrl = texturesTable[dPal.TexKey]
 	elseif modelName == "Hub_DroneHangar" or modelName == "Hub_WarpGate" or modelName == "SpaceStation" then
@@ -438,6 +438,8 @@ function PlanetGenerator.TryCloneCustomModel(
 						desc.Material = Enum.Material.Neon
 					else
 						desc.Color = paintCol
+						desc.Material = Enum.Material.SmoothPlastic
+						desc.Reflectance = 0.04
 					end
 				elseif tintColor then
 					local blend = (tintAlpha and tintAlpha > 0) and (tintAlpha :: number) or 0.85
@@ -709,7 +711,6 @@ function PlanetGenerator.BuildHubNPCRig(def: HubNPCDef): Model
 		desc.WidthScale = s
 		desc.DepthScale = s
 		desc.HeadScale = 1.04
-		desc.IdleAnimation = 507766666
 
 		local okD, resD = pcall(function()
 			return Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R15)
@@ -1449,6 +1450,29 @@ local function attachProgressiveUpgradeModules(model: Model, resolvedId: string,
 	end
 end
 
+local function attachDroneIonTrail(parentPart: BasePart, offset: Vector3, widthHalf: number, glowCol: Color3, nameSuffix: string)
+	local a0 = Instance.new("Attachment")
+	a0.Name = "IonAtt0_" .. nameSuffix
+	a0.Position = offset + Vector3.new(0, widthHalf, 0)
+	a0.Parent = parentPart
+	local a1 = Instance.new("Attachment")
+	a1.Name = "IonAtt1_" .. nameSuffix
+	a1.Position = offset + Vector3.new(0, -widthHalf, 0)
+	a1.Parent = parentPart
+	local tr = Instance.new("Trail")
+	tr.Name = "DroneIonTrail_" .. nameSuffix
+	tr.Attachment0 = a0
+	tr.Attachment1 = a1
+	tr.Lifetime = 0.22
+	tr.MinLength = 0.12
+	tr.FaceCamera = true
+	tr.LightEmission = 0.9
+	tr.Color = ColorSequence.new(glowCol, Color3.fromRGB(255, 255, 255))
+	tr.WidthScale = NumberSequence.new(0.85, 0)
+	tr.Transparency = NumberSequence.new(0.25, 1.0)
+	tr.Parent = parentPart
+end
+
 local function attachCustomDroneAccents(model: Model, pal: { Hull: Color3, Trim: Color3, Glow: Color3, TexKey: string }, isGolden: boolean?, scale: number)
 	local hasPrebakedTex = false
 	for _, desc in ipairs(model:GetDescendants()) do
@@ -1457,52 +1481,87 @@ local function attachCustomDroneAccents(model: Model, pal: { Hull: Color3, Trim:
 			break
 		end
 	end
-	if hasPrebakedTex then
-		return
-	end
 	local boxCF, boxSize = model:GetBoundingBox()
 	local glowCol = isGolden and Color3.fromRGB(255, 240, 120) or pal.Glow
 	local trimCol = isGolden and Color3.fromRGB(115, 88, 28) or pal.Trim
 
-	-- Glowing cockpit dome on untextured single-mesh FBX drones
-	createPart({
-		Name = "SciFiCanopy",
-		Shape = Enum.PartType.Ball,
-		Size = Vector3.new(math.max(0.6, boxSize.X * 0.28), math.max(0.45, boxSize.Y * 0.36), math.max(0.8, boxSize.Z * 0.32)),
-		CFrame = boxCF * CFrame.new(0, boxSize.Y * 0.34, -boxSize.Z * 0.12),
-		Color = glowCol:Lerp(Color3.fromRGB(22, 34, 52), 0.25),
-		Material = Enum.Material.Glass,
-		Transparency = 0.15,
-		Parent = model,
-	})
-	-- Twin glowing engine thrusters & wingtip plasma rails
-	for _, sideSign in ipairs({ -1, 1 }) do
+	if not hasPrebakedTex then
+		-- Sleek dark-obsidian tinted cockpit canopy + glowing visor trim strip
 		createPart({
-			Name = "SciFiThruster_" .. tostring(sideSign),
-			Shape = Enum.PartType.Cylinder,
-			Size = Vector3.new(0.42 * scale, math.max(0.48, boxSize.Y * 0.42), math.max(0.48, boxSize.Y * 0.42)),
-			CFrame = boxCF * CFrame.new(sideSign * boxSize.X * 0.17, -boxSize.Y * 0.05, boxSize.Z * 0.44) * CFrame.Angles(0, math.rad(90), 0),
+			Name = "SciFiCanopy",
+			Shape = Enum.PartType.Ball,
+			Size = Vector3.new(math.max(0.6, boxSize.X * 0.28), math.max(0.45, boxSize.Y * 0.36), math.max(0.8, boxSize.Z * 0.34)),
+			CFrame = boxCF * CFrame.new(0, boxSize.Y * 0.34, -boxSize.Z * 0.10),
+			Color = Color3.fromRGB(16, 26, 44),
+			Material = Enum.Material.SmoothPlastic,
+			Reflectance = 0.12,
+			Parent = model,
+		})
+		createPart({
+			Name = "SciFiVisorTrim",
+			Size = Vector3.new(math.max(0.5, boxSize.X * 0.26), 0.12 * scale, math.max(0.25, boxSize.Z * 0.08)),
+			CFrame = boxCF * CFrame.new(0, boxSize.Y * 0.36, -boxSize.Z * 0.24),
 			Color = glowCol,
 			Material = Enum.Material.Neon,
 			Parent = model,
 		})
+		-- Forward dark barrel shroud & glowing plasma muzzle core
 		createPart({
-			Name = "SciFiWingRail_" .. tostring(sideSign),
-			Size = Vector3.new(0.24 * scale, 0.22 * scale, math.max(0.8, boxSize.Z * 0.36)),
-			CFrame = boxCF * CFrame.new(sideSign * boxSize.X * 0.46, 0, boxSize.Z * 0.04),
+			Name = "SciFiBarrelShroud",
+			Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(0.85 * scale, 0.56 * scale, 0.56 * scale),
+			CFrame = boxCF * CFrame.new(0, -boxSize.Y * 0.04, -boxSize.Z * 0.46) * CFrame.Angles(0, math.rad(90), 0),
+			Color = trimCol,
+			Material = Enum.Material.Metal,
+			Parent = model,
+		})
+		createPart({
+			Name = "SciFiMuzzleCore",
+			Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(0.28 * scale, 0.42 * scale, 0.42 * scale),
+			CFrame = boxCF * CFrame.new(0, -boxSize.Y * 0.04, -boxSize.Z * 0.52) * CFrame.Angles(0, math.rad(90), 0),
 			Color = glowCol,
 			Material = Enum.Material.Neon,
+			Parent = model,
+		})
+		-- Twin glowing engine thrusters & wingtip plasma rails
+		for _, sideSign in ipairs({ -1, 1 }) do
+			createPart({
+				Name = "SciFiThruster_" .. tostring(sideSign),
+				Shape = Enum.PartType.Cylinder,
+				Size = Vector3.new(0.42 * scale, math.max(0.48, boxSize.Y * 0.42), math.max(0.48, boxSize.Y * 0.42)),
+				CFrame = boxCF * CFrame.new(sideSign * boxSize.X * 0.17, -boxSize.Y * 0.05, boxSize.Z * 0.44) * CFrame.Angles(0, math.rad(90), 0),
+				Color = glowCol,
+				Material = Enum.Material.Neon,
+				Parent = model,
+			})
+			createPart({
+				Name = "SciFiWingRail_" .. tostring(sideSign),
+				Size = Vector3.new(0.20 * scale, 0.18 * scale, math.max(0.8, boxSize.Z * 0.36)),
+				CFrame = boxCF * CFrame.new(sideSign * boxSize.X * 0.46, 0, boxSize.Z * 0.04),
+				Color = glowCol,
+				Material = Enum.Material.Neon,
+				Parent = model,
+			})
+		end
+		createPart({
+			Name = "SciFiSpinePlate",
+			Size = Vector3.new(math.max(0.5, boxSize.X * 0.22), 0.22 * scale, math.max(1.0, boxSize.Z * 0.48)),
+			CFrame = boxCF * CFrame.new(0, boxSize.Y * 0.32, boxSize.Z * 0.18),
+			Color = trimCol,
+			Material = Enum.Material.Metal,
 			Parent = model,
 		})
 	end
-	createPart({
-		Name = "SciFiSpinePlate",
-		Size = Vector3.new(math.max(0.5, boxSize.X * 0.22), 0.22 * scale, math.max(1.0, boxSize.Z * 0.48)),
-		CFrame = boxCF * CFrame.new(0, boxSize.Y * 0.32, boxSize.Z * 0.18),
-		Color = trimCol,
-		Material = Enum.Material.Metal,
-		Parent = model,
-	})
+
+	-- Live twin ion engine thruster ribbon trails on every custom drone
+	local root = model.PrimaryPart
+	if root then
+		for _, sideSign in ipairs({ -1, 1 }) do
+			local off = Vector3.new(sideSign * boxSize.X * 0.18, -boxSize.Y * 0.05, boxSize.Z * 0.46)
+			attachDroneIonTrail(root, off, math.max(0.18, boxSize.Y * 0.16), glowCol, sideSign < 0 and "L" or "R")
+		end
+	end
 end
 
 function PlanetGenerator.BuildCompanionDroneModel(companionId: string, isGolden: boolean?, level: number?): Model
@@ -1613,13 +1672,15 @@ function PlanetGenerator.BuildCompanionDroneModel(companionId: string, isGolden:
 		Material = Enum.Material.SmoothPlastic,
 		Parent = m,
 	})
-	-- Dorsal Glass Cockpit Canopy
-	addPart(Vector3.new(hullW * 0.62, 0.95, 2.3), CFrame.new(0, 0.85 * u, -0.45 * u), glowCol:Lerp(Color3.fromRGB(22, 32, 48), 0.35), Enum.Material.Glass, Enum.PartType.Ball, "CanopyGlass", 0.15)
-	-- Spine Accent Stripe & Twin Rear Jet Thrusters
+	-- Sleek Dark-Obsidian Cockpit Canopy + Glowing Visor Trim Strip
+	addPart(Vector3.new(hullW * 0.62, 0.95, 2.3), CFrame.new(0, 0.85 * u, -0.45 * u), Color3.fromRGB(16, 26, 44), Enum.Material.SmoothPlastic, Enum.PartType.Ball, "CanopyGlass", 0)
+	addPart(Vector3.new(hullW * 0.56, 0.18, 0.32), CFrame.new(0, 0.88 * u, -1.48 * u), glowCol, Enum.Material.Neon, Enum.PartType.Block, "CanopyVisorTrim")
+	-- Spine Accent Stripe & Twin Rear Jet Thrusters with Live Ion Trails
 	addPart(Vector3.new(hullW * 0.42, 0.36, 2.6), CFrame.new(0, 0.88 * u, 1.45 * u), accentCol, Enum.Material.SmoothPlastic, Enum.PartType.Block, "DorsalSpine")
 	for _, sx in ipairs({ -hullW * 0.32, hullW * 0.32 }) do
-		addPart(Vector3.new(1.15, 1.05, 1.05), CFrame.new(sx * u, -0.05 * u, 2.55 * u) * CFrame.Angles(0, math.rad(90), 0), darkCol, Enum.Material.Concrete, Enum.PartType.Cylinder, "EngineBell")
+		addPart(Vector3.new(1.15, 1.05, 1.05), CFrame.new(sx * u, -0.05 * u, 2.55 * u) * CFrame.Angles(0, math.rad(90), 0), darkCol, Enum.Material.Metal, Enum.PartType.Cylinder, "EngineBell")
 		addPart(Vector3.new(0.45, 0.82, 0.82), CFrame.new(sx * u, -0.05 * u, 3.05 * u) * CFrame.Angles(0, math.rad(90), 0), glowCol, Enum.Material.Neon, Enum.PartType.Cylinder, "EngineGlow")
+		attachDroneIonTrail(body, Vector3.new(sx * u, -0.05 * u, 3.2 * u), 0.36 * u, glowCol, sx < 0 and "L" or "R")
 	end
 
 	local muzzleZ = -5.2 * u
@@ -2355,7 +2416,12 @@ local function buildGrowAPlanetTerrainMesh(
 	rockColor: Color3,
 	cloudColor: Color3
 ): MeshPart?
-	local cacheKey = string.format("%s_T%d", biomeId, evoTier)
+	-- Never allocate EditableMesh on Server: runtime EditableMesh buffers do NOT replicate to clients!
+	if not RunService:IsClient() then
+		return nil
+	end
+	local seedBucket = math.floor(math.abs(seedVal * 10) % 6) + 1
+	local cacheKey = string.format("%s_T%d_S%d", biomeId, evoTier, seedBucket)
 	local cached = cachedTerrainMeshes[cacheKey]
 	if cached and cached.Mesh then
 		local clone = cached.Mesh:Clone()
@@ -2639,25 +2705,51 @@ function PlanetGenerator.BuildPlanetModel(
 		cloudColor
 	)
 
-	if sculptedTerrain then
-		-- Invisible physics/attachment root inside the seamless EditableMesh ocean+continent sphere
+	-- Always stamp hydration attributes so Clients can build the crisp EditableMesh locally!
+	model:SetAttribute("_IsGrowPlanet", true)
+	model:SetAttribute("_SculptSeed", seedHash * 0.13)
+	model:SetAttribute("_SculptBiome", biomeId)
+	model:SetAttribute("_SculptTier", evoTier)
+	model:SetAttribute("_SculptRadius", radius)
+	model:SetAttribute("_SculptWater", waterColor)
+	model:SetAttribute("_SculptLand", landColor)
+	model:SetAttribute("_SculptTree", treeColor)
+	model:SetAttribute("_SculptRock", rockColor)
+	model:SetAttribute("_SculptCloud", cloudColor)
+
+	-- Build EditableMesh on Client only; Server keeps a clean solid ocean placeholder until hydrated on Client!
+	do
 		local oceanCore = Instance.new("Part")
 		oceanCore.Name = "PlanetCore"
 		oceanCore.Shape = Enum.PartType.Ball
-		oceanCore.Size = Vector3.new(diameter * 0.94, diameter * 0.94, diameter * 0.94)
 		oceanCore.CFrame = originCF
 		oceanCore.Anchored = true
 		oceanCore.CanCollide = false
-		oceanCore.CastShadow = false
-		oceanCore.Color = waterColor
 		oceanCore.Material = Enum.Material.SmoothPlastic
 		oceanCore.Reflectance = 0
-		oceanCore.Transparency = 1
-		oceanCore.Parent = model
-		model.PrimaryPart = oceanCore
+		if sculptedTerrain then
+			oceanCore.Size = Vector3.new(diameter * 0.94, diameter * 0.94, diameter * 0.94)
+			oceanCore.CastShadow = false
+			oceanCore.Color = waterColor
+			oceanCore.Transparency = 1
+			oceanCore:SetAttribute("_OrigTrans", 1)
+			oceanCore.Parent = model
+			model.PrimaryPart = oceanCore
 
-		sculptedTerrain.CFrame = originCF
-		sculptedTerrain.Parent = model
+			sculptedTerrain.Name = "SculptedPlanetTerrain"
+			sculptedTerrain:SetAttribute("_BaseMeshSize", sculptedTerrain.Size)
+			sculptedTerrain:SetAttribute("_BaseRadius", radius)
+			sculptedTerrain.CFrame = originCF
+			sculptedTerrain.Parent = model
+			model:SetAttribute("_ClientHydrated", true)
+		else
+			oceanCore.Size = Vector3.new(diameter, diameter, diameter)
+			oceanCore.CastShadow = true
+			oceanCore.Color = (biomeId == "Volcanic") and Color3.fromRGB(72, 44, 38) or waterColor
+			oceanCore.Transparency = 0
+			oceanCore.Parent = model
+			model.PrimaryPart = oceanCore
+		end
 
 		-- Gentle fill light so planet reads clearly in deep space without washing out vertex colors
 		local planetLight = Instance.new("PointLight")
@@ -2726,368 +2818,78 @@ function PlanetGenerator.BuildPlanetModel(
 				cityDot.Parent = model
 			end
 		end
+	end
 
+	local oceanCoreRef = model.PrimaryPart
+	if oceanCoreRef then
 		attachPlanetEvolutionUpgrades(model, originCF, radius, evoTier, atmoColor, ringColor)
 		if not hideBillboard then
-			attachPlanetaryFlightVFX(oceanCore, radius, atmoColor, ringColor)
-			attachPlanetWorldHUD(oceanCore, model, radius, playerName, accentGlow)
-		end
-		return model
-	end
-
-	-- Fallback when EditableMesh is unavailable: Solid Smooth Ocean / Core Sphere (`PlanetCore`)
-	local root = createPart({
-		Name = "PlanetCore",
-		Shape = Enum.PartType.Ball,
-		Size = Vector3.new(diameter, diameter, diameter),
-		CFrame = originCF,
-		Color = waterColor,
-		Material = waterMat,
-		Reflectance = 0,
-		Transparency = 0,
-	})
-	root.Parent = model
-	model.PrimaryPart = root
-
-	-- Gentle ambient light so the planet is readable in pitch-black space without making it shiny
-	local planetLight = Instance.new("PointLight")
-	planetLight.Color = Color3.fromRGB(235, 240, 250)
-	planetLight.Brightness = 0.65
-	planetLight.Range = radius * 4.5
-	planetLight.Shadows = false
-	planetLight.Parent = root
-
-	if not hideBillboard then
-		attachPlanetaryFlightVFX(root, radius, atmoColor, ringColor)
-	end
-
-	-- 2. Shape-Specific Sculpting
-	if shapeId == "VoxelSphere" then
-		for i = -3, 3 do
-			local frac = i / 3.5
-			local yOff = frac * radius * 0.86
-			local sliceDiam = math.sqrt(math.max(0.12, 1 - frac * frac)) * diameter * 1.02
-			createPart({
-				Name = "VoxelLatRing_" .. i,
-				Shape = Enum.PartType.Cylinder,
-				Size = Vector3.new(diameter * 0.15, sliceDiam, sliceDiam),
-				CFrame = originCF * CFrame.new(0, yOff, 0) * CFrame.Angles(0, 0, math.rad(90)),
-				Color = (math.abs(i) == 3) and cloudColor or waterColor:Lerp(landColor, (i % 2 == 0) and 0.25 or 0),
-				Material = (math.abs(i) == 3) and Enum.Material.Snow or landMat,
-				Parent = model,
-			})
-		end
-	elseif shapeId == "BandedGasSphere" or safeLook.Biome == "GasGiant" then
-		for b = -4, 4 do
-			local frac = b / 4.4
-			local yOff = frac * radius * 0.88
-			local bandDiam = math.sqrt(math.max(0.14, 1 - frac * frac)) * diameter * 1.025
-			local bandColor = (b % 2 == 0) and landColor or waterColor:Lerp(treeColor, 0.35)
-			createPart({
-				Name = "GasBand_" .. b,
-				Shape = Enum.PartType.Cylinder,
-				Size = Vector3.new(diameter * 0.11, bandDiam, bandDiam),
-				CFrame = originCF * CFrame.new(0, yOff, 0) * CFrame.Angles(0, 0, math.rad(90)),
-				Color = bandColor,
-				Material = Enum.Material.Sandstone,
-				Parent = model,
-			})
-		end
-		createPart({
-			Name = "GreatStormEyeOuter",
-			Shape = Enum.PartType.Ball,
-			Size = Vector3.new(diameter * 0.30, diameter * 0.20, diameter * 0.12),
-			CFrame = originCF * CFrame.new(0, -radius * 0.16, -radius * 0.96),
-			Color = treeColor,
-			Material = Enum.Material.Sand,
-			Parent = model,
-		})
-	elseif shapeId == "DysonMegosphere" then
-		for r = 1, 3 do
-			local angleCF = CFrame.Angles(math.rad(r * 60), math.rad(r * 45), 0)
-			for seg = 1, 16 do
-				local a = (seg / 16) * math.pi * 2
-				local segCF = originCF * angleCF * CFrame.Angles(0, a, 0) * CFrame.new(radius * 1.03, 0, 0)
-				createPart({
-					Name = string.format("DysonBeam_%d_%d", r, seg),
-					Size = Vector3.new(radius * 0.06, radius * 0.06, radius * 0.44),
-					CFrame = segCF,
-					Color = rockColor,
-					Material = Enum.Material.Concrete,
-					Parent = model,
-				})
-			end
+			attachPlanetaryFlightVFX(oceanCoreRef, radius, atmoColor, ringColor)
+			attachPlanetWorldHUD(oceanCoreRef, model, radius, playerName, accentGlow)
 		end
 	end
-
-	-- 3. Natural Snow / Glacial Polar Ice Caps
-	for _, poleSign in ipairs({ 1, -1 }) do
-		createPart({
-			Name = "PolarCap_" .. poleSign,
-			Shape = Enum.PartType.Ball,
-			Size = Vector3.new(diameter * 0.54, diameter * 0.22, diameter * 0.54),
-			CFrame = originCF * CFrame.new(0, poleSign * radius * 0.88, 0),
-			Color = cloudColor,
-			Material = Enum.Material.Snow,
-			Parent = model,
-		})
-	end
-
-	-- 4. Expansive Multi-Tiered Continents, Peninsulas, Highlands & Flora (No Alien Inhabitants!)
-	local featureId = safeLook.SurfaceFeature or "Forests"
-
-	local isOceanic = (safeLook.Biome == "Oceanic") or (shapeId == "RingedArchipelago")
-	local isShattered = (shapeId == "ShatteredSphere")
-
-	for idx, pt in ipairs(FIBONACCI_POINTS) do
-		local contScale = (isOceanic and 0.72 or 1.0) * covScale
-		local baseDist = isShattered and (radius * 0.96) or (radius * 0.89)
-		local shelfCF = radialCFrame(originPos, pt.Normal, baseDist, pt.Twist)
-		local isContinent = (pt.RankRatio <= covRatio)
-
-		if isContinent then
-			-- Tier 1: Wide Coastal Beach / Continental Shelf
-			createPart({
-				Name = "ContinentCoast_" .. idx,
-				Shape = Enum.PartType.Ball,
-				Size = Vector3.new(radius * 0.68 * contScale, radius * 0.25, radius * 0.62 * contScale),
-				CFrame = shelfCF,
-				Color = landColor:Lerp(Color3.fromRGB(228, 205, 145), 0.35),
-				Material = Enum.Material.Sand,
-				Parent = model,
-			})
-
-			-- Tier 2: Expansive Mainland Continent
-			local mainLandCF = radialCFrame(originPos, pt.Normal, baseDist + radius * 0.032, pt.Twist)
-			createPart({
-				Name = "ContinentMain_" .. idx,
-				Shape = Enum.PartType.Ball,
-				Size = Vector3.new(radius * 0.60 * contScale, radius * 0.26, radius * 0.54 * contScale),
-				CFrame = mainLandCF,
-				Color = landColor,
-				Material = landMat,
-				Parent = model,
-			})
-
-			-- Tier 3: Connected Peninsula Lobe A
-			local lobeNormalA = (pt.Normal + mainLandCF.RightVector * 0.22 + mainLandCF.LookVector * 0.14).Unit
-			local lobeCFA = radialCFrame(originPos, lobeNormalA, baseDist + radius * 0.026, pt.Twist + 0.5)
-			createPart({
-				Name = "ContinentLobeA_" .. idx,
-				Shape = Enum.PartType.Ball,
-				Size = Vector3.new(radius * 0.46 * contScale, radius * 0.24, radius * 0.40 * contScale),
-				CFrame = lobeCFA,
-				Color = landColor:Lerp(treeColor, 0.14),
-				Material = landMat,
-				Parent = model,
-			})
-
-			-- Tier 4: Connected Peninsula Lobe B + Highland Plateau
-			local lobeNormalB = (pt.Normal - mainLandCF.RightVector * 0.18 - mainLandCF.LookVector * 0.16).Unit
-			local lobeCFB = radialCFrame(originPos, lobeNormalB, baseDist + radius * 0.024, pt.Twist - 0.4)
-			createPart({
-				Name = "ContinentLobeB_" .. idx,
-				Shape = Enum.PartType.Ball,
-				Size = Vector3.new(radius * 0.40 * contScale, radius * 0.23, radius * 0.36 * contScale),
-				CFrame = lobeCFB,
-				Color = landColor:Lerp(rockColor, 0.12),
-				Material = landMat,
-				Parent = model,
-			})
-
-			buildContinentDetails(
-				model,
-				originPos,
-				pt.Normal,
-				pt.Twist,
-				featureId,
-				radius,
-				landColor,
-				treeColor,
-				rockColor,
-				rockMat,
-				idx
-			)
-		else
-			createPart({
-				Name = "IslandSandbar_" .. idx,
-				Shape = Enum.PartType.Ball,
-				Size = Vector3.new(radius * 0.34, radius * 0.16, radius * 0.30),
-				CFrame = shelfCF,
-				Color = Color3.fromRGB(228, 205, 145),
-				Material = Enum.Material.Sand,
-				Parent = model,
-			})
-			createPart({
-				Name = "IslandGreen_" .. idx,
-				Shape = Enum.PartType.Ball,
-				Size = Vector3.new(radius * 0.25, radius * 0.17, radius * 0.22),
-				CFrame = radialCFrame(originPos, pt.Normal, baseDist + radius * 0.022, pt.Twist),
-				Color = landColor,
-				Material = landMat,
-				Parent = model,
-			})
-		end
-	end
-
-	-- 5. Subtle Matte Cloud Puffs (NO shiny plastic/neon atmosphere shells!)
-	local atmoData = PlanetConfig.Atmospheres[3]
-	for _, a in ipairs(PlanetConfig.Atmospheres) do
-		if a.Id == safeLook.Atmosphere then
-			atmoData = a
-			break
-		end
-	end
-
-	if atmoData and atmoData.Id ~= "None" and atmoData.HasClouds then
-		for c = 1, 10 do
-			local cAngle = (c / 10) * math.pi * 2
-			local cLat = ((c % 3) - 1) * 0.42
-			local cNormal = Vector3.new(math.cos(cAngle), cLat, math.sin(cAngle)).Unit
-			local cloudCF = radialCFrame(originPos, cNormal, radius * 1.14, cAngle)
-
-			createPart({
-				Name = "CloudCenter_" .. c,
-				Shape = Enum.PartType.Ball,
-				Size = Vector3.new(radius * 0.25, radius * 0.07, radius * 0.18),
-				CFrame = cloudCF,
-				Color = cloudColor,
-				Material = Enum.Material.Snow,
-				Transparency = 0.22,
-				Parent = model,
-			})
-			createPart({
-				Name = "CloudLobeA_" .. c,
-				Shape = Enum.PartType.Ball,
-				Size = Vector3.new(radius * 0.17, radius * 0.06, radius * 0.14),
-				CFrame = cloudCF * CFrame.new(radius * 0.09, -radius * 0.01, 0),
-				Color = cloudColor,
-				Material = Enum.Material.Snow,
-				Transparency = 0.25,
-				Parent = model,
-			})
-		end
-	end
-
-	-- 6. Seamless Multi-Band Planetary Ring Systems (Natural Rock, Limestone, or Glacier)
-	local ringStyle = safeLook.RingStyle or "None"
-	if ringStyle ~= "None" then
-		local ringCount = 36
-		local ringRadius = radius * 1.68
-		local ringMat = Enum.Material.Limestone
-
-		if ringStyle == "IceRings" then
-			ringMat = Enum.Material.Glacier
-		elseif ringStyle == "AsteroidBelt" then
-			ringMat = Enum.Material.Rock
-		elseif ringStyle == "NeonHalo" then
-			ringMat = Enum.Material.Neon
-		end
-
-		local segLength = (2 * math.pi * ringRadius) / ringCount * 1.08
-		local ringTilt = CFrame.Angles(math.rad(15), 0, math.rad(9))
-		for i = 1, ringCount do
-			local angle = (i / ringCount) * math.pi * 2
-			local segCF = originCF * ringTilt * CFrame.Angles(0, angle, 0) * CFrame.new(ringRadius, 0, 0)
-
-			createPart({
-				Name = "RingOuter_" .. i,
-				Size = Vector3.new(radius * 0.20, radius * 0.032, segLength),
-				CFrame = segCF,
-				Color = ringColor,
-				Material = ringMat,
-				Parent = model,
-			})
-
-			if ringStyle == "SaturnBands" or ringStyle == "IceRings" then
-				local innerSegCF = originCF * ringTilt * CFrame.Angles(0, angle, 0) * CFrame.new(ringRadius * 0.82, 0, 0)
-				createPart({
-					Name = "RingInnerBand_" .. i,
-					Size = Vector3.new(radius * 0.15, radius * 0.028, segLength * 0.84),
-					CFrame = innerSegCF,
-					Color = ringColor:Lerp(rockColor, 0.35),
-					Material = ringMat,
-					Parent = model,
-				})
-			end
-		end
-
-		if ringStyle == "DualGyro" then
-			local innerRadius = radius * 1.42
-			local innerLen = (2 * math.pi * innerRadius) / 24 * 1.08
-			local innerTilt = CFrame.Angles(math.rad(-28), 0, math.rad(-16))
-			for i = 1, 24 do
-				local angle = (i / 24) * math.pi * 2
-				local segCF = originCF * innerTilt * CFrame.Angles(0, angle, 0) * CFrame.new(innerRadius, 0, 0)
-
-				createPart({
-					Name = "GyroRing_" .. i,
-					Size = Vector3.new(radius * 0.12, radius * 0.032, innerLen),
-					CFrame = segCF,
-					Color = rockColor,
-					Material = Enum.Material.Slate,
-					Parent = model,
-				})
-			end
-		end
-	end
-
-	-- 7. Round Orbiting Moons with Sculpted 3D Rock Craters
-	local moonCount = 0
-	for _, m in ipairs(PlanetConfig.MoonStyles) do
-		if m.Id == safeLook.MoonStyle then
-			moonCount = m.Count
-			break
-		end
-	end
-
-	for m = 1, moonCount do
-		local angle = ((m - 1) / math.max(1, moonCount)) * math.pi * 2 + 0.5
-		local dist = radius * (2.10 + (m % 3) * 0.24)
-		local height = ((m % 2 == 0) and 1 or -1) * (radius * 0.20)
-		local moonDiam = (safeLook.MoonStyle == "CrystalSwarm") and (radius * 0.26) or (radius * 0.34)
-		local moonPos = Vector3.new(math.cos(angle) * dist, height, math.sin(angle) * dist)
-		local moonCF = originCF * CFrame.new(moonPos)
-		local mColor = (safeLook.MoonStyle == "CrystalSwarm") and treeColor or rockColor:Lerp(Color3.fromRGB(195, 200, 210), 0.4)
-
-		createPart({
-			Name = "Moon_" .. m,
-			Shape = Enum.PartType.Ball,
-			Size = Vector3.new(moonDiam, moonDiam, moonDiam),
-			CFrame = moonCF,
-			Color = mColor,
-			Material = (safeLook.MoonStyle == "CrystalSwarm") and Enum.Material.Limestone or rockMat,
-			Parent = model,
-		})
-
-		if safeLook.MoonStyle ~= "CrystalSwarm" then
-			local craterDirs = {
-				Vector3.new(0, 0.7, -0.7).Unit,
-				Vector3.new(0.8, -0.3, 0.5).Unit,
-				Vector3.new(-0.7, 0.4, 0.6).Unit,
-			}
-			for cIdx, cDir in ipairs(craterDirs) do
-				local cCF = radialCFrame(moonPos, cDir, moonDiam * 0.47, cIdx)
-				createPart({
-					Name = string.format("MoonCrater_%d_%d", m, cIdx),
-					Shape = Enum.PartType.Ball,
-					Size = Vector3.new(moonDiam * 0.32, moonDiam * 0.08, moonDiam * 0.32),
-					CFrame = cCF,
-					Color = mColor:Lerp(Color3.fromRGB(42, 46, 56), 0.40),
-					Material = rockMat,
-					Parent = model,
-				})
-			end
-		end
-	end
-
-	-- 8. Level Milestone Planet Evolution Rings / Moons / Corona & World-Space HUD
-	attachPlanetEvolutionUpgrades(model, originCF, radius, math.max(1, math.floor(evolutionTier or 1)), atmoColor, ringColor)
-	if not hideBillboard then
-		attachPlanetWorldHUD(root, model, radius, playerName, accentGlow)
-	end
-
 	return model
+end
+
+-- Client-side hydration for server-replicated planets (AI bots, rival players & Hub showcase globes)
+function PlanetGenerator.HydrateClientPlanetModel(model: Model)
+	if not RunService:IsClient() or not model or not model.Parent then
+		return
+	end
+	if model:GetAttribute("_IsGrowPlanet") ~= true then
+		return
+	end
+	local core = model:FindFirstChild("PlanetCore") :: BasePart?
+	if not core then
+		return
+	end
+
+	local bScale = tonumber(model:GetAttribute("BotScale"))
+	if bScale and model:GetAttribute("_SpawnBotScale") == nil then
+		model:SetAttribute("_SpawnBotScale", bScale)
+	end
+	local spawnBotScale = tonumber(model:GetAttribute("_SpawnBotScale"))
+	local baseRadius = tonumber(model:GetAttribute("_SculptRadius")) or (core.Size.X * 0.5)
+	local liveRadius = (bScale and spawnBotScale)
+		and (baseRadius * (bScale / math.max(0.1, spawnBotScale)))
+		or baseRadius
+
+	local existingMesh = model:FindFirstChild("SculptedPlanetTerrain") :: MeshPart?
+	if model:GetAttribute("_ClientHydrated") ~= true or not existingMesh then
+		local seedVal = tonumber(model:GetAttribute("_SculptSeed")) or 1.0
+		local biomeId = tostring(model:GetAttribute("_SculptBiome") or "Terrestrial")
+		local evoTier = tonumber(model:GetAttribute("_SculptTier")) or 1
+		local waterColor = typeof(model:GetAttribute("_SculptWater")) == "Color3" and (model:GetAttribute("_SculptWater") :: Color3) or Color3.fromRGB(22, 105, 205)
+		local landColor = typeof(model:GetAttribute("_SculptLand")) == "Color3" and (model:GetAttribute("_SculptLand") :: Color3) or Color3.fromRGB(58, 168, 72)
+		local treeColor = typeof(model:GetAttribute("_SculptTree")) == "Color3" and (model:GetAttribute("_SculptTree") :: Color3) or Color3.fromRGB(34, 138, 48)
+		local rockColor = typeof(model:GetAttribute("_SculptRock")) == "Color3" and (model:GetAttribute("_SculptRock") :: Color3) or Color3.fromRGB(122, 126, 136)
+		local cloudColor = typeof(model:GetAttribute("_SculptCloud")) == "Color3" and (model:GetAttribute("_SculptCloud") :: Color3) or Color3.fromRGB(242, 246, 250)
+
+		local mesh = buildGrowAPlanetTerrainMesh(liveRadius, seedVal, biomeId, evoTier, waterColor, landColor, treeColor, rockColor, cloudColor)
+		if mesh then
+			mesh.Name = "SculptedPlanetTerrain"
+			mesh:SetAttribute("_BaseMeshSize", mesh.Size)
+			mesh:SetAttribute("_BaseRadius", liveRadius)
+			mesh.CFrame = core.CFrame
+			mesh.Parent = model
+			core.Transparency = 1
+			core:SetAttribute("_OrigTrans", 1)
+			model:SetAttribute("_ClientHydrated", true)
+			if bScale then
+				model:SetAttribute("_LastHydratedScale", bScale)
+			end
+		end
+	elseif bScale then
+		local lastScale = tonumber(model:GetAttribute("_LastHydratedScale")) or (spawnBotScale or bScale)
+		if math.abs(bScale - lastScale) > 0.01 then
+			local baseMeshSize = existingMesh:GetAttribute("_BaseMeshSize")
+			local meshBaseR = tonumber(existingMesh:GetAttribute("_BaseRadius")) or baseRadius
+			if typeof(baseMeshSize) == "Vector3" and meshBaseR > 0.1 then
+				existingMesh.Size = (baseMeshSize :: Vector3) * (liveRadius / meshBaseR)
+			end
+			model:SetAttribute("_LastHydratedScale", bScale)
+		end
+	end
 end
 
 -- Floating Golden Crown Model worn by the #1 Leaderboard King Planet (Human or AI Bot)

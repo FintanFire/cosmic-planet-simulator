@@ -61,7 +61,7 @@ local state = {
 	Model = nil :: Model?,
 	Root = nil :: BasePart?,
 	CoreGlow = nil :: BasePart?,
-	Rings = {} :: { BasePart },
+	Rings = {} :: { Model },
 	Pylons = {} :: { PylonEntry },
 	BillboardHPFill = nil :: Frame?,
 	BillboardHPLabel = nil :: TextLabel?,
@@ -271,21 +271,52 @@ local function spawnBossModel(template: any)
 		})
 	end
 
-	-- Triple Counter-Rotating Plasma Halo Rings
-	state.Rings = {}
-	for rIdx = 1, 3 do
-		local ringDiam = 36 + rIdx * 8
-		local ringPart = makeBossPart({
-			Name = "BossShieldRing_" .. rIdx,
-			Shape = Enum.PartType.Cylinder,
-			Size = Vector3.new(0.85, ringDiam, ringDiam),
-			CFrame = CFrame.new(startPos) * CFrame.Angles(math.rad(rIdx * 32), math.rad(rIdx * 48), math.rad(90)),
-			Color = (rIdx % 2 == 1) and ringCol or coreCol,
-			Material = Enum.Material.Neon,
-			Transparency = 0.58,
+	-- 8 Dark-Basalt Radial Armor Fins framing the Dreadnought Core
+	for fIdx = 1, 8 do
+		local fAng = ((fIdx - 1) / 8) * math.pi * 2
+		local fDir = Vector3.new(math.cos(fAng), (fIdx % 2 == 0) and 0.28 or -0.28, math.sin(fAng)).Unit
+		makeBossPart({
+			Name = "BossArmorFin_" .. fIdx,
+			Size = Vector3.new(4.2, 6.8, 12.5),
+			CFrame = CFrame.lookAt(startPos + fDir * 14.2, startPos + fDir * 24) * CFrame.Angles(math.rad(16), 0, 0),
+			Color = darkArmor:Lerp(Color3.fromRGB(32, 36, 52), 0.35),
+			Material = Enum.Material.Basalt,
 			Parent = m,
 		})
-		table.insert(state.Rings, ringPart)
+	end
+
+	-- 2 Hollow Segmented Plasma Gyro-Rings (never flat pancake cylinders!)
+	state.Rings = {}
+	for rIdx, rSpec in ipairs({
+		{ Radius = 24, Segs = 20, Thick = 1.8, Color = ringCol, Tilt = 24 },
+		{ Radius = 30, Segs = 24, Thick = 1.4, Color = coreCol, Tilt = -28 },
+	}) do
+		local ringModel = Instance.new("Model")
+		ringModel.Name = "BossGyroRing_" .. rIdx
+		local pivot = makeBossPart({
+			Name = "RingPivot",
+			Size = Vector3.new(0.5, 0.5, 0.5),
+			CFrame = CFrame.new(startPos),
+			Transparency = 1,
+			Parent = ringModel,
+		})
+		ringModel.PrimaryPart = pivot
+		local segLen = ((2 * math.pi * rSpec.Radius) / rSpec.Segs) * 1.12
+		for sIdx = 1, rSpec.Segs do
+			local a = (sIdx / rSpec.Segs) * math.pi * 2
+			makeBossPart({
+				Name = "GyroSeg_" .. sIdx,
+				Size = Vector3.new(rSpec.Thick, 0.55, segLen),
+				CFrame = CFrame.new(startPos) * CFrame.Angles(0, a, 0) * CFrame.new(rSpec.Radius, 0, 0),
+				Color = rSpec.Color,
+				Material = Enum.Material.Neon,
+				Transparency = 0.25,
+				Parent = ringModel,
+			})
+		end
+		ringModel:PivotTo(CFrame.new(startPos) * CFrame.Angles(math.rad(rSpec.Tilt), 0, 0))
+		ringModel.Parent = m
+		table.insert(state.Rings, ringModel)
 	end
 
 	-- World Boss Billboard Overhead Sign
@@ -595,8 +626,10 @@ function WorldEventsManager.Start(hooks: BossHooks)
 				end
 				for rIdx, ring in ipairs(state.Rings) do
 					if ring and ring.Parent then
-						ring.CFrame = CFrame.new(state.Position)
-							* CFrame.Angles(state.Angle * (0.9 + rIdx * 0.35), state.Angle * (rIdx * 0.65), math.rad(90))
+						ring:PivotTo(
+							CFrame.new(state.Position)
+								* CFrame.Angles(state.Angle * (0.65 + rIdx * 0.30), state.Angle * (0.45 * rIdx), math.rad(rIdx == 1 and 24 or -28))
+						)
 					end
 				end
 			end

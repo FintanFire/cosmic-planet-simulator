@@ -3,24 +3,14 @@ local RunService = game:GetService("RunService")
 
 local PlanetConfig = {}
 
--- Exclusive Admin Access (Only Hani / Fintanfire & Brother / pizqwe, plus Creator / Studio Test Players)
-PlanetConfig.AdminUserIds = {
-	[2597018995] = true, -- Fintanfire
-	[693367824] = true, -- pizqwe
-}
-PlanetConfig.AdminUsernames = {
-	fintanfire = true,
-	pizqwe = true,
-}
+-- Exclusive Owner-Only Admin Access (Strictly locked ONLY to game owner UserId 734385521)
+PlanetConfig.OwnerUserId = 734385521
 
 function PlanetConfig.IsAdminPlayer(player: Player): boolean
 	if not player then
 		return false
 	end
-	if PlanetConfig.AdminUserIds[player.UserId] == true then
-		return true
-	end
-	if type(player.Name) == "string" and PlanetConfig.AdminUsernames[string.lower(player.Name)] == true then
+	if player.UserId == PlanetConfig.OwnerUserId then
 		return true
 	end
 	if game.CreatorType == Enum.CreatorType.User and game.CreatorId > 0 and player.UserId == game.CreatorId then

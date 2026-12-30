@@ -1741,7 +1741,7 @@ do
 			addCorner(vp, 10)
 
 			local cam = Instance.new("Camera")
-			cam.CFrame = CFrame.lookAt(Vector3.new(0, 1.5, 9.2), Vector3.zero)
+			cam.CFrame = CFrame.lookAt(Vector3.new(0, 3.4, 20.5), Vector3.zero)
 			cam.Parent = vp
 			vp.CurrentCamera = cam
 
@@ -1754,7 +1754,7 @@ do
 					RingStyle = "None",
 					MoonStyle = "None",
 					Colors = skinDef.DefaultColors,
-				}, nil, nil, 0.46, true)
+				}, nil, nil, 0.46, true, 2)
 			end)
 			if okBuild and previewModel then
 				previewModel:PivotTo(CFrame.Angles(0, math.rad(25), math.rad(8)))
@@ -4071,7 +4071,7 @@ do
 	diepHUD.HPBarFill = hpFill
 	diepHUD.HPBarText = hpLbl
 
-	-- 1B) Auto-Fire [E] Toggle Pill beside HP Bar
+	-- 1B) Auto-Fire [E] Toggle Pill beside HP Bar (sleek dark-glass style)
 	local autoFireBtn = Instance.new("TextButton")
 	autoFireBtn.Name = "AutoFireToggleBtn"
 	autoFireBtn.Size = UDim2.new(0, 142, 0, 28)
@@ -4082,13 +4082,15 @@ do
 	autoFireBtn.TextSize = 10
 	autoFireBtn.Visible = false
 	autoFireBtn.Parent = inGameHUD
-	UITheme.StyleBevelButton(autoFireBtn, "Teal", 9)
+	local autoFireStroke = UITheme.StyleBevelButton(autoFireBtn, "Slate", 9)
+	autoFireBtn.TextColor3 = Color3.fromRGB(205, 224, 248)
 
 	diepHUD.AutoFireBtn = autoFireBtn
 	diepHUD.UpdateAutoFireVisual = function()
 		local isOn = diepHUD.AutoFireEnabled == true
 		autoFireBtn.Text = isOn and "🎯 AUTO: ON [E]" or "🎯 AUTO: OFF [E]"
-		UITheme.StyleBevelButton(autoFireBtn, isOn and "Gold" or "Teal", 9)
+		autoFireStroke.Color = isOn and Color3.fromRGB(242, 200, 88) or UITheme.Outline
+		autoFireBtn.TextColor3 = isOn and Color3.fromRGB(255, 230, 138) or Color3.fromRGB(205, 224, 248)
 	end
 	autoFireBtn.MouseButton1Click:Connect(function()
 		playSFX(sfxClick, 0.25)
@@ -4926,11 +4928,19 @@ proximityPromptBtn.MouseButton1Click:Connect(triggerNearestMachineUI)
 -- 8A. BOTTOM-CENTER 4 EQUIPPED DRONE SLOTS DOCK (2 Free + 2 Gamepass Max = 4)
 local bottomDroneSlotsBar = Instance.new("Frame")
 bottomDroneSlotsBar.Name = "BottomEquippedDroneSlots"
-bottomDroneSlotsBar.Size = UDim2.new(0, 338, 0, 84)
+bottomDroneSlotsBar.Size = UDim2.new(0, 336, 0, 84)
 bottomDroneSlotsBar.AnchorPoint = Vector2.new(0.5, 1)
 bottomDroneSlotsBar.Position = UDim2.new(0.5, 0, 1, -12)
 bottomDroneSlotsBar.Parent = inGameHUD
 UITheme.StyleSlatePanel(bottomDroneSlotsBar, 14)
+
+-- Dedicated inner holder so StyleSlatePanel's ForgeInnerRim/TopSpecular never shift UIListLayout!
+local slotsHolder = Instance.new("Frame")
+slotsHolder.Name = "SlotsListHolder"
+slotsHolder.Size = UDim2.fromScale(1, 1)
+slotsHolder.BackgroundTransparency = 1
+slotsHolder.ZIndex = 3
+slotsHolder.Parent = bottomDroneSlotsBar
 
 do
 	local bottomDroneSlotsLayout = Instance.new("UIListLayout")
@@ -4938,7 +4948,7 @@ do
 	bottomDroneSlotsLayout.Padding = UDim.new(0, 8)
 	bottomDroneSlotsLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	bottomDroneSlotsLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-	bottomDroneSlotsLayout.Parent = bottomDroneSlotsBar
+	bottomDroneSlotsLayout.Parent = slotsHolder
 end
 
 local bottomDroneSlotUIs: {
@@ -4960,9 +4970,9 @@ for slotIdx = 1, 4 do
 	slotBtn.BackgroundColor3 = UITheme.InsetBg
 	slotBtn.Text = ""
 	slotBtn.AutoButtonColor = false
-	slotBtn.Parent = bottomDroneSlotsBar
+	slotBtn.Parent = slotsHolder
 	addCorner(slotBtn, 10)
-	local slotStroke = addBorderStroke(slotBtn, UITheme.Outline, 2.4)
+	local slotStroke = addBorderStroke(slotBtn, UITheme.Outline, 1.4)
 
 	local slotNumLbl = Instance.new("TextLabel")
 	slotNumLbl.Size = UDim2.new(0, 18, 0, 15)
@@ -5755,6 +5765,58 @@ local function spawnHitImpactFX(pos: Vector3, color: Color3, size: number, textS
 		Size = Vector3.new(size * 2.3, size * 2.3, size * 2.3),
 	}):Play()
 
+	-- White-hot inner flash core + 3 fast radial plasma spark streaks
+	local flashCore = Instance.new("Part")
+	flashCore.Name = "ImpactWhiteCore"
+	flashCore.Shape = Enum.PartType.Ball
+	flashCore.Anchored = true
+	flashCore.CanCollide = false
+	flashCore.CastShadow = false
+	flashCore.Material = Enum.Material.Neon
+	flashCore.Color = Color3.fromRGB(255, 252, 245)
+	flashCore.Transparency = 0.08
+	flashCore.Size = Vector3.new(size * 0.58, size * 0.58, size * 0.58)
+	flashCore.CFrame = CFrame.new(pos)
+	flashCore.Parent = beamFXFolder
+	TweenService:Create(flashCore, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Transparency = 1,
+		Size = Vector3.new(size * 1.4, size * 1.4, size * 1.4),
+	}):Play()
+	task.delay(0.16, function()
+		if flashCore and flashCore.Parent then
+			flashCore:Destroy()
+		end
+	end)
+
+	for sIdx = 1, 3 do
+		local sDir = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5)
+		sDir = (sDir.Magnitude > 0.05) and sDir.Unit or Vector3.new(sIdx == 1 and 1 or -1, 0.4, 0).Unit
+		local streak = Instance.new("Part")
+		streak.Name = "ImpactPlasmaStreak"
+		streak.Anchored = true
+		streak.CanCollide = false
+		streak.CastShadow = false
+		streak.Material = Enum.Material.Neon
+		streak.Color = (sIdx == 1) and Color3.fromRGB(255, 252, 240) or color
+		streak.Transparency = 0.12
+		streak.Size = Vector3.new(0.35, 0.35, 1.8)
+		streak.CFrame = CFrame.lookAt(pos + sDir * 0.6, pos + sDir * 3.0)
+		local sm = Instance.new("SpecialMesh")
+		sm.MeshType = Enum.MeshType.Sphere
+		sm.Parent = streak
+		streak.Parent = beamFXFolder
+		TweenService:Create(streak, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			CFrame = CFrame.lookAt(pos + sDir * (size * 1.9 + 4.5), pos + sDir * (size * 2.5 + 8.0)),
+			Size = Vector3.new(0.08, 0.08, 0.6),
+			Transparency = 1,
+		}):Play()
+		task.delay(0.20, function()
+			if streak and streak.Parent then
+				streak:Destroy()
+			end
+		end)
+	end
+
 	-- Grow a Planet expanding circular ripple shockwave
 	local ripple = Instance.new("Part")
 	ripple.Name = "ImpactRippleRing"
@@ -5982,6 +6044,54 @@ do
 		end
 	end)
 
+	diepHUD.SpawnMuzzleFlashFX = function(muzzlePos: Vector3, dir: Vector3, color: Color3, scale: number?)
+		if (muzzlePos - localPlanetPos).Magnitude > 550 then
+			return
+		end
+		local sc = math.clamp(scale or 1.45, 0.9, 3.2)
+		local aimDir = (dir.Magnitude > 0.01) and dir.Unit or Vector3.new(0, 0, -1)
+		local flash = Instance.new("Part")
+		flash.Name = "MuzzleFlashCore"
+		flash.Shape = Enum.PartType.Ball
+		flash.Anchored = true
+		flash.CanCollide = false
+		flash.CastShadow = false
+		flash.Material = Enum.Material.Neon
+		flash.Color = Color3.fromRGB(255, 252, 240)
+		flash.Transparency = 0.05
+		flash.Size = Vector3.new(sc * 1.25, sc * 1.25, sc * 1.25)
+		flash.CFrame = CFrame.new(muzzlePos + aimDir * 0.45)
+		flash.Parent = beamFXFolder
+
+		local ring = Instance.new("Part")
+		ring.Name = "MuzzleFlashRing"
+		ring.Anchored = true
+		ring.CanCollide = false
+		ring.CastShadow = false
+		ring.Material = Enum.Material.Neon
+		ring.Color = color
+		ring.Transparency = 0.22
+		ring.Size = Vector3.new(sc * 2.0, sc * 2.0, 0.28)
+		ring.CFrame = CFrame.lookAt(muzzlePos + aimDir * 0.55, muzzlePos + aimDir * 3.0)
+		local rMesh = Instance.new("SpecialMesh")
+		rMesh.MeshType = Enum.MeshType.Sphere
+		rMesh.Parent = ring
+		ring.Parent = beamFXFolder
+
+		TweenService:Create(flash, TweenInfo.new(0.10, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Size = Vector3.new(sc * 0.15, sc * 0.15, sc * 0.15),
+			Transparency = 1,
+		}):Play()
+		TweenService:Create(ring, TweenInfo.new(0.10, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Size = Vector3.new(sc * 3.2, sc * 3.2, 0.1),
+			Transparency = 1,
+		}):Play()
+		task.delay(0.12, function()
+			if flash and flash.Parent then flash:Destroy() end
+			if ring and ring.Parent then ring:Destroy() end
+		end)
+	end
+
 	diepHUD.SpawnHomingBullet = function(
 		startPos: Vector3,
 		dir: Vector3,
@@ -5990,58 +6100,121 @@ do
 		color: Color3,
 		radius: number?,
 		speed: number?,
-		_style: string?,
+		style: string?,
 		onImpact: ((Vector3) -> ())?
 	)
 		if (startPos - localPlanetPos).Magnitude > 1150 then
 			return
 		end
+		-- Cap active projectiles at 90 by recycling oldest entry
+		local pool = diepHUD.ActiveProjectiles
+		if #pool >= 90 then
+			local oldest = table.remove(pool, 1)
+			if oldest then
+				if oldest.Part and oldest.Part.Parent then oldest.Part:Destroy() end
+				if oldest.CorePart and oldest.CorePart.Parent then oldest.CorePart:Destroy() end
+			end
+		end
+
 		local diam = math.clamp((radius or 1.45) * 2.0, 1.8, 9.5)
 		local spd = math.clamp(speed or 230, 120, 340)
 		local initDir = (dir.Magnitude > 0.01) and dir.Unit or Vector3.new(0, 0, -1)
+		local initCF = CFrame.lookAt(startPos, startPos + initDir)
 
-		local orb = Instance.new("Part")
-		orb.Name = "DiepHomingBullet"
-		orb.Shape = Enum.PartType.Ball
-		orb.Anchored = true
-		orb.CanCollide = false
-		orb.CastShadow = false
-		orb.Material = Enum.Material.Neon
-		orb.Color = color
-		orb.Size = Vector3.new(diam, diam, diam)
-		orb.CFrame = CFrame.new(startPos)
+		-- Distinct high-craft directional plasma silhouettes (SpecialMesh Sphere for smooth ellipsoids!)
+		local outerSz: Vector3
+		local coreSz: Vector3
+		local outerTrans: number
+		local trailLife: number
+		local lightRange: number
+		if style == "SniperBeam" then
+			outerSz = Vector3.new(diam * 0.46, diam * 0.46, diam * 3.8)
+			coreSz = Vector3.new(diam * 0.24, diam * 0.24, diam * 4.1)
+			outerTrans = 0.22
+			trailLife = 0.28
+			lightRange = 16
+		elseif style == "HeavySlug" then
+			outerSz = Vector3.new(diam * 1.28, diam * 1.28, diam * 1.38)
+			coreSz = Vector3.new(diam * 0.76, diam * 0.76, diam * 0.82)
+			outerTrans = 0.28
+			trailLife = 0.34
+			lightRange = 22
+		elseif style == "RapidBolt" then
+			outerSz = Vector3.new(diam * 0.52, diam * 0.52, diam * 2.35)
+			coreSz = Vector3.new(diam * 0.26, diam * 0.26, diam * 2.55)
+			outerTrans = 0.22
+			trailLife = 0.18
+			lightRange = 14
+		else
+			outerSz = Vector3.new(diam * 0.64, diam * 0.64, diam * 2.1)
+			coreSz = Vector3.new(diam * 0.34, diam * 0.34, diam * 2.3)
+			outerTrans = 0.22
+			trailLife = 0.24
+			lightRange = 16
+		end
+
+		local outer = Instance.new("Part")
+		outer.Name = "DiepPlasmaBolt"
+		outer.Anchored = true
+		outer.CanCollide = false
+		outer.CastShadow = false
+		outer.Material = Enum.Material.Neon
+		outer.Color = color
+		outer.Transparency = outerTrans
+		outer.Size = outerSz
+		outer.CFrame = initCF
+		local oMesh = Instance.new("SpecialMesh")
+		oMesh.MeshType = Enum.MeshType.Sphere
+		oMesh.Parent = outer
 
 		local pLight = Instance.new("PointLight")
 		pLight.Color = color
-		pLight.Brightness = 1.6
-		pLight.Range = 18
+		pLight.Brightness = 1.4
+		pLight.Range = lightRange
 		pLight.Shadows = false
-		pLight.Parent = orb
+		pLight.Parent = outer
 
 		local a0 = Instance.new("Attachment")
-		a0.Position = Vector3.new(0, diam * 0.44, 0)
-		a0.Parent = orb
+		a0.Position = Vector3.new(0, outerSz.Y * 0.42, 0)
+		a0.Parent = outer
 
 		local a1 = Instance.new("Attachment")
-		a1.Position = Vector3.new(0, -diam * 0.44, 0)
-		a1.Parent = orb
+		a1.Position = Vector3.new(0, -outerSz.Y * 0.42, 0)
+		a1.Parent = outer
 
 		local tr = Instance.new("Trail")
 		tr.Attachment0 = a0
 		tr.Attachment1 = a1
-		tr.Lifetime = 0.34
+		tr.Lifetime = trailLife
 		tr.MinLength = 0.1
+		tr.FaceCamera = true
 		tr.LightEmission = 1.0
-		tr.Color = ColorSequence.new(color, Color3.fromRGB(255, 255, 255))
-		tr.WidthScale = NumberSequence.new(1.0, 0.05)
-		tr.Transparency = NumberSequence.new(0.08, 1.0)
-		tr.Parent = orb
+		tr.Color = ColorSequence.new(Color3.fromRGB(255, 252, 245), color)
+		tr.WidthScale = NumberSequence.new(1.0, 0.04)
+		tr.Transparency = NumberSequence.new(0.10, 1.0)
+		tr.Parent = outer
 
-		orb.Parent = beamFXFolder
+		local core = Instance.new("Part")
+		core.Name = "DiepPlasmaCore"
+		core.Anchored = true
+		core.CanCollide = false
+		core.CastShadow = false
+		core.Material = Enum.Material.Neon
+		core.Color = Color3.fromRGB(255, 252, 245)
+		core.Transparency = 0.04
+		core.Size = coreSz
+		core.CFrame = initCF
+		local cMesh = Instance.new("SpecialMesh")
+		cMesh.MeshType = Enum.MeshType.Sphere
+		cMesh.Parent = core
+
+		outer.Parent = beamFXFolder
+		core.Parent = beamFXFolder
 
 		local dist = (hitPos - startPos).Magnitude
-		table.insert(diepHUD.ActiveProjectiles, {
-			Part = orb,
+		table.insert(pool, {
+			Part = outer,
+			CorePart = core,
 			Pos = startPos,
 			Dir = initDir,
 			TargetPos = hitPos,
@@ -6072,13 +6245,20 @@ do
 				end
 			end
 			p.Pos += p.Dir * (p.Speed * dt)
+			local cf = CFrame.lookAt(p.Pos, p.Pos + p.Dir)
 			if p.Part and p.Part.Parent then
-				p.Part.CFrame = CFrame.new(p.Pos)
+				p.Part.CFrame = cf
+			end
+			if p.CorePart and p.CorePart.Parent then
+				p.CorePart.CFrame = cf
 			end
 			local remain = (p.TargetPos - p.Pos).Magnitude
 			if remain <= math.max(5.5, p.Speed * dt * 1.4) or p.Elapsed >= p.MaxTime or (not p.Part) or (not p.Part.Parent) then
 				if p.Part and p.Part.Parent then
 					p.Part:Destroy()
+				end
+				if p.CorePart and p.CorePart.Parent then
+					p.CorePart:Destroy()
 				end
 				if p.OnImpact then
 					p.OnImpact(p.TargetModel and p.TargetPos or p.Pos)
@@ -6273,6 +6453,19 @@ DroneBeamFXEvent.OnClientEvent:Connect(function(
 			for _, pm in ipairs(pFolder:GetChildren()) do
 				if pm:IsA("Model") and pm:GetAttribute("OwnerUserId") == shooterUserId then
 					originPos = pm:GetPivot().Position
+					if (originPos - localPlanetPos).Magnitude < 450 then
+						for _, ch in ipairs(pm:GetChildren()) do
+							if ch:IsA("Model") and string.sub(ch.Name, 1, 9) == "BotDrone_" then
+								local mAtt = ch:FindFirstChild("BeamMuzzle", true) :: Attachment?
+								if mAtt then
+									originPos = mAtt.WorldPosition
+								else
+									originPos = ch:GetPivot().Position
+								end
+								break
+							end
+						end
+					end
 					break
 				end
 			end
@@ -6296,11 +6489,20 @@ DroneBeamFXEvent.OnClientEvent:Connect(function(
 	end
 
 	local bullets = (type(fxData) == "table" and type(fxData.Bullets) == "table") and fxData.Bullets or nil
+	local localDInfo = isLocal and findActiveDroneByUid(type(fxData) == "table" and fxData.DroneUid or nil) or nil
 	if bullets and #bullets > 0 then
 		for idx, b in ipairs(bullets) do
 			local bHit = (typeof(b.HitPos) == "Vector3") and b.HitPos or targetPos
 			local bDir = (typeof(b.Dir) == "Vector3" and b.Dir.Magnitude > 0.01) and b.Dir.Unit or (bHit - originPos).Unit
-			local bStart = (style == "Octo360" or style == "Flank") and (localPlanetPos + bDir * 9) or originPos
+			local bStart = (style == "Octo360" or style == "Flank") and ((isLocal and localPlanetPos or originPos) + bDir * 9) or originPos
+			if idx == 1 then
+				if localDInfo then
+					localDInfo.RecoilOffset = -bDir * (style == "HeavySlug" and 2.8 or (style == "SniperBeam" and 2.2 or 1.25))
+				end
+				if diepHUD.SpawnMuzzleFlashFX then
+					diepHUD.SpawnMuzzleFlashFX(bStart, bDir, fxColor, bRadius)
+				end
+			end
 			diepHUD.SpawnHomingBullet(
 				bStart,
 				bDir,
@@ -6315,6 +6517,12 @@ DroneBeamFXEvent.OnClientEvent:Connect(function(
 		end
 	else
 		local fallbackDir = (targetPos - originPos).Magnitude > 0.1 and (targetPos - originPos).Unit or Vector3.new(0, 0, -1)
+		if localDInfo then
+			localDInfo.RecoilOffset = -fallbackDir * (style == "HeavySlug" and 2.8 or (style == "SniperBeam" and 2.2 or 1.25))
+		end
+		if diepHUD.SpawnMuzzleFlashFX then
+			diepHUD.SpawnMuzzleFlashFX(originPos, fallbackDir, fxColor, bRadius)
+		end
 		diepHUD.SpawnHomingBullet(originPos, fallbackDir, targetPos, targetModel, fxColor, bRadius, bSpeed, style, emitImpactFX)
 	end
 end)
@@ -7868,11 +8076,43 @@ RunService.RenderStepped:Connect(function(dt: number)
 		end
 	end
 
-	-- Smooth 60 FPS interpolation for AI Bots & visual cloak state on rival PlayerPlanets
+	-- Hydrate Hub Showcase Planets once on Client & gently spin centerpiece globe
+	local cosmosEnv = Workspace:FindFirstChild("CosmicEnvironment")
+	if cosmosEnv then
+		local hubLobbyModel = cosmosEnv:FindFirstChild("WalkableHubLobby")
+		if hubLobbyModel then
+			if not diepHUD.HydratedHubShowcases then
+				local foundAny = false
+				for _, ch in ipairs(hubLobbyModel:GetChildren()) do
+					if ch:IsA("Model") and ch:GetAttribute("_IsGrowPlanet") == true then
+						PlanetGenerator.HydrateClientPlanetModel(ch)
+						foundAny = true
+					end
+				end
+				if foundAny then
+					diepHUD.HydratedHubShowcases = true
+				end
+			end
+			local hubCenterGlobe = hubLobbyModel:FindFirstChild("HubCenterShowcasePlanet") :: Model?
+			if hubCenterGlobe then
+				if hubCenterGlobe:GetAttribute("_ClientHydrated") ~= true then
+					PlanetGenerator.HydrateClientPlanetModel(hubCenterGlobe)
+				end
+				local basePos = hubCenterGlobe:GetPivot().Position
+				hubCenterGlobe:PivotTo(CFrame.new(basePos) * CFrame.Angles(0, tNow * 0.16, math.rad(6)))
+				if (not currentState.InSpaceArena) and diepHUD.AnimateCelestialOrbits then
+					diepHUD.AnimateCelestialOrbits(hubCenterGlobe, tNow)
+				end
+			end
+		end
+	end
+
+	-- Smooth 60 FPS interpolation, client EditableMesh hydration & celestial orbit animation for ALL rival/bot PlayerPlanets
 	local pFolder = Workspace:FindFirstChild("PlayerPlanets")
 	if pFolder then
 		for _, pm in ipairs(pFolder:GetChildren()) do
 			if pm:IsA("Model") and pm:GetAttribute("OwnerUserId") ~= localPlayer.UserId then
+				PlanetGenerator.HydrateClientPlanetModel(pm)
 				if pm:GetAttribute("IsAIBot") == true then
 					local tgtPos = pm:GetAttribute("BotTargetPos")
 					local tgtSpin = pm:GetAttribute("BotSpinAngle")
@@ -7898,6 +8138,8 @@ RunService.RenderStepped:Connect(function(dt: number)
 							end
 						end
 					end
+				elseif (pm:GetPivot().Position - localPlanetPos).Magnitude < 420 and diepHUD.AnimateCelestialOrbits then
+					diepHUD.AnimateCelestialOrbits(pm, tNow)
 				end
 
 				local rCloak = (pm:GetAttribute("IsCloaked") == true)
@@ -7955,7 +8197,7 @@ RunService.RenderStepped:Connect(function(dt: number)
 
 			dInfo.RecoilOffset = dInfo.RecoilOffset:Lerp(Vector3.zero, math.clamp(dt * 12, 0, 1))
 			dInfo.CurrentPos = dInfo.CurrentPos:Lerp(desiredPos + dInfo.RecoilOffset, math.clamp(dt * 9.5, 0, 1))
-			dInfo.Model:PivotTo(CFrame.lookAt(dInfo.CurrentPos, aimWorldPos))
+			dInfo.Model:PivotTo(CFrame.lookAt(dInfo.CurrentPos, aimWorldPos) * CFrame.Angles(0, 0, math.sin(camCtrl.OrbitClock + i) * 0.10))
 
 			local dCloak = (currentState.IsCloaked == true)
 			if dInfo.Model:GetAttribute("_ClientCloak") ~= dCloak then
@@ -8261,7 +8503,7 @@ end)
 	adminFrame.Parent = inGameHUD
 	UITheme.StyleSlatePanel(adminFrame, 16)
 
-	UITheme.BuildBlueHeaderBar(adminFrame, "DEV ADMIN (FINTANFIRE & PIZQWE)", 38, function()
+	UITheme.BuildBlueHeaderBar(adminFrame, "OWNER ADMIN CONSOLE", 38, function()
 		playSFX(sfxClick, 0.25)
 		adminFrame.Visible = false
 	end)
