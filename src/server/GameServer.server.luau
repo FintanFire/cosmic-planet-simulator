@@ -4497,36 +4497,69 @@ end)
 do
 	local BOT_ROSTER = {
 		{ Id = -101, Name = "NovaMiner", PreferredBiome = "Oceanic", OrbitRadius = 640, StartAngle = 0 },
-		{ Id = -102, Name = "StarDrifter", PreferredBiome = "Crystalline", OrbitRadius = 820, StartAngle = 60 },
+		{ Id = -102, Name = "StarDrifter", PreferredBiome = "Terrestrial", OrbitRadius = 820, StartAngle = 60 },
 		{ Id = -103, Name = "VoidSeeker", PreferredBiome = "Volcanic", OrbitRadius = 980, StartAngle = 120 },
 		{ Id = -104, Name = "SolarForge", PreferredBiome = "Bioluminescent", OrbitRadius = 1140, StartAngle = 180 },
-		{ Id = -105, Name = "NebulaPilot", PreferredBiome = "CyberForge", OrbitRadius = 740, StartAngle = 240 },
+		{ Id = -105, Name = "NebulaPilot", PreferredBiome = "Terrestrial", OrbitRadius = 740, StartAngle = 240 },
 		{ Id = -106, Name = "OceanicVoyager", PreferredBiome = "CryoGlacial", OrbitRadius = 1320, StartAngle = 300 },
 	}
 
 	local STAT_KEYS = { "HealthRegen", "MaxHealth", "BodyDamage", "BulletSpeed", "BulletPenetration", "BulletDamage", "Reload", "MovementSpeed" }
 
-	local function pickImportedBotBiome(preferred: string): string
-		local customFolder = ReplicatedStorage:FindFirstChild("CustomModels")
-		if customFolder then
-			if customFolder:FindFirstChild("Planet_" .. preferred) then
-				return preferred
-			end
-			local imported = {}
-			for _, candidate in ipairs({ "Oceanic", "Terrestrial", "Crystalline", "Volcanic", "Bioluminescent", "CyberForge", "GasGiant", "CryoGlacial" }) do
-				if customFolder:FindFirstChild("Planet_" .. candidate) then
-					table.insert(imported, candidate)
-				end
-			end
-			if #imported > 0 then
-				return imported[math.random(1, #imported)]
-			end
+	local NATURAL_BOT_BIOMES = {
+		Oceanic = { WaterColor = { 24, 96, 198 }, LandColor = { 62, 168, 92 }, TreeColor = { 34, 134, 68 }, RockColor = { 108, 118, 134 }, AtmosphereColor = { 96, 190, 245 } },
+		Terrestrial = { WaterColor = { 22, 92, 186 }, LandColor = { 68, 174, 82 }, TreeColor = { 34, 136, 54 }, RockColor = { 118, 124, 136 }, AtmosphereColor = { 110, 192, 248 } },
+		CryoGlacial = { WaterColor = { 26, 86, 152 }, LandColor = { 164, 204, 228 }, TreeColor = { 92, 158, 192 }, RockColor = { 126, 146, 172 }, AtmosphereColor = { 142, 212, 246 } },
+		Bioluminescent = { WaterColor = { 18, 74, 146 }, LandColor = { 46, 158, 122 }, TreeColor = { 36, 188, 154 }, RockColor = { 82, 96, 124 }, AtmosphereColor = { 78, 216, 192 } },
+		Volcanic = { WaterColor = { 224, 96, 26 }, LandColor = { 66, 58, 66 }, TreeColor = { 88, 68, 68 }, RockColor = { 54, 48, 56 }, AtmosphereColor = { 245, 132, 62 } },
+	}
+
+	local function pickBotBiome(preferred: string): string
+		if NATURAL_BOT_BIOMES[preferred] then
+			return preferred
 		end
-		return preferred
+		return "Terrestrial"
+	end
+
+	local function getBotEvoTier(level: number?): number
+		return PlanetConfig.GetPlanetEvolutionTier(level or 1).Tier
 	end
 
 	local function getBotScale(bot: any): number
 		return math.clamp(0.95 + ((bot.Level or 1) - 1) * 0.024, 0.95, 2.05)
+	end
+
+	local function buildBotLook(chosenBiome: string): any
+		local pal = NATURAL_BOT_BIOMES[chosenBiome] or NATURAL_BOT_BIOMES.Terrestrial
+		return {
+			Biome = chosenBiome,
+			PlanetType = chosenBiome,
+			CoreShape = "RoundSphere",
+			RingStyle = "None",
+			MoonStyle = "None",
+			WaterColor = pal.WaterColor,
+			LandColor = pal.LandColor,
+			TreeColor = pal.TreeColor,
+			RockColor = pal.RockColor,
+			AtmosphereColor = pal.AtmosphereColor,
+		}
+	end
+
+	local function rebuildBotPlanetModel(bot: any)
+		local look = buildBotLook(bot.Biome or "Terrestrial")
+		if bot.PlanetModel and bot.PlanetModel.Parent then
+			bot.PlanetModel:Destroy()
+		end
+		local pm = PlanetGenerator.BuildPlanetModel(bot.Name, look, nil, nil, getBotScale(bot), false, getBotEvoTier(bot.Level))
+		pm:SetAttribute("OwnerUserId", bot.BotId)
+		pm:SetAttribute("IsAIBot", true)
+		pm:SetAttribute("BotTargetPos", bot.Position)
+		pm:SetAttribute("BotSpinAngle", bot.SpinAngle or 0)
+		pm:SetAttribute("BotScale", getBotScale(bot))
+		pm:PivotTo(CFrame.new(bot.Position))
+		pm.Parent = planetsFolder
+		bot.PlanetModel = pm
+		bot.DroneModel = nil
 	end
 
 	local function rebuildBotDroneModel(bot: any)
@@ -4596,6 +4629,11 @@ do
 				evolveBotAtLevel(bot)
 				evolved = true
 			end
+			if bot.Level == 10 or bot.Level == 25 or bot.Level == 45 then
+				rebuildBotPlanetModel(bot)
+				rebuildBotDroneModel(bot)
+				evolved = true
+			end
 		end
 		if not evolved and bot.PlanetModel then
 			bot.PlanetModel:SetAttribute("BotScale", getBotScale(bot))
@@ -4638,19 +4676,7 @@ do
 		local ang = math.rad(def.StartAngle + math.random(-15, 15))
 		local r = def.OrbitRadius + math.random(-80, 80)
 		local spawnPos = Vector3.new(math.cos(ang) * r, 48 + math.random(-35, 35), math.sin(ang) * r)
-		local chosenBiome = pickImportedBotBiome(def.PreferredBiome)
-		local pt = PlanetConfig.PlanetTypes[chosenBiome] or PlanetConfig.PlanetTypes.Terrestrial
-		local colors = pt and pt.DefaultColors or {}
-		local look = {
-			Biome = chosenBiome,
-			PlanetType = chosenBiome,
-			CoreShape = "RoundSphere",
-			RingStyle = "None",
-			MoonStyle = "None",
-			WaterColor = colors.WaterColor or { 35, 95, 200 },
-			LandColor = colors.LandColor or { 68, 178, 88 },
-			AtmosphereColor = colors.AtmosphereColor or { 115, 195, 255 },
-		}
+		local chosenBiome = pickBotBiome(def.PreferredBiome)
 
 		local bot = aiBots[def.Id] or {}
 		bot.BotId = def.Id
@@ -4685,16 +4711,7 @@ do
 		bot.LastDamageTime = os.clock()
 		bot.LastShotTime = os.clock() + math.random() * 0.8
 
-		local pm = PlanetGenerator.BuildPlanetModel(def.Name, look, nil, nil, getBotScale(bot), false)
-		pm:SetAttribute("OwnerUserId", def.Id)
-		pm:SetAttribute("IsAIBot", true)
-		pm:SetAttribute("BotTargetPos", spawnPos)
-		pm:SetAttribute("BotSpinAngle", bot.SpinAngle)
-		pm:SetAttribute("BotScale", getBotScale(bot))
-		pm:PivotTo(CFrame.new(spawnPos))
-		pm.Parent = planetsFolder
-		bot.PlanetModel = pm
-
+		rebuildBotPlanetModel(bot)
 		rebuildBotDroneModel(bot)
 		syncBotWorldHUD(bot)
 		aiBots[def.Id] = bot

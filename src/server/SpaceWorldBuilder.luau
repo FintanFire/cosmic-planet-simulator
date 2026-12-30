@@ -247,13 +247,13 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		child:Destroy()
 	end
 
-	Lighting.ClockTime = 14.4
-	Lighting.Ambient = Color3.fromRGB(28, 36, 58)
-	Lighting.OutdoorAmbient = Color3.fromRGB(42, 54, 82)
-	Lighting.Brightness = 2.05
+	Lighting.ClockTime = 14.2
+	Lighting.Ambient = Color3.fromRGB(44, 52, 74)
+	Lighting.OutdoorAmbient = Color3.fromRGB(58, 70, 96)
+	Lighting.Brightness = 1.35
 	Lighting.GlobalShadows = true
-	Lighting.EnvironmentSpecularScale = 0.22
-	Lighting.EnvironmentDiffuseScale = 0.45
+	Lighting.EnvironmentSpecularScale = 0.08
+	Lighting.EnvironmentDiffuseScale = 0.25
 	Lighting.FogEnd = 100000
 	Lighting.FogStart = 100000
 
@@ -266,32 +266,22 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 	sky.SkyboxRt = AssetManifest.Skybox.Rt
 	sky.SkyboxUp = AssetManifest.Skybox.Up
 	sky.CelestialBodiesShown = false
-	sky.StarCount = 4800
+	sky.StarCount = 3000
 	sky.Parent = Lighting
 
-	-- Soft luminous bloom matching Grow a Planet (golden meteorites, lava cracks, auroras & halos!)
+	-- Soft restrained bloom so only true Neon crystals, engines & stars glow without washing out planets
 	local bloom = Instance.new("BloomEffect")
-	bloom.Intensity = 0.56
-	bloom.Size = 26
-	bloom.Threshold = 0.94
+	bloom.Intensity = 0.20
+	bloom.Size = 18
+	bloom.Threshold = 1.45
 	bloom.Parent = Lighting
 
 	local colorCorrection = Instance.new("ColorCorrectionEffect")
 	colorCorrection.Brightness = 0.0
-	colorCorrection.Contrast = 0.12
-	colorCorrection.Saturation = 0.16
-	colorCorrection.TintColor = Color3.fromRGB(246, 250, 255)
+	colorCorrection.Contrast = 0.08
+	colorCorrection.Saturation = 0.10
+	colorCorrection.TintColor = Color3.fromRGB(248, 250, 255)
 	colorCorrection.Parent = Lighting
-
-	-- Subtle dark midnight-navy space haze to calm overly bright magenta skybox reflections
-	local atmo = Instance.new("Atmosphere")
-	atmo.Density = 0.03
-	atmo.Offset = 0
-	atmo.Color = Color3.fromRGB(4, 8, 20)
-	atmo.Decay = Color3.fromRGB(8, 12, 28)
-	atmo.Glare = 0
-	atmo.Haze = 2.1
-	atmo.Parent = Lighting
 
 	local existingCosmos = Workspace:FindFirstChild("CosmicEnvironment")
 	if existingCosmos then
@@ -529,23 +519,23 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		Size = Vector3.new(0.4, 34, 34),
 		CFrame = CFrame.new(hubCenter + Vector3.new(0, 2.12, 0)) * CFrame.Angles(0, 0, math.rad(90)),
 		CanCollide = false,
-		Color = Color3.fromRGB(56, 205, 255),
-		Material = Enum.Material.Neon,
-		Transparency = 0.35,
+		Color = Color3.fromRGB(38, 68, 112),
+		Material = Enum.Material.SmoothPlastic,
+		Transparency = 0.25,
 		Parent = hubLobby,
 	})
-	-- Rotating Centerpiece Grow-a-Planet Showcase World hovering above Hub Plaza!
+	-- Rotating Centerpiece Grow-a-Planet Showcase World hovering cleanly above Hub Plaza!
 	local centerShowcase = PlanetGenerator.BuildPlanetModel(
 		"Nexus Prime",
 		{ Biome = "Terrestrial", RingStyle = "None", MoonStyle = "None" },
 		nil,
 		nil,
-		0.72,
+		0.56,
 		true,
 		4
 	)
 	centerShowcase.Name = "HubCenterShowcasePlanet"
-	centerShowcase:PivotTo(CFrame.new(hubCenter + Vector3.new(0, 22, 0)))
+	centerShowcase:PivotTo(CFrame.new(hubCenter + Vector3.new(0, 28, 0)))
 	centerShowcase.Parent = hubLobby
 
 	makePart({
@@ -578,11 +568,11 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 	for _, xSide in ipairs({ -10.5, 10.5 }) do
 		makePart({
 			Name = "WalkwayNeonStrip_" .. tostring(xSide),
-			Size = Vector3.new(0.8, 0.45, 128),
-			CFrame = CFrame.new(hubCenter + Vector3.new(xSide, 2.15, -6)),
+			Size = Vector3.new(0.35, 0.42, 128),
+			CFrame = CFrame.new(hubCenter + Vector3.new(xSide, 2.14, -6)),
 			CanCollide = false,
-			Color = Color3.fromRGB(56, 205, 255),
-			Material = Enum.Material.Neon,
+			Color = Color3.fromRGB(185, 154, 78),
+			Material = Enum.Material.SmoothPlastic,
 			Parent = hubLobby,
 		})
 	end
@@ -626,20 +616,20 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 	makePart({
 		Name = "SpawnPlatformRing",
 		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(0.6, 22, 22),
-		CFrame = CFrame.new(hubCenter + Vector3.new(0, 2.2, 52)) * CFrame.Angles(0, 0, math.rad(90)),
+		Size = Vector3.new(0.45, 22, 22),
+		CFrame = CFrame.new(hubCenter + Vector3.new(0, 2.18, 52)) * CFrame.Angles(0, 0, math.rad(90)),
 		CanCollide = false,
-		Color = Color3.fromRGB(56, 215, 255),
-		Material = Enum.Material.Neon,
+		Color = Color3.fromRGB(46, 84, 138),
+		Material = Enum.Material.SmoothPlastic,
 		Parent = hubLobby,
 	})
 
-	-- Promenade Holographic Showcase Pedestals (Decorated with Imported Planet & Sleek Drone Models!)
+	-- Promenade Holographic Showcase Pedestals (Wide open walkway, crisp miniature globes with zero glare!)
 	for pIdx, showSpec in ipairs({
-		{ Offset = Vector3.new(-22, 2.1, 22), Biome = "Terrestrial", DroneId = "TripletDrone", Glow = Color3.fromRGB(68, 225, 165) },
-		{ Offset = Vector3.new(22, 2.1, 22), Biome = "Oceanic", DroneId = "RangerDrone", Glow = Color3.fromRGB(56, 205, 255) },
-		{ Offset = Vector3.new(-22, 2.1, -24), Biome = "Volcanic", DroneId = "AnnihilatorDrone", Glow = Color3.fromRGB(255, 118, 65) },
-		{ Offset = Vector3.new(22, 2.1, -24), Biome = "Crystalline", DroneId = "OctoDrone", Glow = Color3.fromRGB(195, 115, 255) },
+		{ Offset = Vector3.new(-28, 2.1, 24), Biome = "Terrestrial", DroneId = "TripletDrone", Glow = Color3.fromRGB(64, 176, 132) },
+		{ Offset = Vector3.new(28, 2.1, 24), Biome = "Oceanic", DroneId = "RangerDrone", Glow = Color3.fromRGB(58, 138, 198) },
+		{ Offset = Vector3.new(-28, 2.1, -24), Biome = "Volcanic", DroneId = "AnnihilatorDrone", Glow = Color3.fromRGB(198, 108, 62) },
+		{ Offset = Vector3.new(28, 2.1, -24), Biome = "CryoGlacial", DroneId = "OctoDrone", Glow = Color3.fromRGB(132, 168, 212) },
 	}) do
 		local pedBase = hubCenter + showSpec.Offset
 		makePart({
@@ -655,19 +645,20 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		makePart({
 			Name = "HubShowcaseRing_" .. pIdx,
 			Shape = Enum.PartType.Cylinder,
-			Size = Vector3.new(0.5, 10.6, 10.6),
+			Size = Vector3.new(0.4, 10.4, 10.4),
 			CFrame = CFrame.new(pedBase + Vector3.new(0, 1.9, 0)) * CFrame.Angles(0, 0, math.rad(90)),
 			CanCollide = false,
 			Color = showSpec.Glow,
-			Material = Enum.Material.Neon,
+			Material = Enum.Material.SmoothPlastic,
+			Transparency = 0.2,
 			Parent = hubLobby,
 		})
-		local holoPlanet = PlanetGenerator.BuildPlanetModel(showSpec.Biome, { Biome = showSpec.Biome, RingStyle = "None", MoonStyle = "None" }, nil, nil, 0.42, true, 3)
-		holoPlanet:PivotTo(CFrame.new(pedBase + Vector3.new(0, 7.6, 0)))
+		local holoPlanet = PlanetGenerator.BuildPlanetModel(showSpec.Biome, { Biome = showSpec.Biome, RingStyle = "None", MoonStyle = "None" }, nil, nil, 0.24, true, 2)
+		holoPlanet:PivotTo(CFrame.new(pedBase + Vector3.new(0, 6.8, 0)))
 		holoPlanet.Parent = hubLobby
 
 		local holoDrone = PlanetGenerator.BuildCompanionDroneModel(showSpec.DroneId, false, 4)
-		holoDrone:PivotTo(CFrame.new(pedBase + Vector3.new(0, 13.5, 0)) * CFrame.Angles(0, math.rad(pIdx * 45), 0))
+		holoDrone:PivotTo(CFrame.new(pedBase + Vector3.new(0, 11.2, 0)) * CFrame.Angles(0, math.rad(pIdx * 45), 0))
 		holoDrone.Parent = hubLobby
 	end
 
@@ -1472,40 +1463,41 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 	local nexusCore = makePart({
 		Name = "CenterBlackHoleCore",
 		Shape = Enum.PartType.Ball,
-		Size = Vector3.new(42, 42, 42),
+		Size = Vector3.new(36, 36, 36),
 		CFrame = CFrame.new(starPos),
-		Color = Color3.fromRGB(8, 8, 16),
+		Color = Color3.fromRGB(4, 4, 8),
 		Material = Enum.Material.SmoothPlastic,
+		Reflectance = 0,
 		Parent = hubModel,
 	})
-	-- Inner glowing magenta/crimson event horizon aura around the singularity
+	-- Subtle warm-amber event horizon rim around the pitch-black singularity
 	makePart({
 		Name = "CenterEventHorizon",
 		Shape = Enum.PartType.Ball,
-		Size = Vector3.new(50, 50, 50),
+		Size = Vector3.new(38.5, 38.5, 38.5),
 		CFrame = CFrame.new(starPos),
-		Color = Color3.fromRGB(195, 55, 235),
+		Color = Color3.fromRGB(255, 176, 76),
 		Material = Enum.Material.Neon,
-		Transparency = 0.55,
+		Transparency = 0.72,
 		Parent = hubModel,
 	})
 	local coreLight = Instance.new("PointLight")
-	coreLight.Color = Color3.fromRGB(220, 110, 255)
-	coreLight.Brightness = 2.0
-	coreLight.Range = 280
+	coreLight.Color = Color3.fromRGB(255, 190, 110)
+	coreLight.Brightness = 0.85
+	coreLight.Range = 180
 	coreLight.Parent = nexusCore
 
 	makeMachineBillboard(
 		nexusCore,
 		"CENTER BLACK HOLE NEST",
 		"HIGH-XP ROGUE CORES & NEBULA GEODES • PVP DANGER ZONE!",
-		Color3.fromRGB(255, 95, 210),
-		38,
-		900
+		Color3.fromRGB(245, 182, 78),
+		34,
+		260
 	)
 
-	-- 2 Counter-Rotating Accretion Rings around the Center Black Hole Nest
-	local function buildGyroRing(name: string, radius: number, mat: Enum.Material, col: Color3): Model
+	-- 2 Sleek Thin Counter-Rotating Accretion Bands around the Center Black Hole Nest
+	local function buildGyroRing(name: string, radius: number, mat: Enum.Material, col: Color3, transp: number): Model
 		local rm = makePersistentModel(name, hubModel)
 		local pRoot = makePart({
 			Name = "RingPivot",
@@ -1516,23 +1508,24 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		})
 		rm.PrimaryPart = pRoot
 		local segs = 28
-		local segLen = (2 * math.pi * radius) / segs * 1.06
+		local segLen = (2 * math.pi * radius) / segs * 1.08
 		for s = 1, segs do
 			local a = (s / segs) * math.pi * 2
 			makePart({
 				Name = "GyroSeg_" .. s,
-				Size = Vector3.new(3.5, 2.2, segLen),
+				Size = Vector3.new(4.2, 0.35, segLen),
 				CFrame = CFrame.new(starPos) * CFrame.Angles(0, a, 0) * CFrame.new(radius, 0, 0),
 				Color = col,
 				Material = mat,
+				Transparency = transp,
 				Parent = rm,
 			})
 		end
 		return rm
 	end
 
-	local gyroRing1 = buildGyroRing("BlackHoleAccretionOuter", 54, Enum.Material.Neon, Color3.fromRGB(215, 65, 255))
-	local gyroRing2 = buildGyroRing("BlackHoleAccretionInner", 44, Enum.Material.Neon, Color3.fromRGB(255, 85, 130))
+	local gyroRing1 = buildGyroRing("BlackHoleAccretionOuter", 52, Enum.Material.SmoothPlastic, Color3.fromRGB(128, 92, 225), 0.45)
+	local gyroRing2 = buildGyroRing("BlackHoleAccretionInner", 43, Enum.Material.Neon, Color3.fromRGB(245, 182, 78), 0.45)
 
 	-- Clean Outer Arena Beacons at West (-420, 0, 0) & East (+420, 0, 0) so space center stays open for Diep.io flight
 	local westPos = Vector3.new(-hubRingRadius, 0, 0)

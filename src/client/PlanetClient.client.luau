@@ -1362,26 +1362,18 @@ do
 	end
 end
 
-local function createTopLeftCurrencyBar(orderIdx: number, yOffset: number, plusPalette: string, iconAsset: string, statKey: string, onPlusClick: () -> ())
+local function createTopRightCurrencyPill(xRightOffset: number, width: number, accentColor: Color3, iconAsset: string, statKey: string, onPlusClick: () -> ())
 	local bar = Instance.new("Frame")
 	bar.Name = statKey .. "CurrencyBar"
-	bar.Size = UDim2.new(0, 214, 0, 40)
-	bar.Position = UDim2.new(0, 16, 0, yOffset)
+	bar.Size = UDim2.new(0, width, 0, 32)
+	bar.AnchorPoint = Vector2.new(1, 0)
+	bar.Position = UDim2.new(1, xRightOffset, 0, 12)
 	bar.Parent = inGameHUD
-	UITheme.StyleSlatePanel(bar, 11)
-
-	local gloss = Instance.new("Frame")
-	gloss.Size = UDim2.new(1, -46, 0.34, 0)
-	gloss.Position = UDim2.new(0, 5, 0, 3)
-	gloss.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	gloss.BackgroundTransparency = 0.86
-	gloss.BorderSizePixel = 0
-	gloss.Parent = bar
-	addCorner(gloss, 6)
+	UITheme.StyleSlatePanel(bar, 16)
 
 	local badgeIcon = Instance.new("ImageLabel")
-	badgeIcon.Size = UDim2.new(0, 26, 0, 26)
-	badgeIcon.Position = UDim2.new(0, 8, 0.5, -13)
+	badgeIcon.Size = UDim2.new(0, 18, 0, 18)
+	badgeIcon.Position = UDim2.new(0, 8, 0.5, -9)
 	badgeIcon.BackgroundTransparency = 1
 	badgeIcon.Image = iconAsset
 	badgeIcon.ScaleType = Enum.ScaleType.Fit
@@ -1389,41 +1381,54 @@ local function createTopLeftCurrencyBar(orderIdx: number, yOffset: number, plusP
 	badgeIcon.Parent = bar
 
 	local valLbl = Instance.new("TextLabel")
-	valLbl.Size = UDim2.new(1, -86, 1, 0)
-	valLbl.Position = UDim2.new(0, 40, 0, 0)
+	valLbl.Size = UDim2.new(1, -60, 1, 0)
+	valLbl.Position = UDim2.new(0, 30, 0, 0)
 	valLbl.BackgroundTransparency = 1
 	valLbl.Text = "0"
-	valLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-	valLbl.Font = Enum.Font.GothamBlack
-	valLbl.TextSize = 18
+	valLbl.TextColor3 = Color3.fromRGB(240, 246, 255)
+	valLbl.Font = Enum.Font.GothamBold
+	valLbl.TextSize = 13
 	valLbl.TextXAlignment = Enum.TextXAlignment.Left
+	valLbl.TextTruncate = Enum.TextTruncate.AtEnd
 	valLbl.ZIndex = 3
 	valLbl.Parent = bar
-	addTextStroke(valLbl, 1.8, UITheme.Outline)
+	addTextStroke(valLbl, 1.1, UITheme.Outline)
 
 	local plusBtn = Instance.new("TextButton")
-	plusBtn.Size = UDim2.new(0, 40, 1, 0)
-	plusBtn.Position = UDim2.new(1, -40, 0, 0)
+	plusBtn.Size = UDim2.new(0, 22, 0, 22)
+	plusBtn.Position = UDim2.new(1, -26, 0.5, -11)
+	plusBtn.BackgroundColor3 = Color3.fromRGB(28, 44, 70)
+	plusBtn.BackgroundTransparency = 0.08
 	plusBtn.Text = "+"
+	plusBtn.TextColor3 = accentColor
 	plusBtn.Font = Enum.Font.GothamBlack
-	plusBtn.TextSize = 24
+	plusBtn.TextSize = 14
 	plusBtn.ZIndex = 4
 	plusBtn.Parent = bar
-	UITheme.StyleBevelButton(plusBtn, plusPalette, 10)
+	addCorner(plusBtn, 11)
+	local pStroke = addBorderStroke(plusBtn, accentColor, 1.1)
+	pStroke.Transparency = 0.35
+	plusBtn.MouseEnter:Connect(function()
+		plusBtn.BackgroundColor3 = Color3.fromRGB(40, 62, 96)
+		pStroke.Transparency = 0.05
+	end)
+	plusBtn.MouseLeave:Connect(function()
+		plusBtn.BackgroundColor3 = Color3.fromRGB(28, 44, 70)
+		pStroke.Transparency = 0.35
+	end)
 	plusBtn.MouseButton1Click:Connect(onPlusClick)
 
 	statCards[statKey].ValueLabel = valLbl
 end
 
--- Bar 1: Harvested Minerals (Coin Icon + Teal [+] docked square, cleared cleanly below Roblox Topbar)
-createTopLeftCurrencyBar(1, 62, "Teal", CUSTOM_UI_ICONS.Coin, "Minerals", function()
+-- Top-Right Compact Dark-Glass Currency Pills (Grow a Planet style)
+createTopRightCurrencyPill(-138, 126, Color3.fromRGB(76, 205, 245), CUSTOM_UI_ICONS.Coin, "Minerals", function()
 	if toggleTab then
 		toggleTab("Drones", "DRONE SHOP")
 	end
 end)
 
--- Bar 2: Star Gems (Gem Icon + Gold [+] opening Lucky Spin Wheel)
-createTopLeftCurrencyBar(2, 108, "Gold", CUSTOM_UI_ICONS.Gem, "Gems", function()
+createTopRightCurrencyPill(-14, 118, Color3.fromRGB(238, 198, 88), CUSTOM_UI_ICONS.Gem, "Gems", function()
 	if toggleTab then
 		toggleTab("SpinWheel", "LUCKY SPIN WHEEL")
 	end
@@ -4172,31 +4177,46 @@ do
 		end
 	end)
 
-	-- 2) Walkable Hub Launch Banner (top center below XP Bar while on Observation Deck)
+	-- 2) Walkable Hub Launch Banner (sleek dark-glass pill with warm gold border)
 	local hubBanner = Instance.new("TextButton")
 	hubBanner.Name = "HubLaunchBannerBtn"
-	hubBanner.Size = UDim2.new(0, 340, 0, 46)
+	hubBanner.Size = UDim2.new(0, 276, 0, 40)
 	hubBanner.AnchorPoint = Vector2.new(0.5, 0)
 	hubBanner.Position = UDim2.new(0.5, 0, 0, 48)
+	hubBanner.BackgroundColor3 = Color3.fromRGB(16, 25, 42)
+	hubBanner.BackgroundTransparency = 0.10
+	hubBanner.AutoButtonColor = false
 	hubBanner.Text = "🚀 ENTER SPACE ARENA"
+	hubBanner.TextColor3 = Color3.fromRGB(255, 232, 148)
 	hubBanner.Font = Enum.Font.GothamBlack
-	hubBanner.TextSize = 18
+	hubBanner.TextSize = 15
 	hubBanner.ZIndex = 10
 	hubBanner.Visible = true
 	hubBanner.Parent = inGameHUD
-	UITheme.StyleBevelButton(hubBanner, "Gold", 14)
+	addCorner(hubBanner, 14)
+	local hbStroke = addBorderStroke(hubBanner, Color3.fromRGB(242, 200, 88), 1.6)
+	hbStroke.Transparency = 0.10
+	addTextStroke(hubBanner, 1.2, UITheme.Outline)
+	hubBanner.MouseEnter:Connect(function()
+		hubBanner.BackgroundColor3 = Color3.fromRGB(26, 38, 62)
+		hbStroke.Color = Color3.fromRGB(255, 224, 130)
+	end)
+	hubBanner.MouseLeave:Connect(function()
+		hubBanner.BackgroundColor3 = Color3.fromRGB(16, 25, 42)
+		hbStroke.Color = Color3.fromRGB(242, 200, 88)
+	end)
 	hubBanner.MouseButton1Click:Connect(function()
 		diepHUD.PlayKenneySFX("doorOpen_000.ogg", 0.45, 1.0)
 		diepHUD.EnterSpaceArena:FireServer()
 	end)
 	diepHUD.HubLaunchBanner = hubBanner
 
-	-- 3) Live Top-10 Diep.io Leaderboard (Top-Right, safely below Roblox CoreGui Topbar)
+	-- 3) Live Top-10 Diep.io Leaderboard (Top-Right, cleanly below Currency Pills)
 	local lbFrame = Instance.new("Frame")
 	lbFrame.Name = "Top10Leaderboard"
-	lbFrame.Size = UDim2.new(0, 224, 0, 228)
+	lbFrame.Size = UDim2.new(0, 224, 0, 224)
 	lbFrame.AnchorPoint = Vector2.new(1, 0)
-	lbFrame.Position = UDim2.new(1, -14, 0, 58)
+	lbFrame.Position = UDim2.new(1, -14, 0, 52)
 	lbFrame.ZIndex = 5
 	lbFrame.Parent = inGameHUD
 	UITheme.StyleSlatePanel(lbFrame, 14)
@@ -4391,7 +4411,7 @@ do
 	miniTracker.Name = "ContractsMiniTracker"
 	miniTracker.Size = UDim2.new(0, 224, 0, 148)
 	miniTracker.AnchorPoint = Vector2.new(1, 0)
-	miniTracker.Position = UDim2.new(1, -14, 0, 294)
+	miniTracker.Position = UDim2.new(1, -14, 0, 284)
 	miniTracker.ZIndex = 5
 	miniTracker.Parent = inGameHUD
 	UITheme.StyleSlatePanel(miniTracker, 12)
@@ -5026,14 +5046,16 @@ local qPopupOpenPos = UDim2.new(1, -16, 1, -16)
 
 local qUpgradeToggleTab = Instance.new("TextButton")
 qUpgradeToggleTab.Name = "QUpgradeEdgeButton"
-qUpgradeToggleTab.Size = UDim2.new(0, 134, 0, 40)
+qUpgradeToggleTab.Size = UDim2.new(0, 132, 0, 36)
 qUpgradeToggleTab.AnchorPoint = Vector2.new(1, 1)
 qUpgradeToggleTab.Position = UDim2.new(1, -14, 1, -16)
-qUpgradeToggleTab.Text = "⚔️ [Q] STATS"
+qUpgradeToggleTab.Text = "⚔ [Q] STATS"
 qUpgradeToggleTab.Font = Enum.Font.GothamBlack
-qUpgradeToggleTab.TextSize = 12
+qUpgradeToggleTab.TextSize = 11
 qUpgradeToggleTab.Parent = inGameHUD
-UITheme.StyleBevelButton(qUpgradeToggleTab, "Teal", 10)
+local qToggleStroke = UITheme.StyleBevelButton(qUpgradeToggleTab, "Slate", 10)
+qToggleStroke.Color = Color3.fromRGB(68, 195, 245)
+qUpgradeToggleTab.TextColor3 = Color3.fromRGB(240, 248, 255)
 
 local qUpgradePopup = Instance.new("Frame")
 qUpgradePopup.Name = "QSlideUpgradePopup"
@@ -5087,6 +5109,9 @@ local function toggleQUpgradePopup(forceState: boolean?)
 		{ Position = isQUpgradeOpen and qPopupOpenPos or qPopupClosedPos }
 	):Play()
 	qUpgradeToggleTab.Visible = not isQUpgradeOpen
+	if diepHUD.AdminToggleBtn then
+		(diepHUD.AdminToggleBtn :: GuiObject).Visible = not isQUpgradeOpen
+	end
 end
 
 if diepHUD.QCloseBtn then
@@ -5120,7 +5145,7 @@ do
 		row.ZIndex = 7
 		row.Parent = qInnerBody
 		addCorner(row, 8)
-		addBorderStroke(row, UITheme.Outline, 2.0)
+		addBorderStroke(row, UITheme.Outline, 1.1)
 
 		local titleLbl = Instance.new("TextLabel")
 		titleLbl.Size = UDim2.new(1, -92, 0, 16)
@@ -5172,20 +5197,18 @@ do
 		local plusBtn = Instance.new("TextButton")
 		plusBtn.Size = UDim2.new(0, 30, 0, 30)
 		plusBtn.Position = UDim2.new(1, -34, 0.5, -15)
-		plusBtn.BackgroundColor3 = sDef.Color
+		plusBtn.BackgroundColor3 = Color3.fromRGB(22, 34, 54)
+		plusBtn.BackgroundTransparency = 0.08
 		plusBtn.Text = "+"
-		plusBtn.TextColor3 = Color3.fromRGB(16, 22, 34)
+		plusBtn.TextColor3 = sDef.Color
 		plusBtn.Font = Enum.Font.GothamBlack
 		plusBtn.TextSize = 18
 		plusBtn.ZIndex = 9
 		plusBtn.Parent = row
 		addCorner(plusBtn, 7)
-		addBorderStroke(plusBtn, UITheme.Outline, 2.0)
+		addBorderStroke(plusBtn, sDef.Color, 1.3)
 
-		local pGrad = Instance.new("UIGradient")
-		pGrad.Rotation = 90
-		pGrad.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(210, 218, 226))
-		pGrad.Parent = plusBtn
+		local pGrad: UIGradient? = nil
 
 		local idCopy = sDef.Id
 		plusBtn.MouseButton1Click:Connect(function()
@@ -5204,10 +5227,10 @@ do
 	end
 
 	local presetDefs = {
-		{ Key = "GlassCannon", Label = "GLASS", Style = "Pink" },
-		{ Key = "Rammer", Label = "RAMMER", Style = "Gold" },
-		{ Key = "SniperAce", Label = "SNIPER", Style = "Teal" },
-		{ Key = "Balanced", Label = "BAL", Style = "Slate" },
+		{ Key = "GlassCannon", Label = "GLASS", Border = Color3.fromRGB(178, 126, 245) },
+		{ Key = "Rammer", Label = "RAMMER", Border = Color3.fromRGB(238, 198, 88) },
+		{ Key = "SniperAce", Label = "SNIPER", Border = Color3.fromRGB(76, 205, 245) },
+		{ Key = "Balanced", Label = "BAL", Border = UITheme.Outline },
 	}
 	for i, pr in ipairs(presetDefs) do
 		local pBtn = Instance.new("TextButton")
@@ -5218,7 +5241,8 @@ do
 		pBtn.TextSize = 9
 		pBtn.ZIndex = 8
 		pBtn.Parent = qInnerBody
-		UITheme.StyleBevelButton(pBtn, pr.Style, 6)
+		local prStroke = UITheme.StyleBevelButton(pBtn, "Slate", 6)
+		prStroke.Color = pr.Border
 		local pKeyCopy = pr.Key
 		pBtn.MouseButton1Click:Connect(function()
 			playSFX(sfxUpgrade, 0.35)
@@ -5240,52 +5264,76 @@ end
 
 local bottomLeftDock = Instance.new("Frame")
 bottomLeftDock.Name = "LeftBeveledButtonGrid"
-bottomLeftDock.Size = UDim2.new(0, 218, 0, 308)
-bottomLeftDock.Position = UDim2.new(0, 16, 0, 154)
+bottomLeftDock.Size = UDim2.new(0, 212, 0, 252)
+bottomLeftDock.Position = UDim2.new(0, 16, 0, 60)
 bottomLeftDock.BackgroundTransparency = 1
 bottomLeftDock.Parent = inGameHUD
 
 do
 	local dockGrid = Instance.new("UIGridLayout")
-	dockGrid.CellSize = UDim2.new(0, 104, 0, 44)
-	dockGrid.CellPadding = UDim2.new(0, 8, 0, 6)
+	dockGrid.CellSize = UDim2.new(0, 102, 0, 36)
+	dockGrid.CellPadding = UDim2.new(0, 6, 0, 6)
 	dockGrid.HorizontalAlignment = Enum.HorizontalAlignment.Left
 	dockGrid.VerticalAlignment = Enum.VerticalAlignment.Top
 	dockGrid.SortOrder = Enum.SortOrder.LayoutOrder
 	dockGrid.Parent = bottomLeftDock
 
+	local accentColors: { [string]: Color3 } = {
+		Gold = Color3.fromRGB(238, 198, 88),
+		Teal = Color3.fromRGB(76, 205, 245),
+		Pink = Color3.fromRGB(178, 126, 245),
+		Ice = Color3.fromRGB(135, 195, 255),
+	}
+
 	local dockBtnOrder = 0
 	local function makeSimulatorActionBtn(
-		paletteKey: string,
-		imageAsset: string,
+		accentType: string,
+		whiteIconAsset: string,
 		label: string,
 		onClick: () -> ()
 	): TextLabel
 		dockBtnOrder += 1
+		local accentCol = accentColors[accentType] or accentColors.Ice
 		local btn = Instance.new("TextButton")
 		btn.LayoutOrder = dockBtnOrder
 		btn.Text = ""
+		btn.AutoButtonColor = false
+		btn.BackgroundColor3 = Color3.fromRGB(13, 21, 36)
+		btn.BackgroundTransparency = 0.16
+		btn.BorderSizePixel = 0
 		btn.Parent = bottomLeftDock
-		local bStroke = UITheme.StyleBevelButton(btn, paletteKey, 12)
-		local pal = (UITheme.Palettes :: any)[paletteKey] or UITheme.Palettes.Gold
+		addCorner(btn, 9)
+		local bStroke = addBorderStroke(btn, UITheme.Outline, 1.2)
+		bStroke.Transparency = 0.18
+
+		local accentBar = Instance.new("Frame")
+		accentBar.Size = UDim2.new(0, 2, 0, 16)
+		accentBar.Position = UDim2.new(0, 4, 0.5, -8)
+		accentBar.BackgroundColor3 = accentCol
+		accentBar.BackgroundTransparency = 0.15
+		accentBar.BorderSizePixel = 0
+		accentBar.ZIndex = 3
+		accentBar.Parent = btn
+		addCorner(accentBar, 1)
 
 		local iconImg = Instance.new("ImageLabel")
-		iconImg.Size = UDim2.new(0, 26, 0, 26)
-		iconImg.Position = UDim2.new(0, 6, 0.5, -13)
+		iconImg.Size = UDim2.new(0, 18, 0, 18)
+		iconImg.Position = UDim2.new(0, 10, 0.5, -9)
 		iconImg.BackgroundTransparency = 1
-		iconImg.Image = imageAsset
+		iconImg.Image = whiteIconAsset
+		iconImg.ImageColor3 = Color3.fromRGB(232, 242, 255)
 		iconImg.ScaleType = Enum.ScaleType.Fit
 		iconImg.ZIndex = 3
 		iconImg.Parent = btn
 
 		local lb = Instance.new("TextLabel")
-		lb.Size = UDim2.new(1, -37, 1, -2)
-		lb.Position = UDim2.new(0, 35, 0, 0)
+		lb.Size = UDim2.new(1, -36, 1, 0)
+		lb.Position = UDim2.new(0, 32, 0, 0)
 		lb.BackgroundTransparency = 1
 		lb.Text = label
-		lb.TextColor3 = pal.Ink
-		lb.Font = Enum.Font.GothamBlack
-		lb.TextSize = 10
+		lb.TextColor3 = Color3.fromRGB(232, 242, 255)
+		lb.Font = Enum.Font.GothamBold
+		lb.TextSize = 9
 		lb.TextWrapped = true
 		lb.TextXAlignment = Enum.TextXAlignment.Left
 		lb.ZIndex = 3
@@ -5293,61 +5341,65 @@ do
 
 		btn.MouseEnter:Connect(function()
 			playSFX(sfxHover, 0.08, 0.06)
-			bStroke.Color = Color3.fromRGB(255, 255, 255)
+			btn.BackgroundColor3 = Color3.fromRGB(22, 34, 56)
+			bStroke.Color = accentCol
+			bStroke.Transparency = 0.05
 		end)
 		btn.MouseLeave:Connect(function()
+			btn.BackgroundColor3 = Color3.fromRGB(13, 21, 36)
 			bStroke.Color = UITheme.Outline
+			bStroke.Transparency = 0.18
 		end)
 		btn.MouseButton1Click:Connect(onClick)
 		return lb
 	end
 
-	-- 4 Reference Glossy Palettes + Full-Color Glossy Vector Icons (Zero Black Silhouettes!)
-	makeSimulatorActionBtn("Gold", CUSTOM_UI_ICONS.Box, "DRONES", function()
+	-- Unified Grow a Planet Dark-Glassmorphic Nav Pills + Crisp White Monochrome Vector Icons
+	makeSimulatorActionBtn("Gold", CUSTOM_UI_ICONS.BoxWhite, "DRONES", function()
 		toggleTab("Drones", "DRONE SHOP")
 	end)
 
-	makeSimulatorActionBtn("Teal", CUSTOM_UI_ICONS.Basket, "STATS", function()
+	makeSimulatorActionBtn("Teal", CUSTOM_UI_ICONS.BasketWhite, "STATS", function()
 		toggleTab("PlanetValue", "8-STAT ATTRIBUTES")
 	end)
 
-	makeSimulatorActionBtn("Ice", CUSTOM_UI_ICONS.Rebirth, "CLASS PATH", function()
+	makeSimulatorActionBtn("Ice", CUSTOM_UI_ICONS.RebirthWhite, "CLASS PATH", function()
 		toggleTab("DronePath", "DIEP.IO DRONE PATH")
 	end)
 
-	makeSimulatorActionBtn("Pink", CUSTOM_UI_ICONS.Gear, "SKINS", function()
+	makeSimulatorActionBtn("Pink", CUSTOM_UI_ICONS.PawWhite, "SKINS", function()
 		toggleTab("PlanetSkins", "PLANET SKINS")
 	end)
 
-	makeSimulatorActionBtn("Gold", CUSTOM_UI_ICONS.Dice, "SPIN", function()
+	makeSimulatorActionBtn("Gold", CUSTOM_UI_ICONS.DiceWhite, "SPIN", function()
 		toggleTab("SpinWheel", "LUCKY SPIN WHEEL")
 	end)
 
-	makeSimulatorActionBtn("Teal", CUSTOM_UI_ICONS.Gem, "CODES & GIFTS", function()
+	makeSimulatorActionBtn("Teal", CUSTOM_UI_ICONS.GemWhite, "CODES & GIFTS", function()
 		toggleTab("BoostsRewards", "CODES & REWARDS")
 	end)
 
-	makeSimulatorActionBtn("Gold", CUSTOM_UI_ICONS.Quests, "CONTRACTS", function()
+	makeSimulatorActionBtn("Gold", CUSTOM_UI_ICONS.BasketWhite, "CONTRACTS", function()
 		toggleTab("Contracts", "CONTRACTS & STAR MASTERY")
 	end)
 
-	makeSimulatorActionBtn("Pink", CUSTOM_UI_ICONS.Dice, "DAILY GIFTS", function()
+	makeSimulatorActionBtn("Pink", CUSTOM_UI_ICONS.BoxWhite, "DAILY GIFTS", function()
 		toggleTab("DailyRewards", "7-DAY DAILY REWARDS")
 	end)
 
-	makeSimulatorActionBtn("Gold", CUSTOM_UI_ICONS.Coin, "STORE", function()
+	makeSimulatorActionBtn("Gold", CUSTOM_UI_ICONS.CoinWhite, "STORE", function()
 		toggleTab("Store", "COSMIC STORE & GAMEPASSES")
 	end)
 
-	makeSimulatorActionBtn("Ice", CUSTOM_UI_ICONS.Hoverboard, "STATIONS", function()
+	makeSimulatorActionBtn("Ice", CUSTOM_UI_ICONS.HoverboardWhite, "STATIONS", function()
 		toggleTab("WarpAscend", "STATIONS & WARP")
 	end)
 
-	makeSimulatorActionBtn("Teal", CUSTOM_UI_ICONS.Gear, "SETTINGS", function()
+	makeSimulatorActionBtn("Teal", CUSTOM_UI_ICONS.GearWhite, "SETTINGS", function()
 		toggleTab("Settings", "SETTINGS & CREDITS")
 	end)
 
-	diepHUD.HubModeBtnLbl = makeSimulatorActionBtn("Pink", CUSTOM_UI_ICONS.Key, "LAUNCH SPACE", function()
+	diepHUD.HubModeBtnLbl = makeSimulatorActionBtn("Pink", CUSTOM_UI_ICONS.HoverboardWhite, "LAUNCH SPACE", function()
 		if currentState.InSpaceArena then
 			playSFX(sfxLaunch, 0.35)
 			localVelocity = Vector3.zero
@@ -8164,31 +8216,34 @@ end)
 
 	local adminToggleBtn = Instance.new("TextButton")
 	adminToggleBtn.Name = "DevAdminToggleBtn"
-	adminToggleBtn.Size = UDim2.new(0, 148, 0, 38)
+	adminToggleBtn.Size = UDim2.new(0, 132, 0, 34)
 	adminToggleBtn.AnchorPoint = Vector2.new(1, 1)
-	adminToggleBtn.Position = UDim2.new(1, -14, 1, -64)
+	adminToggleBtn.Position = UDim2.new(1, -14, 1, -58)
 	adminToggleBtn.Text = ""
 	adminToggleBtn.ZIndex = 12
 	adminToggleBtn.Parent = inGameHUD
-	UITheme.StyleBevelButton(adminToggleBtn, "Gold", 10)
+	local adminBtnStroke = UITheme.StyleBevelButton(adminToggleBtn, "Slate", 10)
+	adminBtnStroke.Color = Color3.fromRGB(238, 198, 88)
+	diepHUD.AdminToggleBtn = adminToggleBtn
 
 	local keyIcon = Instance.new("ImageLabel")
-	keyIcon.Size = UDim2.new(0, 22, 0, 22)
-	keyIcon.Position = UDim2.new(0, 10, 0.5, -11)
+	keyIcon.Size = UDim2.new(0, 16, 0, 16)
+	keyIcon.Position = UDim2.new(0, 10, 0.5, -8)
 	keyIcon.BackgroundTransparency = 1
-	keyIcon.Image = CUSTOM_UI_ICONS.Key
+	keyIcon.Image = CUSTOM_UI_ICONS.GearWhite
+	keyIcon.ImageColor3 = Color3.fromRGB(245, 208, 96)
 	keyIcon.ScaleType = Enum.ScaleType.Fit
 	keyIcon.ZIndex = 14
 	keyIcon.Parent = adminToggleBtn
 
 	local adminBtnLbl = Instance.new("TextLabel")
-	adminBtnLbl.Size = UDim2.new(1, -44, 1, -4)
-	adminBtnLbl.Position = UDim2.new(0, 36, 0, 0)
+	adminBtnLbl.Size = UDim2.new(1, -38, 1, -2)
+	adminBtnLbl.Position = UDim2.new(0, 32, 0, 0)
 	adminBtnLbl.BackgroundTransparency = 1
 	adminBtnLbl.Text = "ADMIN [F2]"
-	adminBtnLbl.TextColor3 = UITheme.Palettes.Gold.Ink
+	adminBtnLbl.TextColor3 = Color3.fromRGB(245, 224, 152)
 	adminBtnLbl.Font = Enum.Font.GothamBlack
-	adminBtnLbl.TextSize = 13
+	adminBtnLbl.TextSize = 11
 	adminBtnLbl.TextXAlignment = Enum.TextXAlignment.Left
 	adminBtnLbl.ZIndex = 14
 	adminBtnLbl.Parent = adminToggleBtn

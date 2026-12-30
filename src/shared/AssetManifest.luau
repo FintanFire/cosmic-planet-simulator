@@ -6,14 +6,14 @@
 
 local AssetManifest = {}
 
--- 6-Face Deep-Space Purple Galaxy Nebula Skybox (Verified bright Roblox Image IDs)
+-- 6-Face Deep-Space Midnight Starfield & Subtle Nebula Cubemap (User-owned Grow-a-Planet style)
 AssetManifest.Skybox = {
-	Bk = "rbxassetid://159454299",
-	Dn = "rbxassetid://159454296",
-	Ft = "rbxassetid://159454293",
-	Lf = "rbxassetid://159454288",
-	Rt = "rbxassetid://159454300",
-	Up = "rbxassetid://159454286",
+	Bk = "rbxassetid://103459716540800",
+	Dn = "rbxassetid://118730362291908",
+	Ft = "rbxassetid://94152307828868",
+	Lf = "rbxassetid://76422699621157",
+	Rt = "rbxassetid://89319919810443",
+	Up = "rbxassetid://123120870868143",
 }
 
 -- Custom 512x512 Sci-Fi & Cosmic Textures (generated in assets/textures/*.png, run upload_roblox_assets.py to bind live IDs)
