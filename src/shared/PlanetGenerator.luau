@@ -892,62 +892,80 @@ end
 -- 1B. CELESTIAL 3D SUNS & CRYSTALLINE STARS (Imported CustomModels + Fallback)
 -- ============================================================================
 function PlanetGenerator.BuildCelestialSunModel(sunVariant: string, diameter: number, primaryColor: Color3): Model
-	local customSun = tryCloneCustomModel(sunVariant, diameter, nil, 0, false)
-	if customSun then
-		customSun.Name = "Celestial_" .. sunVariant
-		local cRoot = customSun.PrimaryPart
-		if cRoot then
-			local l = Instance.new("PointLight")
-			l.Color = primaryColor
-			l.Brightness = 1.6
-			l.Range = math.min(60, diameter * 0.4)
-			l.Shadows = false
-			l.Parent = cRoot
-		end
-		return customSun
-	end
-
 	local m = Instance.new("Model")
 	m.Name = "Celestial_" .. sunVariant
+
+	-- Brilliant white-hot inner photosphere core
 	local core = createPart({
 		Name = "SunCore",
 		Shape = Enum.PartType.Ball,
-		Size = Vector3.new(diameter * 0.65, diameter * 0.65, diameter * 0.65),
+		Size = Vector3.new(diameter * 0.72, diameter * 0.72, diameter * 0.72),
 		CFrame = CFrame.identity,
-		Color = primaryColor,
+		Color = primaryColor:Lerp(Color3.fromRGB(255, 255, 245), 0.65),
 		Material = Enum.Material.Neon,
 		Parent = m,
 	})
 	m.PrimaryPart = core
 
+	-- Rich colored outer photosphere shell
+	createPart({
+		Name = "SunPhotosphere",
+		Shape = Enum.PartType.Ball,
+		Size = Vector3.new(diameter * 0.86, diameter * 0.86, diameter * 0.86),
+		CFrame = CFrame.identity,
+		Color = primaryColor,
+		Material = Enum.Material.Neon,
+		Transparency = 0.28,
+		Parent = m,
+	})
+
+	-- Subtle soft outer chromosphere aura
+	createPart({
+		Name = "SunChromosphere",
+		Shape = Enum.PartType.Ball,
+		Size = Vector3.new(diameter * 1.04, diameter * 1.04, diameter * 1.04),
+		CFrame = CFrame.identity,
+		Color = primaryColor:Lerp(Color3.fromRGB(255, 210, 140), 0.25),
+		Material = Enum.Material.SmoothPlastic,
+		Transparency = 0.72,
+		Parent = m,
+	})
+
+	-- Soft multi-ring radial BillboardGui corona glow (no blocky crossed rings!)
+	local coronaBB = Instance.new("BillboardGui")
+	coronaBB.Name = "StarCoronaGlow"
+	coronaBB.Size = UDim2.new(diameter * 2.4, 0, diameter * 2.4, 0)
+	coronaBB.AlwaysOnTop = false
+	coronaBB.LightInfluence = 0
+	coronaBB.MaxDistance = 30000
+	coronaBB.Adornee = core
+	coronaBB.Parent = core
+
+	for layer, spec in ipairs({
+		{ Scale = 1.0, Transp = 0.94, Tint = 0.1 },
+		{ Scale = 0.72, Transp = 0.90, Tint = 0.28 },
+		{ Scale = 0.48, Transp = 0.86, Tint = 0.52 },
+	}) do
+		local ring = Instance.new("Frame")
+		ring.Name = "CoronaLayer_" .. layer
+		ring.Size = UDim2.fromScale(spec.Scale, spec.Scale)
+		ring.AnchorPoint = Vector2.new(0.5, 0.5)
+		ring.Position = UDim2.fromScale(0.5, 0.5)
+		ring.BackgroundColor3 = primaryColor:Lerp(Color3.fromRGB(255, 250, 232), spec.Tint)
+		ring.BackgroundTransparency = spec.Transp
+		ring.BorderSizePixel = 0
+		ring.Parent = coronaBB
+		local cr = Instance.new("UICorner")
+		cr.CornerRadius = UDim.new(1, 0)
+		cr.Parent = ring
+	end
+
 	local l = Instance.new("PointLight")
 	l.Color = primaryColor
-	l.Brightness = 1.6
-	l.Range = math.min(60, diameter * 0.4)
+	l.Brightness = 0.95
+	l.Range = math.min(60, diameter * 0.35)
 	l.Shadows = false
 	l.Parent = core
-
-	-- Procedural Corona Flare Rings
-	for rIdx, tilt in ipairs({
-		CFrame.Angles(math.rad(28), math.rad(16), 0),
-		CFrame.Angles(math.rad(-34), math.rad(24), math.rad(20)),
-	}) do
-		local ringR = diameter * (0.46 - rIdx * 0.04)
-		local segs = 16
-		local segLen = (2 * math.pi * ringR) / segs * 1.12
-		for s = 1, segs do
-			local a = (s / segs) * math.pi * 2
-			createPart({
-				Name = string.format("CoronaSeg_%d_%d", rIdx, s),
-				Size = Vector3.new(diameter * 0.045, diameter * 0.025, segLen),
-				CFrame = tilt * CFrame.Angles(0, a, 0) * CFrame.new(ringR, 0, 0),
-				Color = primaryColor:Lerp(Color3.fromRGB(255, 250, 220), 0.25),
-				Material = Enum.Material.Neon,
-				Transparency = 0.25,
-				Parent = m,
-			})
-		end
-	end
 
 	return m
 end
@@ -2420,8 +2438,8 @@ local function buildGrowAPlanetTerrainMesh(
 	if not RunService:IsClient() then
 		return nil
 	end
-	local seedBucket = math.floor(math.abs(seedVal * 10) % 6) + 1
-	local cacheKey = string.format("%s_T%d_S%d", biomeId, evoTier, seedBucket)
+	-- Cache strictly by biomeId (MAX 9 EditableMeshes across the entire client!) so Skins/Bots never hit memory cap!
+	local cacheKey = biomeId
 	local cached = cachedTerrainMeshes[cacheKey]
 	if cached and cached.Mesh then
 		local clone = cached.Mesh:Clone()
@@ -2500,6 +2518,10 @@ local function buildGrowAPlanetTerrainMesh(
 		local posList: { Vector3 } = {}
 		local normAcc: { Vector3 } = {}
 		local isVolcanic = (biomeId == "Volcanic")
+		local isGasGiant = (biomeId == "GasGiant")
+		local isBlackHole = (biomeId == "BlackHole")
+		local isCrystalline = (biomeId == "Crystalline")
+		local isCyberForge = (biomeId == "CyberForge")
 		local seaLevel = 0.02
 		if biomeId == "Oceanic" then
 			seaLevel = 0.12
@@ -2532,6 +2554,48 @@ local function buildGrowAPlanetTerrainMesh(
 				else
 					rMult = 1.004 + math.clamp(h + 0.14, 0, 0.75) * 0.085
 					col = Color3.fromRGB(46, 42, 50):Lerp(Color3.fromRGB(88, 72, 76), math.clamp(h + 0.15, 0, 1))
+				end
+			elseif isGasGiant then
+				rMult = 1.000
+				local band = math.sin(n.Y * 14.0 + s1 * 2.5)
+				if band > 0.35 then
+					col = Color3.fromRGB(232, 206, 158):Lerp(Color3.fromRGB(214, 162, 108), (band - 0.35) / 0.65)
+				elseif band > -0.25 then
+					col = Color3.fromRGB(196, 134, 88):Lerp(Color3.fromRGB(224, 188, 138), (band + 0.25) / 0.60)
+				else
+					col = Color3.fromRGB(128, 78, 56):Lerp(Color3.fromRGB(178, 118, 78), (band + 1.0) / 0.75)
+				end
+			elseif isBlackHole then
+				if h < -0.10 then
+					rMult = 0.994
+					local riftT = math.clamp((-0.10 - h) / 0.22, 0, 1)
+					col = Color3.fromRGB(108, 44, 185):Lerp(Color3.fromRGB(198, 110, 255), riftT)
+				else
+					rMult = 1.006 + math.clamp(h + 0.10, 0, 0.65) * 0.065
+					col = Color3.fromRGB(20, 16, 34):Lerp(Color3.fromRGB(44, 34, 68), math.clamp(h + 0.12, 0, 1))
+				end
+			elseif isCyberForge then
+				if h < -0.12 then
+					rMult = 0.995
+					local cyT = math.clamp((-0.12 - h) / 0.20, 0, 1)
+					col = Color3.fromRGB(22, 148, 210):Lerp(Color3.fromRGB(88, 232, 255), cyT)
+				else
+					rMult = 1.008 + math.clamp(h + 0.12, 0, 0.60) * 0.055
+					col = Color3.fromRGB(36, 44, 58):Lerp(Color3.fromRGB(74, 88, 110), math.clamp(h + 0.12, 0, 1))
+				end
+			elseif isCrystalline then
+				if h < -0.02 then
+					rMult = 1.000
+					local dT = math.clamp((-0.02 - h) / 0.30, 0, 1)
+					col = Color3.fromRGB(58, 138, 210):Lerp(Color3.fromRGB(46, 34, 108), dT)
+				elseif h < 0.32 then
+					local t = (h + 0.02) / 0.34
+					rMult = 1.012 + t * 0.042
+					col = Color3.fromRGB(108, 72, 198):Lerp(Color3.fromRGB(168, 112, 235), t)
+				else
+					local t = math.clamp((h - 0.32) / 0.35, 0, 1)
+					rMult = 1.054 + t * 0.032
+					col = Color3.fromRGB(72, 208, 218):Lerp(Color3.fromRGB(218, 238, 255), t)
 				end
 			elseif absLat > 0.80 + h * 0.06 then
 				rMult = 1.016 + math.clamp(h, 0, 0.4) * 0.035
@@ -2877,6 +2941,17 @@ function PlanetGenerator.HydrateClientPlanetModel(model: Model)
 			model:SetAttribute("_ClientHydrated", true)
 			if bScale then
 				model:SetAttribute("_LastHydratedScale", bScale)
+			end
+			if model:GetAttribute("IsBreakablePlanet") == true and model:GetAttribute("_AvailHooked") ~= true then
+				model:SetAttribute("_AvailHooked", true)
+				local meshRef = mesh
+				local function syncMeshAvail()
+					if meshRef and meshRef.Parent then
+						meshRef.Transparency = (model:GetAttribute("Available") == false) and 1 or 0
+					end
+				end
+				model:GetAttributeChangedSignal("Available"):Connect(syncMeshAvail)
+				syncMeshAvail()
 			end
 		end
 	elseif bScale then

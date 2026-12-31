@@ -227,7 +227,7 @@ end)
 -- ============================================================================
 -- 2. LOCAL STATE MIRROR
 -- ============================================================================
-local HUB_SPAWN_POS = Vector3.new(4000, 1506, 4052)
+local HUB_SPAWN_POS = Vector3.new(0, 60006, 52)
 
 local currentState: any = {
 	HasCompletedSetup = true,
@@ -7765,7 +7765,7 @@ RunService.RenderStepped:Connect(function(dt: number)
 	-- Periodic distant shooting star across space skybox
 	if tNow >= (camCtrl.NextCometAt or 0) then
 		camCtrl.NextCometAt = tNow + math.random(7, 13)
-		diepHUD.SpawnDistantComet(currentState.InSpaceArena and localPlanetPos or Vector3.new(4000, 1500, 4000))
+		diepHUD.SpawnDistantComet(currentState.InSpaceArena and localPlanetPos or Vector3.new(0, 60000, 0))
 	end
 
 	-- Animate Hub Center Showcase Planet when in Hub
@@ -7774,7 +7774,10 @@ RunService.RenderStepped:Connect(function(dt: number)
 		local hub = env and env:FindFirstChild("WalkableHubLobby")
 		local centerPl = hub and hub:FindFirstChild("HubCenterShowcasePlanet") :: Model?
 		if centerPl then
-			local baseP = Vector3.new(4000, 1522 + math.sin(tNow * 0.9) * 1.4, 4000)
+			if centerPl:GetAttribute("_ClientHydrated") ~= true then
+				PlanetGenerator.HydrateClientPlanetModel(centerPl)
+			end
+			local baseP = Vector3.new(0, 60028 + math.sin(tNow * 0.9) * 1.4, 0)
 			centerPl:PivotTo(CFrame.new(baseP) * CFrame.Angles(0, tNow * 0.25, math.rad(7)))
 			diepHUD.AnimateCelestialOrbits(centerPl, tNow)
 		end
@@ -7793,9 +7796,13 @@ RunService.RenderStepped:Connect(function(dt: number)
 
 	-- HUB LOBBY AVATAR MODE (Normal Roblox Character Walking on Observation Deck!)
 	if not currentState.InSpaceArena then
-		camera.CameraType = Enum.CameraType.Custom
+		-- Only reset CameraType/MouseBehavior ONCE on transition so Right-Click camera drag works natively!
+		if camera.CameraType ~= Enum.CameraType.Custom then
+			camera.CameraType = Enum.CameraType.Custom
+			UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+			camCtrl.RightDown = false
+		end
 		camera.FieldOfView = userSettings.BaseFOV
-		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 		sfxThrusterLoop.Volume = 0
 		sfxAmbientLoop.Volume = math.clamp(0.045 * (userSettings.MusicVolume or 0), 0, 0.12)
 		targetLockCard.Visible = false
@@ -8076,32 +8083,31 @@ RunService.RenderStepped:Connect(function(dt: number)
 		end
 	end
 
-	-- Hydrate Hub Showcase Planets once on Client & gently spin centerpiece globe
+	-- Hydrate Hub Showcase Planets once on Client & Breakable Rogue Planets every 0.5s
 	local cosmosEnv = Workspace:FindFirstChild("CosmicEnvironment")
 	if cosmosEnv then
 		local hubLobbyModel = cosmosEnv:FindFirstChild("WalkableHubLobby")
-		if hubLobbyModel then
-			if not diepHUD.HydratedHubShowcases then
-				local foundAny = false
-				for _, ch in ipairs(hubLobbyModel:GetChildren()) do
-					if ch:IsA("Model") and ch:GetAttribute("_IsGrowPlanet") == true then
-						PlanetGenerator.HydrateClientPlanetModel(ch)
-						foundAny = true
-					end
-				end
-				if foundAny then
-					diepHUD.HydratedHubShowcases = true
+		if hubLobbyModel and not diepHUD.HydratedHubShowcases then
+			local foundAny = false
+			for _, ch in ipairs(hubLobbyModel:GetChildren()) do
+				if ch:IsA("Model") and ch:GetAttribute("_IsGrowPlanet") == true then
+					PlanetGenerator.HydrateClientPlanetModel(ch)
+					foundAny = true
 				end
 			end
-			local hubCenterGlobe = hubLobbyModel:FindFirstChild("HubCenterShowcasePlanet") :: Model?
-			if hubCenterGlobe then
-				if hubCenterGlobe:GetAttribute("_ClientHydrated") ~= true then
-					PlanetGenerator.HydrateClientPlanetModel(hubCenterGlobe)
-				end
-				local basePos = hubCenterGlobe:GetPivot().Position
-				hubCenterGlobe:PivotTo(CFrame.new(basePos) * CFrame.Angles(0, tNow * 0.16, math.rad(6)))
-				if (not currentState.InSpaceArena) and diepHUD.AnimateCelestialOrbits then
-					diepHUD.AnimateCelestialOrbits(hubCenterGlobe, tNow)
+			if foundAny then
+				diepHUD.HydratedHubShowcases = true
+			end
+		end
+		if (tNow - (diepHUD.LastRogueHydrateAt or 0)) >= 0.5 then
+			diepHUD.LastRogueHydrateAt = tNow
+			local resNodes = cosmosEnv:FindFirstChild("CosmicResourceNodes")
+			local rogueChunk = resNodes and resNodes:FindFirstChild("SpaceChunk_RoguePlanets")
+			if rogueChunk then
+				for _, rm in ipairs(rogueChunk:GetChildren()) do
+					if rm:IsA("Model") and rm:GetAttribute("_IsGrowPlanet") == true then
+						PlanetGenerator.HydrateClientPlanetModel(rm)
+					end
 				end
 			end
 		end

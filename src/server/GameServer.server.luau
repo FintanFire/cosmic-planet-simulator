@@ -1306,9 +1306,9 @@ FlightSyncEvent.OnServerEvent:Connect(function(player: Player, newPos: Vector3, 
 	end
 	if typeof(newPos) == "Vector3" and newPos.X == newPos.X then
 		local clampedPos = Vector3.new(
-			math.clamp(newPos.X, -250000, 250000),
-			math.clamp(newPos.Y, -25000, 25000),
-			math.clamp(newPos.Z, -250000, 250000)
+			math.clamp(newPos.X, -6000, 6000),
+			math.clamp(newPos.Y, -1200, 1200),
+			math.clamp(newPos.Z, -6000, 6000)
 		)
 		local now = os.clock()
 		local moved = (clampedPos - state.PlanetPosition).Magnitude
@@ -2460,10 +2460,22 @@ local function applyDamageToNode(
 		cleanupBombsOnDestroyedTarget(state, targetModel)
 		awardDestroyedNodeLoot(player, state, targetModel, targetRoot)
 
+		if targetModel:GetAttribute("IsBreakablePlanet") == true then
+			local bTitle = tostring(targetModel:GetAttribute("NodeTitle") or "Rogue Planet")
+			NotificationEvent:FireAllClients(
+				string.format("💥 %s shattered %s for massive Ore, Gems & XP!", player.DisplayName, bTitle),
+				Color3.fromRGB(255, 212, 92)
+			)
+			if extraRemotes and extraRemotes.SoundCue then
+				extraRemotes.SoundCue:FireAllClients("ExplosionBig", 0.9)
+			end
+		end
+
 		local savedModel = targetModel
 		local savedRoot = targetRoot
 		local savedMaxHP = maxHP
-		task.delay(20, function()
+		local respawnDelay = tonumber(targetModel:GetAttribute("RespawnTime")) or 20
+		task.delay(respawnDelay, function()
 			if savedModel and savedModel.Parent and savedRoot then
 				savedModel:SetAttribute("HP", savedMaxHP)
 				savedRoot:SetAttribute("HP", savedMaxHP)
@@ -2487,8 +2499,9 @@ local function findAvailableNodesInRadius(center: Vector3, radius: number, exclu
 					local r = collectible.PrimaryPart
 					if r and r:GetAttribute("Available") == true then
 						local d = (r.Position - center).Magnitude
-						if d <= radius then
-							table.insert(results, { Model = collectible, Root = r, Dist = d })
+						local surfDist = math.max(0, d - r.Size.X * 0.45)
+						if surfDist <= radius then
+							table.insert(results, { Model = collectible, Root = r, Dist = surfDist })
 						end
 					end
 				end
@@ -4514,11 +4527,9 @@ do
 		Volcanic = { WaterColor = { 224, 96, 26 }, LandColor = { 66, 58, 66 }, TreeColor = { 88, 68, 68 }, RockColor = { 54, 48, 56 }, AtmosphereColor = { 245, 132, 62 } },
 	}
 
-	local function pickBotBiome(preferred: string): string
-		if NATURAL_BOT_BIOMES[preferred] then
-			return preferred
-		end
-		return "Terrestrial"
+	local function pickBotBiome(_preferred: string?): string
+		local order = PlanetConfig.PlanetTypeOrder or { "Terrestrial", "Oceanic", "Volcanic", "CryoGlacial", "Crystalline", "Bioluminescent", "CyberForge", "GasGiant", "BlackHole" }
+		return order[math.random(1, #order)]
 	end
 
 	local function getBotEvoTier(level: number?): number
@@ -4526,22 +4537,23 @@ do
 	end
 
 	local function getBotScale(bot: any): number
-		return math.clamp(0.95 + ((bot.Level or 1) - 1) * 0.024, 0.95, 2.05)
+		return math.clamp(1.0 + ((bot.Level or 1) - 1) * 0.022, 1.0, 2.05)
 	end
 
 	local function buildBotLook(chosenBiome: string): any
-		local pal = NATURAL_BOT_BIOMES[chosenBiome] or NATURAL_BOT_BIOMES.Terrestrial
+		local pt = PlanetConfig.PlanetTypes[chosenBiome] or PlanetConfig.PlanetTypes.Terrestrial
+		local colors = pt and pt.DefaultColors or {}
 		return {
 			Biome = chosenBiome,
 			PlanetType = chosenBiome,
 			CoreShape = "RoundSphere",
 			RingStyle = "None",
 			MoonStyle = "None",
-			WaterColor = pal.WaterColor,
-			LandColor = pal.LandColor,
-			TreeColor = pal.TreeColor,
-			RockColor = pal.RockColor,
-			AtmosphereColor = pal.AtmosphereColor,
+			WaterColor = colors.WaterColor or { 22, 92, 186 },
+			LandColor = colors.LandColor or { 68, 174, 82 },
+			TreeColor = colors.TreeColor or { 34, 136, 54 },
+			RockColor = colors.RockColor or { 118, 124, 136 },
+			AtmosphereColor = colors.AtmosphereColor or { 110, 192, 248 },
 		}
 	end
 
