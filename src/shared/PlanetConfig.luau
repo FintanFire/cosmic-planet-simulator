@@ -3080,7 +3080,7 @@ export type GamepassSpec = {
 PlanetConfig.Gamepasses = {
 	DroneSlot3 = {
 		Id = "DroneSlot3",
-		PassId = 0,
+		PassId = 2136558992,
 		Name = "+1 Drone Slot (Slot #3)",
 		PriceRobux = 249,
 		Badge = "SLOT #3",
@@ -3089,7 +3089,7 @@ PlanetConfig.Gamepasses = {
 	},
 	DroneSlot4 = {
 		Id = "DroneSlot4",
-		PassId = 0,
+		PassId = 2136427102,
 		Name = "+1 Drone Slot (Slot #4 MAX)",
 		PriceRobux = 449,
 		Badge = "MAX 4",
@@ -3098,7 +3098,7 @@ PlanetConfig.Gamepasses = {
 	},
 	DoubleXP = {
 		Id = "DoubleXP",
-		PassId = 0,
+		PassId = 2136712468,
 		Name = "2x Permanent XP",
 		PriceRobux = 199,
 		Badge = "2x XP",
@@ -3107,7 +3107,7 @@ PlanetConfig.Gamepasses = {
 	},
 	DoubleLoot = {
 		Id = "DoubleLoot",
-		PassId = 0,
+		PassId = 2136325667,
 		Name = "2x Gems & Ore",
 		PriceRobux = 249,
 		Badge = "2x LOOT",
@@ -3116,7 +3116,7 @@ PlanetConfig.Gamepasses = {
 	},
 	VIPCommander = {
 		Id = "VIPCommander",
-		PassId = 0,
+		PassId = 2136166080,
 		Name = "VIP Sovereign",
 		PriceRobux = 399,
 		Badge = "VIP",
@@ -3125,7 +3125,7 @@ PlanetConfig.Gamepasses = {
 	},
 	KeepLevelPass = {
 		Id = "KeepLevelPass",
-		PassId = 0,
+		PassId = 2136594811,
 		Name = "Core Preserver",
 		PriceRobux = 299,
 		Badge = "SAVE LV",
@@ -3134,7 +3134,7 @@ PlanetConfig.Gamepasses = {
 	},
 	FastHatchLuck = {
 		Id = "FastHatchLuck",
-		PassId = 0,
+		PassId = 2136539037,
 		Name = "2x Cosmic Luck",
 		PriceRobux = 199,
 		Badge = "2x LUCK",
@@ -3143,7 +3143,7 @@ PlanetConfig.Gamepasses = {
 	},
 	CosmicAuraPack = {
 		Id = "CosmicAuraPack",
-		PassId = 0,
+		PassId = 2136456797,
 		Name = "Prismatic Aura",
 		PriceRobux = 149,
 		Badge = "AURA",
@@ -3180,7 +3180,7 @@ export type DevProductSpec = {
 PlanetConfig.DevProducts = {
 	StarterBundle = {
 		Id = "StarterBundle",
-		ProductId = 0,
+		ProductId = 3758204466,
 		Name = "Commander Pack",
 		PriceRobux = 99,
 		Desc = "Best Value! +750 💎 Star Gems, +3 Lucky Spins & +1 Arena Revive Token!",
@@ -3191,7 +3191,7 @@ PlanetConfig.DevProducts = {
 	},
 	ReviveTokenPack = {
 		Id = "ReviveTokenPack",
-		ProductId = 0,
+		ProductId = 3758204490,
 		Name = "2x Arena Revives",
 		PriceRobux = 49,
 		Desc = "Auto-triggers on Arena death: Keep 100% of your Level & respawn safely with 5s shield!",
@@ -3202,7 +3202,7 @@ PlanetConfig.DevProducts = {
 	},
 	Server2xXPEvent = {
 		Id = "Server2xXPEvent",
-		ProductId = 0,
+		ProductId = 3758204503,
 		Name = "Server 2x XP (15m)",
 		PriceRobux = 149,
 		Desc = "Activate 2x XP & 2x Gems for the ENTIRE server for 15 minutes with global shoutout!",
@@ -3213,7 +3213,7 @@ PlanetConfig.DevProducts = {
 	},
 	GemPackSmall = {
 		Id = "GemPackSmall",
-		ProductId = 0,
+		ProductId = 3758204526,
 		Name = "+500 Star Gems",
 		PriceRobux = 49,
 		Desc = "Instant pouch of 500 💎 Star Gems for Stations, Drone Slot #2 & Mastery!",
@@ -3223,7 +3223,7 @@ PlanetConfig.DevProducts = {
 	},
 	GemPackMega = {
 		Id = "GemPackMega",
-		ProductId = 0,
+		ProductId = 3758204537,
 		Name = "+2,500 Star Gems",
 		PriceRobux = 199,
 		Desc = "Huge Vault of 2,500 💎 Star Gems (Best Value + Bonus)!",
@@ -3233,7 +3233,7 @@ PlanetConfig.DevProducts = {
 	},
 	LuckySpinBundle = {
 		Id = "LuckySpinBundle",
-		ProductId = 0,
+		ProductId = 3758204551,
 		Name = "+5 Lucky Spins",
 		PriceRobux = 99,
 		Desc = "5 instant spins for the Hub Lucky Wheel!",
@@ -3243,7 +3243,7 @@ PlanetConfig.DevProducts = {
 	},
 	SummonWorldBoss = {
 		Id = "SummonWorldBoss",
-		ProductId = 0,
+		ProductId = 3758204570,
 		Name = "Summon World Boss",
 		PriceRobux = 79,
 		Desc = "Immediately summons a Cosmic World Boss for the whole server + +150 💎!",
