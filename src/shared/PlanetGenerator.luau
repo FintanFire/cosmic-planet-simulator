@@ -889,104 +889,123 @@ function PlanetGenerator.BuildHubNPCRig(def: HubNPCDef): Model
 end
 
 -- ============================================================================
--- 1B. CELESTIAL 3D SUNS & CRYSTALLINE STARS (Imported CustomModels + Fallback)
+-- 1B. REALISTIC BOILING-PLASMA STARS (Shared EditableMesh Photosphere + Soft Radial Glow + Anamorphic Flare)
 -- ============================================================================
 function PlanetGenerator.BuildCelestialSunModel(sunVariant: string, diameter: number, primaryColor: Color3): Model
 	local m = Instance.new("Model")
 	m.Name = "Celestial_" .. sunVariant
 
-	-- 1) Brilliant white-hot nuclear core
+	local seedHash = 0
+	for i = 1, #sunVariant do
+		seedHash += string.byte(sunVariant, i) * (i * 1.73)
+	end
+	seedHash += diameter * 0.19 + primaryColor.R * 17.3 + primaryColor.G * 31.1 + primaryColor.B * 47.9
+
+	-- 1) Clean blazing Neon nuclear sphere (drives natural soft bloom, ZERO egg-shaped blobs!)
 	local core = createPart({
 		Name = "SunCore",
 		Shape = Enum.PartType.Ball,
-		Size = Vector3.new(diameter * 0.58, diameter * 0.58, diameter * 0.58),
+		Size = Vector3.new(diameter, diameter, diameter),
 		CFrame = CFrame.identity,
-		Color = primaryColor:Lerp(Color3.fromRGB(255, 255, 248), 0.72),
+		Color = primaryColor:Lerp(Color3.fromRGB(255, 255, 246), 0.72),
 		Material = Enum.Material.Neon,
 		Parent = m,
 	})
 	m.PrimaryPart = core
 
-	-- 2) Glowing convective photosphere shell
-	createPart({
-		Name = "SunPhotosphere",
-		Shape = Enum.PartType.Ball,
-		Size = Vector3.new(diameter * 0.78, diameter * 0.78, diameter * 0.78),
-		CFrame = CFrame.identity,
-		Color = primaryColor,
-		Material = Enum.Material.Neon,
-		Transparency = 0.14,
-		Parent = m,
-	})
+	-- Stamp client hydration attributes for the marbled boiling convective photosphere EditableMesh
+	m:SetAttribute("_IsBoilingStar", true)
+	m:SetAttribute("_StarDiameter", diameter)
+	m:SetAttribute("_StarPrimaryColor", primaryColor)
+	m:SetAttribute("_StarVariant", sunVariant)
+	m:SetAttribute("_StarSeed", seedHash)
 
-	-- 3) 12 Smooth Radial Solar Prominence Flares (organic plasma corona silhouette!)
-	local flareTint = primaryColor:Lerp(Color3.fromRGB(255, 232, 168), 0.35)
-	for f = 1, 12 do
-		local a = (f / 12) * math.pi * 2
-		local lat = math.sin(f * 2.3) * 0.62
-		local dir = Vector3.new(math.cos(a), lat, math.sin(a)).Unit
-		local flareW = diameter * (0.26 + (f % 3) * 0.04)
-		local flarePart = createPart({
-			Name = "SolarProminence_" .. f,
-			Shape = Enum.PartType.Block,
-			Size = Vector3.new(flareW, flareW * 0.55, flareW * 1.45),
-			CFrame = CFrame.lookAt(dir * (diameter * 0.38), dir * (diameter * 0.62)) * CFrame.Angles(math.rad(15 * (f % 2 == 0 and 1 or -1)), 0, a * 0.5),
-			Color = (f % 2 == 0) and flareTint or primaryColor,
-			Material = Enum.Material.Neon,
-			Transparency = 0.32,
-			Parent = m,
-		})
-		local sm = Instance.new("SpecialMesh")
-		sm.MeshType = Enum.MeshType.Sphere
-		sm.Parent = flarePart
-	end
-
-	-- 4) Soft outer chromosphere halo
-	createPart({
-		Name = "SunChromosphere",
-		Shape = Enum.PartType.Ball,
-		Size = Vector3.new(diameter * 0.96, diameter * 0.96, diameter * 0.96),
-		CFrame = CFrame.identity,
-		Color = primaryColor:Lerp(Color3.fromRGB(255, 224, 165), 0.30),
-		Material = Enum.Material.SmoothPlastic,
-		Transparency = 0.78,
-		Parent = m,
-	})
-
-	-- 5) 4-layer soft radial BillboardGui corona glow
+	-- 2) Smooth continuous feathered radial glow aura (ImageLabel radial falloff — ZERO sharp ring discs!)
 	local coronaBB = Instance.new("BillboardGui")
 	coronaBB.Name = "StarCoronaGlow"
-	coronaBB.Size = UDim2.new(diameter * 2.5, 0, diameter * 2.5, 0)
+	coronaBB.Size = UDim2.new(diameter * 3.5, 0, diameter * 3.5, 0)
 	coronaBB.AlwaysOnTop = false
 	coronaBB.LightInfluence = 0
-	coronaBB.MaxDistance = 30000
+	coronaBB.MaxDistance = 36000
 	coronaBB.Adornee = core
 	coronaBB.Parent = core
 
-	for layer, spec in ipairs({
-		{ Scale = 1.0, Transp = 0.95, Tint = 0.08 },
-		{ Scale = 0.78, Transp = 0.92, Tint = 0.22 },
-		{ Scale = 0.58, Transp = 0.89, Tint = 0.38 },
-		{ Scale = 0.40, Transp = 0.86, Tint = 0.58 },
-	}) do
-		local ring = Instance.new("Frame")
-		ring.Name = "CoronaLayer_" .. layer
-		ring.Size = UDim2.fromScale(spec.Scale, spec.Scale)
-		ring.AnchorPoint = Vector2.new(0.5, 0.5)
-		ring.Position = UDim2.fromScale(0.5, 0.5)
-		ring.BackgroundColor3 = primaryColor:Lerp(Color3.fromRGB(255, 250, 232), spec.Tint)
-		ring.BackgroundTransparency = spec.Transp
-		ring.BorderSizePixel = 0
-		ring.Parent = coronaBB
-		local cr = Instance.new("UICorner")
-		cr.CornerRadius = UDim.new(1, 0)
-		cr.Parent = ring
-	end
+	local outerGlow = Instance.new("ImageLabel")
+	outerGlow.Name = "OuterGlow"
+	outerGlow.Size = UDim2.fromScale(1.0, 1.0)
+	outerGlow.AnchorPoint = Vector2.new(0.5, 0.5)
+	outerGlow.Position = UDim2.fromScale(0.5, 0.5)
+	outerGlow.Rotation = 0
+	outerGlow.BackgroundTransparency = 1
+	outerGlow.Image = "rbxasset://textures/particles/sparkles_main.dds"
+	outerGlow.ImageColor3 = primaryColor
+	outerGlow.ImageTransparency = 0.36
+	outerGlow.Parent = coronaBB
+
+	local innerGlow = Instance.new("ImageLabel")
+	innerGlow.Name = "InnerGlow"
+	innerGlow.Size = UDim2.fromScale(0.76, 0.76)
+	innerGlow.AnchorPoint = Vector2.new(0.5, 0.5)
+	innerGlow.Position = UDim2.fromScale(0.5, 0.5)
+	innerGlow.Rotation = 45
+	innerGlow.BackgroundTransparency = 1
+	innerGlow.Image = "rbxasset://textures/particles/sparkles_main.dds"
+	innerGlow.ImageColor3 = primaryColor:Lerp(Color3.fromRGB(255, 254, 240), 0.45)
+	innerGlow.ImageTransparency = 0.18
+	innerGlow.Parent = coronaBB
+
+	-- 3) Subtle thin horizontal anamorphic lens flare streak across the star
+	local flareBB = Instance.new("BillboardGui")
+	flareBB.Name = "StarLensFlare"
+	flareBB.Size = UDim2.new(diameter * 4.6, 0, diameter * 0.22, 0)
+	flareBB.AlwaysOnTop = false
+	flareBB.LightInfluence = 0
+	flareBB.MaxDistance = 34000
+	flareBB.Adornee = core
+	flareBB.Parent = core
+
+	local flareOuter = Instance.new("Frame")
+	flareOuter.Name = "FlareOuter"
+	flareOuter.Size = UDim2.fromScale(1.0, 0.42)
+	flareOuter.AnchorPoint = Vector2.new(0.5, 0.5)
+	flareOuter.Position = UDim2.fromScale(0.5, 0.5)
+	flareOuter.BorderSizePixel = 0
+	flareOuter.BackgroundColor3 = primaryColor:Lerp(Color3.fromRGB(255, 252, 232), 0.35)
+	flareOuter.Parent = flareBB
+	local outerGrad = Instance.new("UIGradient")
+	outerGrad.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1),
+		NumberSequenceKeypoint.new(0.18, 0.88),
+		NumberSequenceKeypoint.new(0.38, 0.56),
+		NumberSequenceKeypoint.new(0.50, 0.26),
+		NumberSequenceKeypoint.new(0.62, 0.56),
+		NumberSequenceKeypoint.new(0.82, 0.88),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	outerGrad.Parent = flareOuter
+
+	local flareCore = Instance.new("Frame")
+	flareCore.Name = "FlareCore"
+	flareCore.Size = UDim2.fromScale(0.86, 0.12)
+	flareCore.AnchorPoint = Vector2.new(0.5, 0.5)
+	flareCore.Position = UDim2.fromScale(0.5, 0.5)
+	flareCore.BorderSizePixel = 0
+	flareCore.BackgroundColor3 = primaryColor:Lerp(Color3.fromRGB(255, 255, 248), 0.82)
+	flareCore.Parent = flareBB
+	local coreGrad = Instance.new("UIGradient")
+	coreGrad.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1),
+		NumberSequenceKeypoint.new(0.25, 0.82),
+		NumberSequenceKeypoint.new(0.50, 0.14),
+		NumberSequenceKeypoint.new(0.75, 0.82),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	coreGrad.Parent = flareCore
 
 	local l = Instance.new("PointLight")
 	l.Color = primaryColor
-	l.Brightness = 1.15
-	l.Range = math.min(60, diameter * 0.38)
+	l.Brightness = 1.25
+	l.Range = math.min(60, diameter * 0.35)
 	l.Shadows = false
 	l.Parent = core
 
@@ -2414,31 +2433,31 @@ local function attachPlanetEvolutionUpgrades(model: Model, originCF: CFrame, rad
 		end
 	end
 
-	-- Thin Translucent Glass Planetary Rings (Tier 4+!)
+	-- Sleek SmoothPlastic Planetary Rings with Cassini Gap (Tier 4+ — never Glass!)
 	if evoTier >= 4 then
 		local function buildThinRing(prefix: string, ringR: number, segs: number, col: Color3, tiltCF: CFrame, bandW: number, transp: number)
-			local segLen = (2 * math.pi * ringR) / segs * 1.14
+			local segLen = (2 * math.pi * ringR) / segs * 1.12
 			for i = 1, segs do
 				local a = (i / segs) * math.pi * 2
 				local seg = Instance.new("Part")
 				seg.Name = prefix .. "_" .. i
-				seg.Size = Vector3.new(radius * bandW, radius * 0.018, segLen)
+				seg.Size = Vector3.new(radius * bandW, radius * 0.012, segLen)
 				seg.CFrame = originCF * tiltCF * CFrame.Angles(0, a, 0) * CFrame.new(ringR, 0, 0)
 				seg.Anchored = true
 				seg.CanCollide = false
 				seg.CastShadow = false
 				seg.Color = col
 				seg.Material = Enum.Material.SmoothPlastic
-				seg.Transparency = 0.42
+				seg.Transparency = transp
 				seg.Parent = model
 			end
 		end
 		local ringTilt = CFrame.Angles(math.rad(16), 0, math.rad(11))
-		buildThinRing("EvoFrostRingOuter", radius * 1.62, 36, atmoColor:Lerp(Color3.fromRGB(235, 246, 255), 0.55), ringTilt, 0.22, 0.54)
-		buildThinRing("EvoFrostRingInner", radius * 1.40, 32, ringColor:Lerp(Color3.fromRGB(255, 245, 225), 0.45), ringTilt, 0.14, 0.62)
+		buildThinRing("EvoFrostRingInner", radius * 1.38, 48, ringColor:Lerp(Color3.fromRGB(255, 248, 232), 0.30), ringTilt, 0.18, 0.34)
+		buildThinRing("EvoFrostRingOuter", radius * 1.68, 48, atmoColor:Lerp(ringColor, 0.55):Lerp(Color3.fromRGB(238, 246, 255), 0.25), ringTilt, 0.24, 0.42)
 		if evoTier >= 5 then
 			local goldCol = Color3.fromRGB(255, 218, 92)
-			buildThinRing("EvoDysonHalo", radius * 1.82, 36, goldCol, CFrame.Angles(math.rad(-24), math.rad(15), 0), 0.08, 0.36)
+			buildThinRing("EvoDysonHalo", radius * 1.92, 48, goldCol, CFrame.Angles(math.rad(-24), math.rad(15), 0), 0.07, 0.36)
 		end
 	end
 end
@@ -2715,6 +2734,161 @@ local function buildGrowAPlanetTerrainMesh(
 	return nil
 end
 
+-- Compact shared subdiv=3 (642 verts) boiling solar granulation photosphere (tinted per star via MeshPart.Color!)
+local function buildBoilingStarPhotosphereMesh(radius: number): MeshPart?
+	if not RunService:IsClient() then
+		return nil
+	end
+	local cacheKey = "_StarPhotosphere"
+	local cached = cachedTerrainMeshes[cacheKey]
+	if cached and cached.Mesh then
+		local clone = cached.Mesh:Clone()
+		pcall(function()
+			if clone.MeshSize.Magnitude < 0.1 and cached.Editable then
+				local rebuilt = (AssetService :: any):CreateMeshPartAsync((Content :: any).fromObject(cached.Editable))
+				if rebuilt then
+					clone:Destroy()
+					clone = rebuilt
+				end
+			end
+		end)
+		local scale = radius / math.max(0.1, cached.BaseRadius)
+		clone.Size = cached.Mesh.Size * scale
+		clone.Material = Enum.Material.SmoothPlastic
+		clone.Anchored = true
+		clone.CanCollide = false
+		clone.CastShadow = false
+		clone.Reflectance = 0
+		return clone
+	end
+
+	local ok, result = pcall(function()
+		local asAny = AssetService :: any
+		if not asAny or type(asAny.CreateEditableMesh) ~= "function" then
+			return nil
+		end
+		local em = asAny:CreateEditableMesh()
+		if not em then
+			return nil
+		end
+
+		local baseR = 18.0
+		local phi = (1 + math.sqrt(5)) * 0.5
+		local verts: { Vector3 } = {
+			Vector3.new(-1, phi, 0).Unit, Vector3.new(1, phi, 0).Unit, Vector3.new(-1, -phi, 0).Unit, Vector3.new(1, -phi, 0).Unit,
+			Vector3.new(0, -1, phi).Unit, Vector3.new(0, 1, phi).Unit, Vector3.new(0, -1, -phi).Unit, Vector3.new(0, 1, -phi).Unit,
+			Vector3.new(phi, 0, -1).Unit, Vector3.new(phi, 0, 1).Unit, Vector3.new(-phi, 0, -1).Unit, Vector3.new(-phi, 0, 1).Unit,
+		}
+		local tris: { { number } } = {
+			{ 1, 12, 6 }, { 1, 6, 2 }, { 1, 2, 8 }, { 1, 8, 11 }, { 1, 11, 12 },
+			{ 2, 6, 10 }, { 6, 12, 5 }, { 12, 11, 3 }, { 11, 8, 7 }, { 8, 2, 9 },
+			{ 4, 10, 5 }, { 4, 5, 3 }, { 4, 3, 7 }, { 4, 7, 9 }, { 4, 9, 10 },
+			{ 5, 10, 6 }, { 3, 5, 12 }, { 7, 3, 11 }, { 9, 7, 8 }, { 10, 9, 2 },
+		}
+
+		local midCache: { [string]: number } = {}
+		local function getMid(i1: number, i2: number): number
+			local a, b = math.min(i1, i2), math.max(i1, i2)
+			local key = tostring(a) .. "_" .. tostring(b)
+			if midCache[key] then
+				return midCache[key]
+			end
+			local m = (verts[i1] + verts[i2]).Unit
+			table.insert(verts, m)
+			local idx = #verts
+			midCache[key] = idx
+			return idx
+		end
+
+		for _ = 1, 3 do
+			local nextTris: { { number } } = {}
+			for _, t in ipairs(tris) do
+				local m1 = getMid(t[1], t[2])
+				local m2 = getMid(t[2], t[3])
+				local m3 = getMid(t[3], t[1])
+				table.insert(nextTris, { t[1], m1, m3 })
+				table.insert(nextTris, { t[2], m2, m1 })
+				table.insert(nextTris, { t[3], m3, m2 })
+				table.insert(nextTris, { m1, m2, m3 })
+			end
+			tris = nextTris
+		end
+
+		local vIds: { number } = {}
+		local cIds: { number } = {}
+		local nIds: { number } = {}
+		for i, n in ipairs(verts) do
+			local warpX = math.noise(n.X * 2.1 + 3.1, n.Y * 2.1 - 1.7, n.Z * 2.1 + 5.3) * 0.42
+			local warpY = math.noise(n.X * 2.1 - 4.2, n.Y * 2.1 + 2.8, n.Z * 2.1 - 0.9) * 0.42
+			local warpZ = math.noise(n.X * 2.1 + 1.4, n.Y * 2.1 + 6.2, n.Z * 2.1 - 3.7) * 0.42
+			local wx, wy, wz = n.X + warpX, n.Y + warpY, n.Z + warpZ
+
+			local g1 = math.noise(wx * 4.4, wy * 4.4, wz * 4.4)
+			local g2 = math.noise(n.X * 8.8 + 7.2, n.Y * 8.8 - 2.1, n.Z * 8.8 + 3.4) * 0.45
+			local g3 = math.noise(n.X * 15.5 - 5.1, n.Y * 15.5 + 4.6, n.Z * 15.5 - 6.8) * 0.18
+			local gran = g1 + g2 + g3
+
+			local lum: number
+			if gran > 0.04 then
+				lum = 1.0
+			elseif gran >= -0.22 then
+				local t = (gran + 0.22) / 0.26
+				lum = 0.78 + t * 0.22
+			else
+				local t = math.clamp((gran + 0.65) / 0.43, 0, 1)
+				lum = 0.28 + t * 0.30
+			end
+			local col = Color3.new(lum, lum, lum)
+			vIds[i] = em:AddVertex(n * baseR)
+			cIds[i] = em:AddColor(col, 1.0)
+			nIds[i] = em:AddNormal(n)
+		end
+
+		for _, t in ipairs(tris) do
+			local fId = em:AddTriangle(vIds[t[1]], vIds[t[2]], vIds[t[3]])
+			em:SetFaceColors(fId, { cIds[t[1]], cIds[t[2]], cIds[t[3]] })
+			pcall(function()
+				em:SetFaceNormals(fId, { nIds[t[1]], nIds[t[2]], nIds[t[3]] })
+			end)
+		end
+
+		local finalEm = em
+		local okFixed, fixedEm = pcall(function()
+			return asAny:CreateEditableMeshAsync((Content :: any).fromObject(em), { FixedSize = true })
+		end)
+		if okFixed and fixedEm then
+			finalEm = fixedEm
+			pcall(function()
+				em:Destroy()
+			end)
+		end
+
+		local mp = asAny:CreateMeshPartAsync((Content :: any).fromObject(finalEm))
+		if mp and mp:IsA("MeshPart") then
+			mp.Name = "SculptedStarPhotosphere"
+			mp.Color = Color3.fromRGB(255, 255, 255)
+			mp.Material = Enum.Material.SmoothPlastic
+			mp.Anchored = true
+			mp.CanCollide = false
+			mp.CastShadow = false
+			mp.Reflectance = 0
+			local template = mp:Clone()
+			cachedTerrainMeshes[cacheKey] = { Mesh = template, Editable = finalEm, BaseRadius = baseR }
+			local scale = radius / baseR
+			mp.Size = mp.Size * scale
+			return mp
+		end
+		return nil
+	end)
+	if ok and result then
+		return result :: MeshPart
+	end
+	if not ok then
+		warn("[PlanetGenerator] Star photosphere EditableMesh failed, using Neon core:", result)
+	end
+	return nil
+end
+
 function PlanetGenerator.BuildPlanetModel(
 	playerName: string,
 	look: any,
@@ -2747,7 +2921,7 @@ function PlanetGenerator.BuildPlanetModel(
 	local landMat = resolveMaterial(safeLook.LandMaterial or pType.DefaultMaterials.LandMaterial, Enum.Material.Grass)
 	local rockMat = resolveMaterial(safeLook.RockMaterial or pType.DefaultMaterials.RockMaterial, Enum.Material.Rock)
 
-	local diameter = 36 * math.clamp(planetTierScale or 1.0, 0.45, 2.6)
+	local diameter = 36 * math.clamp(planetTierScale or 1.0, 0.45, 4.5)
 	local radius = diameter * 0.5
 	local originPos = Vector3.zero
 	local originCF = CFrame.new(originPos)
@@ -2957,10 +3131,13 @@ function PlanetGenerator.HydrateClientPlanetModel(model: Model)
 			mesh.Name = "SculptedPlanetTerrain"
 			mesh:SetAttribute("_BaseMeshSize", mesh.Size)
 			mesh:SetAttribute("_BaseRadius", liveRadius)
+			local tintAttr = model:GetAttribute("_SculptTintColor")
+			mesh.Color = (typeof(tintAttr) == "Color3") and (tintAttr :: Color3) or Color3.fromRGB(255, 255, 255)
 			mesh.CFrame = core.CFrame
 			mesh.Parent = model
 			core.Transparency = 1
 			core:SetAttribute("_OrigTrans", 1)
+			core:SetAttribute("_SavedOrigTrans", 1)
 			model:SetAttribute("_ClientHydrated", true)
 			if bScale then
 				model:SetAttribute("_LastHydratedScale", bScale)
@@ -2969,8 +3146,12 @@ function PlanetGenerator.HydrateClientPlanetModel(model: Model)
 				model:SetAttribute("_AvailHooked", true)
 				local meshRef = mesh
 				local function syncMeshAvail()
+					local isAvail = (model:GetAttribute("Available") ~= false)
 					if meshRef and meshRef.Parent then
-						meshRef.Transparency = (model:GetAttribute("Available") == false) and 1 or 0
+						meshRef.Transparency = isAvail and 0 or 1
+					end
+					if core and core.Parent and isAvail then
+						core.Transparency = 1
 					end
 				end
 				model:GetAttributeChangedSignal("Available"):Connect(syncMeshAvail)
@@ -2980,6 +3161,13 @@ function PlanetGenerator.HydrateClientPlanetModel(model: Model)
 	elseif existingMesh then
 		-- Always keep client-only EditableMesh locked to server-replicated PlanetCore CFrame (fixes invisible rival players!)
 		existingMesh.CFrame = core.CFrame
+		if model:GetAttribute("IsBreakablePlanet") == true and model:GetAttribute("Available") ~= false and core.Transparency ~= 1 then
+			core.Transparency = 1
+		end
+		local tintAttr = model:GetAttribute("_SculptTintColor")
+		if typeof(tintAttr) == "Color3" and existingMesh.Color ~= tintAttr then
+			existingMesh.Color = tintAttr :: Color3
+		end
 		if bScale then
 			local lastScale = tonumber(model:GetAttribute("_LastHydratedScale")) or (spawnBotScale or bScale)
 			if math.abs(bScale - lastScale) > 0.01 then
@@ -2991,6 +3179,56 @@ function PlanetGenerator.HydrateClientPlanetModel(model: Model)
 				model:SetAttribute("_LastHydratedScale", bScale)
 			end
 		end
+	end
+end
+
+-- Client-side hydration for realistic boiling-plasma stars (shares 1 compact subdiv=3 EditableMesh!)
+function PlanetGenerator.HydrateClientStarModel(model: Model)
+	if not RunService:IsClient() or not model or not model.Parent then
+		return
+	end
+	if model:GetAttribute("_IsBoilingStar") ~= true then
+		return
+	end
+	local core = model:FindFirstChild("SunCore") :: BasePart?
+	if not core then
+		return
+	end
+
+	local seed = tonumber(model:GetAttribute("_StarSeed")) or 1.0
+	local rotCF = CFrame.Angles(seed * 0.73, seed * 1.19, seed * 0.41)
+	local existingMesh = model:FindFirstChild("SculptedStarPhotosphere") :: MeshPart?
+	if model:GetAttribute("_StarHydrated") ~= true or not existingMesh then
+		local diameter = tonumber(model:GetAttribute("_StarDiameter")) or core.Size.X
+		local primaryColor = (typeof(model:GetAttribute("_StarPrimaryColor")) == "Color3")
+			and (model:GetAttribute("_StarPrimaryColor") :: Color3)
+			or Color3.fromRGB(255, 218, 108)
+		local mesh = buildBoilingStarPhotosphereMesh(diameter * 0.504)
+		if mesh then
+			mesh.Name = "SculptedStarPhotosphere"
+			mesh.Material = Enum.Material.SmoothPlastic
+			mesh.Color = primaryColor:Lerp(Color3.fromRGB(255, 250, 235), 0.16)
+			local isAvail = (model:GetAttribute("Available") ~= false)
+			mesh.Transparency = isAvail and 0.36 or 1
+			mesh.CastShadow = false
+			mesh.Reflectance = 0
+			mesh.CFrame = core.CFrame * rotCF
+			mesh.Parent = model
+			model:SetAttribute("_StarHydrated", true)
+			if model:GetAttribute("_StarAvailHooked") ~= true then
+				model:SetAttribute("_StarAvailHooked", true)
+				local meshRef = mesh
+				local function syncStarAvail()
+					if meshRef and meshRef.Parent then
+						meshRef.Transparency = (model:GetAttribute("Available") == false) and 1 or 0.36
+					end
+				end
+				model:GetAttributeChangedSignal("Available"):Connect(syncStarAvail)
+				syncStarAvail()
+			end
+		end
+	elseif existingMesh then
+		existingMesh.CFrame = core.CFrame * rotCF
 	end
 end
 

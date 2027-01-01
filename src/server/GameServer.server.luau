@@ -1894,15 +1894,57 @@ end)
 local function setModelVisibility(model: Model, visible: boolean)
 	for _, desc in ipairs(model:GetDescendants()) do
 		if desc:IsA("BasePart") then
-			if desc.Name == "CollectibleRoot" then
-				desc.Transparency = visible and 0 or 1
+			if desc:GetAttribute("_SavedOrigTrans") == nil then
+				desc:SetAttribute("_SavedOrigTrans", desc.Transparency)
+			end
+			if visible then
+				local orig = tonumber(desc:GetAttribute("_SavedOrigTrans")) or 0
+				desc.Transparency = orig
 			else
-				desc.Transparency = visible and 0.04 or 1
+				desc.Transparency = 1
 			end
 		elseif desc:IsA("BillboardGui") or desc:IsA("PointLight") or desc:IsA("ParticleEmitter") then
 			desc.Enabled = visible
 		end
 	end
+end
+
+local function respawnNodeAtRandomPos(savedModel: Model, savedRoot: BasePart, savedMaxHP: number)
+	if not savedModel or not savedModel.Parent or not savedRoot then
+		return
+	end
+	local myR: number
+	local minR: number
+	local maxR: number
+	local yRange: number
+	if savedModel:GetAttribute("IsDestructibleStar") == true then
+		myR = tonumber(savedModel:GetAttribute("StarRadius")) or 160
+		minR = 950
+		maxR = 4150
+		yRange = 420
+	elseif savedModel:GetAttribute("IsBreakablePlanet") == true then
+		myR = tonumber(savedModel:GetAttribute("CelestialRadius")) or (savedRoot.Size.X * 0.65)
+		minR = 650
+		maxR = 3850
+		yRange = 300
+	elseif savedModel.Parent and savedModel.Parent.Name == "SpaceChunk_CenterNest" then
+		myR = math.max(18, savedRoot.Size.X * 0.6)
+		minR = 145
+		maxR = 320
+		yRange = 36
+	else
+		myR = math.max(12, savedRoot.Size.X * 0.6)
+		minR = 420
+		maxR = 3400
+		yRange = 180
+	end
+	local newPos = SpaceWorldBuilder.FindSafeRandomCelestialPos(myR, minR, maxR, yRange, savedModel)
+	savedModel:PivotTo(CFrame.new(newPos))
+	savedModel:SetAttribute("HP", savedMaxHP)
+	savedRoot:SetAttribute("HP", savedMaxHP)
+	savedModel:SetAttribute("Available", true)
+	savedRoot:SetAttribute("Available", true)
+	setModelVisibility(savedModel, true)
 end
 
 local function grantPlayerXP(player: Player, state: PlayerState, xpGain: number): boolean
@@ -2514,13 +2556,7 @@ local function applyDamageToNode(
 		local savedMaxHP = maxHP
 		local respawnDelay = tonumber(targetModel:GetAttribute("RespawnTime")) or 20
 		task.delay(respawnDelay, function()
-			if savedModel and savedModel.Parent and savedRoot then
-				savedModel:SetAttribute("HP", savedMaxHP)
-				savedRoot:SetAttribute("HP", savedMaxHP)
-				savedModel:SetAttribute("Available", true)
-				savedRoot:SetAttribute("Available", true)
-				setModelVisibility(savedModel, true)
-			end
+			respawnNodeAtRandomPos(savedModel, savedRoot, savedMaxHP)
 		end)
 	end
 
@@ -4740,14 +4776,9 @@ do
 			local savedModel = targetModel
 			local savedRoot = targetRoot
 			local savedMaxHP = maxHP
-			task.delay(20, function()
-				if savedModel and savedModel.Parent and savedRoot then
-					savedModel:SetAttribute("HP", savedMaxHP)
-					savedRoot:SetAttribute("HP", savedMaxHP)
-					savedModel:SetAttribute("Available", true)
-					savedRoot:SetAttribute("Available", true)
-					setModelVisibility(savedModel, true)
-				end
+			local respawnDelay = tonumber(targetModel:GetAttribute("RespawnTime")) or 20
+			task.delay(respawnDelay, function()
+				respawnNodeAtRandomPos(savedModel, savedRoot, savedMaxHP)
 			end)
 		end
 	end

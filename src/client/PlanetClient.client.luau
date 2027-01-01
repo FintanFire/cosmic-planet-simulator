@@ -7996,6 +7996,18 @@ RunService.RenderStepped:Connect(function(dt: number)
 				diepHUD.AnimateCelestialOrbits(centerPl, tNow)
 			end
 		end
+		if env and not diepHUD.HydratedHubStars then
+			local resNodes = env:FindFirstChild("CosmicResourceNodes")
+			local starsChunk = resNodes and resNodes:FindFirstChild("SpaceChunk_CosmicStars")
+			if starsChunk then
+				for _, sm in ipairs(starsChunk:GetChildren()) do
+					if sm:IsA("Model") and sm:GetAttribute("_IsBoilingStar") == true then
+						PlanetGenerator.HydrateClientStarModel(sm)
+					end
+				end
+				diepHUD.HydratedHubStars = true
+			end
+		end
 	end
 
 	if diepHUD.StepProjectiles then
@@ -8351,6 +8363,14 @@ RunService.RenderStepped:Connect(function(dt: number)
 				for _, rm in ipairs(rogueChunk:GetChildren()) do
 					if rm:IsA("Model") and rm:GetAttribute("_IsGrowPlanet") == true then
 						PlanetGenerator.HydrateClientPlanetModel(rm)
+					end
+				end
+			end
+			local starsChunk = resNodes and resNodes:FindFirstChild("SpaceChunk_CosmicStars")
+			if starsChunk then
+				for _, sm in ipairs(starsChunk:GetChildren()) do
+					if sm:IsA("Model") and sm:GetAttribute("_IsBoilingStar") == true then
+						PlanetGenerator.HydrateClientStarModel(sm)
 					end
 				end
 			end
