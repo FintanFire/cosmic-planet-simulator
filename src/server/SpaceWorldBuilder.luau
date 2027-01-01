@@ -369,27 +369,7 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 		end
 	end
 
-	-- 12 Towering Radiant Stars of Widely Varying Massive Sizes (240 to 760 studs — far bigger than planets!)
-	local distantSuns = {
-		{ Name = "Hyperion Red Supergiant", Variant = "Sun_RedGiant", Pos = Vector3.new(3400, 720, -3500), Size = 720, Color = Color3.fromRGB(255, 92, 42) },
-		{ Name = "Rigel Blue Hypergiant", Variant = "Sun_BlueSupergiant", Pos = Vector3.new(-3700, 560, -2900), Size = 680, Color = Color3.fromRGB(110, 195, 255) },
-		{ Name = "Antares Golden Giant", Variant = "Sun_SolarCorona", Pos = Vector3.new(2800, 980, 3400), Size = 600, Color = Color3.fromRGB(255, 208, 78) },
-		{ Name = "Betelgeuse Crimson Star", Variant = "Sun_RedGiant", Pos = Vector3.new(-2900, -780, 3600), Size = 580, Color = Color3.fromRGB(255, 108, 52) },
-		{ Name = "Vega Blue Giant", Variant = "Sun_BlueSupergiant", Pos = Vector3.new(1200, 1280, -3900), Size = 520, Color = Color3.fromRGB(132, 212, 255) },
-		{ Name = "Arcturus Amber Star", Variant = "Sun_SolarCorona", Pos = Vector3.new(-4200, -280, -900), Size = 460, Color = Color3.fromRGB(255, 152, 68) },
-		{ Name = "Capella Solar Star", Variant = "Sun_SolarCorona", Pos = Vector3.new(4300, -360, 1100), Size = 420, Color = Color3.fromRGB(255, 222, 108) },
-		{ Name = "Aldebaran Amber Giant", Variant = "Sun_RedGiant", Pos = Vector3.new(-800, 1040, 4100), Size = 380, Color = Color3.fromRGB(255, 142, 64) },
-		{ Name = "Pollux Warm Star", Variant = "Sun_SolarCorona", Pos = Vector3.new(2100, -920, -2600), Size = 340, Color = Color3.fromRGB(255, 178, 92) },
-		{ Name = "Sirius Cyan Star", Variant = "Sun_BlueSupergiant", Pos = Vector3.new(-2100, -1080, -2100), Size = 300, Color = Color3.fromRGB(178, 232, 255) },
-		{ Name = "Procyon White Dwarf", Variant = "Sun_BlueSupergiant", Pos = Vector3.new(1700, 620, 1950), Size = 260, Color = Color3.fromRGB(228, 244, 255) },
-		{ Name = "Altair Ice Star", Variant = "Sun_BlueSupergiant", Pos = Vector3.new(-1650, 480, -1850), Size = 240, Color = Color3.fromRGB(215, 238, 255) },
-	}
-	for _, g in ipairs(distantSuns) do
-		local sunModel = PlanetGenerator.BuildCelestialSunModel(g.Variant, g.Size, g.Color)
-		sunModel.Name = g.Name
-		sunModel:PivotTo(CFrame.new(g.Pos))
-		sunModel.Parent = starsModel
-	end
+	-- Destructible Cosmic Stars are now spawned inside CosmicResourceNodes/SpaceChunk_CosmicStars by EnsureDestructibleStars()
 
 	-- Soft Radial Cosmic Nebula Clouds (deep purple, midnight indigo & cyan washes like Grow a Planet)
 	for nIdx, neb in ipairs({
@@ -460,19 +440,24 @@ function SpaceWorldBuilder.BuildCosmos(): Model
 				Parent = gModel,
 			})
 		end
-		local ringR = gg.Diam * 0.88
-		for seg = 1, 28 do
-			local a = (seg / 28) * math.pi * 2
-			local segLen = (2 * math.pi * ringR) / 28 * 1.15
-			makePart({
-				Name = "GasRing_" .. seg,
-				Size = Vector3.new(gg.Diam * 0.16, gg.Diam * 0.015, segLen),
-				CFrame = CFrame.new(gg.Pos) * gg.Tilt * CFrame.Angles(0, a, 0) * CFrame.new(ringR, 0, 0),
-				Color = gg.RingCol,
-				Material = Enum.Material.Glass,
-				Transparency = 0.48,
-				Parent = gModel,
-			})
+		-- Dual concentric SmoothPlastic rings (NEVER Glass, so rings never cull/disappear up close!)
+		for rBand, rSpec in ipairs({
+			{ Rad = gg.Diam * 0.78, Width = gg.Diam * 0.14, Transp = 0.28, Col = gg.RingCol },
+			{ Rad = gg.Diam * 0.96, Width = gg.Diam * 0.12, Transp = 0.38, Col = gg.RingCol:Lerp(gg.BandCol, 0.35) },
+		}) do
+			for seg = 1, 28 do
+				local a = (seg / 28) * math.pi * 2
+				local segLen = (2 * math.pi * rSpec.Rad) / 28 * 1.16
+				makePart({
+					Name = string.format("GasRing_%d_%d", rBand, seg),
+					Size = Vector3.new(rSpec.Width, gg.Diam * 0.015, segLen),
+					CFrame = CFrame.new(gg.Pos) * gg.Tilt * CFrame.Angles(0, a, 0) * CFrame.new(rSpec.Rad, 0, 0),
+					Color = rSpec.Col,
+					Material = Enum.Material.SmoothPlastic,
+					Transparency = rSpec.Transp,
+					Parent = gModel,
+				})
+			end
 		end
 		gModel:SetAttribute("GasGiantIdx", gIdx)
 	end
@@ -2089,18 +2074,21 @@ function SpaceWorldBuilder.EnsureBreakablePlanets()
 			RockColor = colors.RockColor or { 118, 124, 136 },
 			AtmosphereColor = colors.AtmosphereColor or { 115, 195, 255 },
 		}
-		local pm = PlanetGenerator.BuildPlanetModel(spec.Name, look, nil, nil, spec.Scale, true, 3)
+		local evoTier = (spec.Scale >= 2.35) and 4 or 3
+		local pm = PlanetGenerator.BuildPlanetModel(spec.Name, look, nil, nil, spec.Scale, true, evoTier)
 		pm.Name = "RoguePlanet_" .. spec.Name
 		pm:PivotTo(CFrame.new(spec.Pos))
 
-		local maxHP = math.floor(2600 + spec.Scale * 1500)
-		local xpReward = math.floor(550 + spec.Scale * 380)
-		local yieldReward = math.floor(650 + spec.Scale * 550)
+		local maxHP = math.floor(1800 + spec.Scale * 1100)
+		local xpReward = math.floor(1100 + spec.Scale * 550)
+		local yieldReward = math.floor(900 + spec.Scale * 650)
 		local diam = 36 * spec.Scale
+		local primaryCol = (pt and pt.ThemeColor) or Color3.fromRGB(245, 182, 78)
 		pm:SetAttribute("IsSpaceCollectible", true)
 		pm:SetAttribute("IsBreakablePlanet", true)
 		pm:SetAttribute("NodeType", "RoguePlanet")
 		pm:SetAttribute("NodeTitle", "Rogue " .. spec.Biome)
+		pm:SetAttribute("PrimaryColor", primaryCol)
 		pm:SetAttribute("Available", true)
 		pm:SetAttribute("ReqDrill", 1)
 		pm:SetAttribute("RespawnTime", 75)
@@ -2116,6 +2104,7 @@ function SpaceWorldBuilder.EnsureBreakablePlanets()
 			pRoot:SetAttribute("NodeType", "RoguePlanet")
 			pRoot:SetAttribute("ResourceType", "RogueCore")
 			pRoot:SetAttribute("NodeTitle", "Rogue " .. spec.Biome)
+			pRoot:SetAttribute("PrimaryColor", primaryCol)
 			pRoot:SetAttribute("Available", true)
 			pRoot:SetAttribute("ReqDrill", 1)
 			pRoot:SetAttribute("RespawnTime", 75)
@@ -2125,8 +2114,8 @@ function SpaceWorldBuilder.EnsureBreakablePlanets()
 			pRoot:SetAttribute("BaseNodeValue", yieldReward)
 			pRoot:SetAttribute("BaseResourceYield", yieldReward)
 			pRoot:SetAttribute("YieldMultiplier", 1.0)
-			pRoot:SetAttribute("GemMin", 35)
-			pRoot:SetAttribute("GemMax", 95)
+			pRoot:SetAttribute("GemMin", 45)
+			pRoot:SetAttribute("GemMax", 110)
 			pRoot:SetAttribute("ZoneTier", 3)
 
 			local bb = Instance.new("BillboardGui")
@@ -2214,11 +2203,158 @@ function SpaceWorldBuilder.EnsureBreakablePlanets()
 	end
 end
 
+function SpaceWorldBuilder.EnsureDestructibleStars()
+	if not nodesContainer then
+		return
+	end
+	if nodesContainer:FindFirstChild("SpaceChunk_CosmicStars") then
+		return
+	end
+	local starFolder = makePersistentModel("SpaceChunk_CosmicStars", nodesContainer)
+	local starSpecs = {
+		{ Name = "Hyperion Red Supergiant", Variant = "Sun_RedGiant", Pos = Vector3.new(2850, 320, -2450), Size = 440, Color = Color3.fromRGB(255, 92, 42) },
+		{ Name = "Rigel Blue Hypergiant", Variant = "Sun_BlueSupergiant", Pos = Vector3.new(-3050, 260, -2100), Size = 400, Color = Color3.fromRGB(110, 195, 255) },
+		{ Name = "Antares Golden Giant", Variant = "Sun_SolarCorona", Pos = Vector3.new(2250, 440, 2750), Size = 360, Color = Color3.fromRGB(255, 208, 78) },
+		{ Name = "Betelgeuse Crimson Star", Variant = "Sun_RedGiant", Pos = Vector3.new(-2450, -340, 2650), Size = 340, Color = Color3.fromRGB(255, 108, 52) },
+		{ Name = "Vega Blue Giant", Variant = "Sun_BlueSupergiant", Pos = Vector3.new(980, 560, -3350), Size = 310, Color = Color3.fromRGB(132, 212, 255) },
+		{ Name = "Arcturus Amber Star", Variant = "Sun_SolarCorona", Pos = Vector3.new(-3600, -180, -720), Size = 285, Color = Color3.fromRGB(255, 152, 68) },
+		{ Name = "Capella Solar Star", Variant = "Sun_SolarCorona", Pos = Vector3.new(3550, -240, 880), Size = 265, Color = Color3.fromRGB(255, 222, 108) },
+		{ Name = "Aldebaran Amber Giant", Variant = "Sun_RedGiant", Pos = Vector3.new(-640, 480, 3450), Size = 250, Color = Color3.fromRGB(255, 142, 64) },
+		{ Name = "Pollux Warm Star", Variant = "Sun_SolarCorona", Pos = Vector3.new(1720, -420, -1980), Size = 230, Color = Color3.fromRGB(255, 178, 92) },
+		{ Name = "Sirius Cyan Star", Variant = "Sun_BlueSupergiant", Pos = Vector3.new(-1680, -480, -1620), Size = 215, Color = Color3.fromRGB(178, 232, 255) },
+		{ Name = "Procyon White Dwarf", Variant = "Sun_BlueSupergiant", Pos = Vector3.new(1350, 280, 1450), Size = 195, Color = Color3.fromRGB(228, 244, 255) },
+		{ Name = "Altair Ice Star", Variant = "Sun_BlueSupergiant", Pos = Vector3.new(-1280, 210, -1380), Size = 180, Color = Color3.fromRGB(215, 238, 255) },
+	}
+	for _, spec in ipairs(starSpecs) do
+		local sm = PlanetGenerator.BuildCelestialSunModel(spec.Variant, spec.Size, spec.Color)
+		sm.Name = "CosmicStar_" .. string.gsub(spec.Name, "%s+", "")
+		sm:PivotTo(CFrame.new(spec.Pos))
+
+		local starRadius = spec.Size * 0.5
+		local maxHP = math.floor(6500 + spec.Size * 55)
+		local xpReward = math.floor(2400 + spec.Size * 16)
+		local yieldReward = math.floor(2400 + spec.Size * 18)
+
+		sm:SetAttribute("IsSpaceCollectible", true)
+		sm:SetAttribute("IsDestructibleStar", true)
+		sm:SetAttribute("NodeType", "CosmicStar")
+		sm:SetAttribute("NodeTitle", spec.Name)
+		sm:SetAttribute("StarRadius", starRadius)
+		sm:SetAttribute("StarColor", spec.Color)
+		sm:SetAttribute("Available", true)
+		sm:SetAttribute("ReqDrill", 1)
+		sm:SetAttribute("RespawnTime", 120)
+		sm:SetAttribute("MaxHP", maxHP)
+		sm:SetAttribute("HP", maxHP)
+		sm:SetAttribute("XPReward", xpReward)
+		sm:SetAttribute("ZoneTier", 5)
+
+		local sRoot = sm.PrimaryPart
+		if sRoot then
+			sRoot:SetAttribute("IsSpaceCollectible", true)
+			sRoot:SetAttribute("IsDestructibleStar", true)
+			sRoot:SetAttribute("NodeType", "CosmicStar")
+			sRoot:SetAttribute("ResourceType", "RogueCore")
+			sRoot:SetAttribute("NodeTitle", spec.Name)
+			sRoot:SetAttribute("StarRadius", starRadius)
+			sRoot:SetAttribute("StarColor", spec.Color)
+			sRoot:SetAttribute("Available", true)
+			sRoot:SetAttribute("ReqDrill", 1)
+			sRoot:SetAttribute("RespawnTime", 120)
+			sRoot:SetAttribute("MaxHP", maxHP)
+			sRoot:SetAttribute("HP", maxHP)
+			sRoot:SetAttribute("XPReward", xpReward)
+			sRoot:SetAttribute("BaseNodeValue", yieldReward)
+			sRoot:SetAttribute("BaseResourceYield", yieldReward)
+			sRoot:SetAttribute("YieldMultiplier", 1.0)
+			sRoot:SetAttribute("GemMin", 110)
+			sRoot:SetAttribute("GemMax", 290)
+			sRoot:SetAttribute("ZoneTier", 5)
+
+			local bb = Instance.new("BillboardGui")
+			bb.Name = "CosmicStarHPGui"
+			bb.Size = UDim2.new(0, 180, 0, 36)
+			bb.StudsOffset = Vector3.new(0, starRadius * 1.15, 0)
+			bb.MaxDistance = 440
+			bb.AlwaysOnTop = false
+			bb.LightInfluence = 0
+			bb.Adornee = sRoot
+			bb.Parent = sRoot
+
+			local card = Instance.new("Frame")
+			card.Size = UDim2.fromScale(1, 1)
+			card.BackgroundColor3 = Color3.fromRGB(16, 12, 22)
+			card.BackgroundTransparency = 0.2
+			card.Parent = bb
+			local cr = Instance.new("UICorner")
+			cr.CornerRadius = UDim.new(0, 7)
+			cr.Parent = card
+			local st = Instance.new("UIStroke")
+			st.Color = spec.Color
+			st.Thickness = 1.4
+			st.Parent = card
+
+			local tLbl = Instance.new("TextLabel")
+			tLbl.Size = UDim2.new(1, -10, 0, 14)
+			tLbl.Position = UDim2.new(0, 5, 0, 2)
+			tLbl.BackgroundTransparency = 1
+			tLbl.Text = string.upper("☀ " .. spec.Name)
+			tLbl.TextColor3 = spec.Color:Lerp(Color3.fromRGB(255, 250, 232), 0.45)
+			tLbl.Font = Enum.Font.GothamBlack
+			tLbl.TextSize = 9
+			tLbl.TextTruncate = Enum.TextTruncate.AtEnd
+			tLbl.Parent = card
+
+			local track = Instance.new("Frame")
+			track.Size = UDim2.new(1, -12, 0, 10)
+			track.Position = UDim2.new(0, 6, 0, 19)
+			track.BackgroundColor3 = Color3.fromRGB(28, 22, 34)
+			track.BorderSizePixel = 0
+			track.Parent = card
+			local tcr = Instance.new("UICorner")
+			tcr.CornerRadius = UDim.new(1, 0)
+			tcr.Parent = track
+
+			local fill = Instance.new("Frame")
+			fill.Size = UDim2.fromScale(1, 1)
+			fill.BackgroundColor3 = spec.Color
+			fill.BorderSizePixel = 0
+			fill.Parent = track
+			local fcr = Instance.new("UICorner")
+			fcr.CornerRadius = UDim.new(1, 0)
+			fcr.Parent = fill
+
+			local subLbl = Instance.new("TextLabel")
+			subLbl.Size = UDim2.fromScale(1, 1)
+			subLbl.BackgroundTransparency = 1
+			subLbl.Text = string.format("+%s XP • 🔥 BURNS", PlanetConfig.FormatNumber(xpReward))
+			subLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+			subLbl.Font = Enum.Font.GothamBlack
+			subLbl.TextSize = 8
+			subLbl.ZIndex = 2
+			subLbl.Parent = track
+
+			local function refreshStarHP()
+				local chp = tonumber(sm:GetAttribute("HP")) or maxHP
+				local ratio = math.clamp(chp / math.max(1, maxHP), 0, 1)
+				fill.Size = UDim2.fromScale(ratio, 1)
+				subLbl.Text = (ratio < 1)
+					and string.format("%s / %s HP", PlanetConfig.FormatNumber(chp), PlanetConfig.FormatNumber(maxHP))
+					or string.format("+%s XP • 🔥 BURNS", PlanetConfig.FormatNumber(xpReward))
+			end
+			sm:GetAttributeChangedSignal("HP"):Connect(refreshStarHP)
+		end
+
+		sm.Parent = starFolder
+	end
+end
+
 function SpaceWorldBuilder.EnsureCenterNest()
 	if not nodesContainer then
 		return
 	end
 	SpaceWorldBuilder.EnsureBreakablePlanets()
+	SpaceWorldBuilder.EnsureDestructibleStars()
 	local existing = nodesContainer:FindFirstChild("SpaceChunk_CenterNest")
 	local availableCount = 0
 	if existing then

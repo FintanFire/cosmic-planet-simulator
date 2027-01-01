@@ -6335,6 +6335,217 @@ do
 	end)
 end
 
+-- Grand Size-Scaled Celestial Shatter & Supernova VFX + Subtle Blue Border Vignette
+do
+	-- 1) Subtle Smooth Blue Screen-Edge Vignette + Warning Pill (Arena Border)
+	local borderEdges: { Frame } = {}
+	local edgeColor = Color3.fromRGB(48, 138, 255)
+	for _, spec in ipairs({
+		{ Name = "BorderEdgeTop", Size = UDim2.new(1, 0, 0, 120), Pos = UDim2.new(0, 0, 0, 0), Anchor = Vector2.new(0, 0), Rot = 90 },
+		{ Name = "BorderEdgeBottom", Size = UDim2.new(1, 0, 0, 120), Pos = UDim2.new(0, 0, 1, 0), Anchor = Vector2.new(0, 1), Rot = -90 },
+		{ Name = "BorderEdgeLeft", Size = UDim2.new(0, 140, 1, 0), Pos = UDim2.new(0, 0, 0, 0), Anchor = Vector2.new(0, 0), Rot = 0 },
+		{ Name = "BorderEdgeRight", Size = UDim2.new(0, 140, 1, 0), Pos = UDim2.new(1, 0, 0, 0), Anchor = Vector2.new(1, 0), Rot = 180 },
+	}) do
+		local f = Instance.new("Frame")
+		f.Name = spec.Name
+		f.Size = spec.Size
+		f.Position = spec.Pos
+		f.AnchorPoint = spec.Anchor
+		f.BackgroundColor3 = edgeColor
+		f.BackgroundTransparency = 1
+		f.BorderSizePixel = 0
+		f.Active = false
+		f.ZIndex = 2
+		f.Parent = screenGui
+		local g = Instance.new("UIGradient")
+		g.Rotation = spec.Rot
+		g.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0),
+			NumberSequenceKeypoint.new(0.45, 0.55),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		g.Parent = f
+		table.insert(borderEdges, f)
+	end
+
+	local borderPill = Instance.new("Frame")
+	borderPill.Name = "BorderWarningPill"
+	borderPill.Size = UDim2.new(0, 356, 0, 34)
+	borderPill.AnchorPoint = Vector2.new(0.5, 0)
+	borderPill.Position = UDim2.new(0.5, 0, 0, 96)
+	borderPill.BackgroundColor3 = Color3.fromRGB(12, 22, 42)
+	borderPill.BackgroundTransparency = 1
+	borderPill.Visible = false
+	borderPill.ZIndex = 12
+	borderPill.Parent = inGameHUD
+	addCorner(borderPill, 10)
+	local bpStroke = addBorderStroke(borderPill, Color3.fromRGB(78, 168, 255), 1.4)
+	bpStroke.Transparency = 1
+
+	local bpLbl = Instance.new("TextLabel")
+	bpLbl.Size = UDim2.fromScale(1, 1)
+	bpLbl.BackgroundTransparency = 1
+	bpLbl.Text = "⚠ APPROACHING DEEP SPACE BORDER — TURN BACK"
+	bpLbl.TextColor3 = Color3.fromRGB(168, 222, 255)
+	bpLbl.TextTransparency = 1
+	bpLbl.Font = Enum.Font.GothamBlack
+	bpLbl.TextSize = 11
+	bpLbl.ZIndex = 13
+	bpLbl.Parent = borderPill
+
+	diepHUD.BorderAlpha = 0
+	diepHUD.UpdateBorderVignette = function(alpha: number)
+		local a = math.clamp(alpha, 0, 1)
+		local edgeTransp = 1 - (a * 0.28) -- Very subtle, smooth blue tint (max 0.28 opacity)
+		for _, f in ipairs(borderEdges) do
+			f.BackgroundTransparency = edgeTransp
+		end
+		if a > 0.04 then
+			borderPill.Visible = true
+			borderPill.BackgroundTransparency = 1 - (a * 0.84)
+			bpStroke.Transparency = 1 - (a * 0.72)
+			bpLbl.TextTransparency = 1 - a
+		else
+			borderPill.Visible = false
+		end
+	end
+
+	-- 2) Grand Size-Scaled Supernova & Planet Shatter Animation (`CelestialShatterFX`)
+	local shatterRemote = Remotes:WaitForChild("CelestialShatterFX") :: RemoteEvent
+	shatterRemote.OnClientEvent:Connect(function(data: any)
+		if type(data) ~= "table" or typeof(data.Pos) ~= "Vector3" then
+			return
+		end
+		local pos = data.Pos :: Vector3
+		local dist = (pos - localPlanetPos).Magnitude
+		if dist > 4800 then
+			return
+		end
+		local radius = math.max(14, tonumber(data.Radius) or 28)
+		local isStar = (data.Kind == "Star")
+		local primaryCol = typeof(data.PrimaryColor) == "Color3" and (data.PrimaryColor :: Color3) or Color3.fromRGB(255, 195, 75)
+		local secondaryCol = typeof(data.SecondaryColor) == "Color3" and (data.SecondaryColor :: Color3) or Color3.fromRGB(255, 250, 225)
+		local sizeScale = math.clamp(radius / 24, 1.0, 9.5)
+
+		-- Distance-scaled cinematic camera shake
+		local distFalloff = math.clamp(1 - (dist / 2200), 0.12, 1.0)
+		diepHUD.AddScreenShake(math.clamp(sizeScale * 0.35, 0.45, 2.2) * distFalloff)
+
+		-- Deep explosion SFX (deeper & grander for huge stars/planets!)
+		if isStar then
+			diepHUD.PlayKenneySFX("explosionCrunch_000.ogg", 0.55 * distFalloff, 0.58)
+			diepHUD.PlayAudio("ClassEvolve", 0.72, 0.75 * distFalloff)
+		else
+			diepHUD.PlayKenneySFX("explosionCrunch_001.ogg", math.clamp(0.32 + sizeScale * 0.04, 0.32, 0.52) * distFalloff, math.clamp(1.0 - sizeScale * 0.05, 0.65, 0.98))
+		end
+
+		-- Stage 1: Blazing Supernova Core Flash + Dynamic PointLight Burst
+		local flash = Instance.new("Part")
+		flash.Name = "CelestialShatterCore"
+		flash.Shape = Enum.PartType.Ball
+		flash.Anchored = true
+		flash.CanCollide = false
+		flash.CastShadow = false
+		flash.Material = Enum.Material.Neon
+		flash.Color = Color3.fromRGB(255, 252, 240)
+		flash.Transparency = 0.02
+		flash.Size = Vector3.new(radius * 0.6, radius * 0.6, radius * 0.6)
+		flash.CFrame = CFrame.new(pos)
+		flash.Parent = beamFXFolder
+
+		local pLight = Instance.new("PointLight")
+		pLight.Color = primaryCol
+		pLight.Brightness = isStar and 6.0 or 3.5
+		pLight.Range = math.min(60, radius * 2.5)
+		pLight.Shadows = false
+		pLight.Parent = flash
+
+		TweenService:Create(flash, TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Size = Vector3.new(radius * 2.8, radius * 2.8, radius * 2.8),
+			Color = primaryCol,
+		}):Play()
+		task.delay(0.24, function()
+			if flash and flash.Parent then
+				TweenService:Create(flash, TweenInfo.new(isStar and 0.95 or 0.65, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+					Size = Vector3.new(radius * 4.4, radius * 4.4, radius * 4.4),
+					Transparency = 1,
+				}):Play()
+			end
+			task.delay(isStar and 1.0 or 0.7, function()
+				if flash and flash.Parent then
+					flash:Destroy()
+				end
+			end)
+		end)
+
+		-- Stage 2: 3 Tilted Expanding Shockwave Rings sweeping up to Radius * 5.2
+		for rIdx, tiltSpec in ipairs({
+			{ Ang = CFrame.Angles(0, 0, 0), Col = Color3.fromRGB(255, 250, 225) },
+			{ Ang = CFrame.Angles(math.rad(38), math.rad(22), 0), Col = primaryCol },
+			{ Ang = CFrame.Angles(math.rad(-44), math.rad(-18), math.rad(16)), Col = secondaryCol },
+		}) do
+			local ring = Instance.new("Part")
+			ring.Name = "ShatterShockwave_" .. rIdx
+			ring.Anchored = true
+			ring.CanCollide = false
+			ring.CastShadow = false
+			ring.Material = Enum.Material.Neon
+			ring.Color = tiltSpec.Col
+			ring.Transparency = 0.22
+			ring.Size = Vector3.new(radius * 0.9, math.max(0.8, radius * 0.08), radius * 0.9)
+			ring.CFrame = CFrame.new(pos) * tiltSpec.Ang
+			local rm = Instance.new("SpecialMesh")
+			rm.MeshType = Enum.MeshType.Sphere
+			rm.Parent = ring
+			ring.Parent = beamFXFolder
+
+			local targetDiam = radius * (isStar and 5.6 or 4.8) * (0.9 + rIdx * 0.14)
+			local dur = (isStar and 1.45 or 0.95) + rIdx * 0.18
+			TweenService:Create(ring, TweenInfo.new(dur, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+				Size = Vector3.new(targetDiam, math.max(0.4, radius * 0.03), targetDiam),
+				Transparency = 1,
+			}):Play()
+			task.delay(dur + 0.08, function()
+				if ring and ring.Parent then
+					ring:Destroy()
+				end
+			end)
+		end
+
+		-- Stage 3: 18..36 Spinning Glowing Crust Shards & Plasma Comets blasting radially outward
+		local debrisCount = math.clamp(math.floor(16 + sizeScale * 2.4), 18, 36)
+		for dIdx = 1, debrisCount do
+			local dir = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5)
+			dir = (dir.Magnitude > 0.05) and dir.Unit or Vector3.new(1, 0.2, 0).Unit
+			local travelDist = radius * (2.6 + math.random() * 2.8)
+			local shardSz = math.clamp(radius * (0.14 + math.random() * 0.16), 1.8, 22)
+			local dur = (isStar and 1.6 or 1.2) + math.random() * 0.8
+
+			local shard = Instance.new("Part")
+			shard.Name = "ShatterDebris_" .. dIdx
+			shard.Anchored = true
+			shard.CanCollide = false
+			shard.CastShadow = false
+			shard.Material = (dIdx % 3 == 0) and Enum.Material.Basalt or Enum.Material.Neon
+			shard.Color = (dIdx % 3 == 0) and Color3.fromRGB(38, 36, 48) or ((dIdx % 2 == 0) and primaryCol or secondaryCol)
+			shard.Size = Vector3.new(shardSz, shardSz * 0.65, shardSz * 1.45)
+			shard.CFrame = CFrame.new(pos + dir * (radius * 0.45)) * CFrame.Angles(math.random() * 6, math.random() * 6, math.random() * 6)
+			shard.Parent = beamFXFolder
+
+			TweenService:Create(shard, TweenInfo.new(dur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				CFrame = CFrame.new(pos + dir * travelDist) * CFrame.Angles(math.random() * 10, math.random() * 10, math.random() * 10),
+				Size = Vector3.new(shardSz * 0.2, shardSz * 0.15, shardSz * 0.2),
+				Transparency = 1,
+			}):Play()
+			task.delay(dur + 0.08, function()
+				if shard and shard.Parent then
+					shard:Destroy()
+				end
+			end)
+		end
+	end)
+end
+
 -- Damage Flash Tick, Elastic Recoil Bounce & Mutual Body Ram Feedback
 do
 	local function flashModelRed(mdl: Model?)
@@ -7768,18 +7979,22 @@ RunService.RenderStepped:Connect(function(dt: number)
 		diepHUD.SpawnDistantComet(currentState.InSpaceArena and localPlanetPos or Vector3.new(0, 60000, 0))
 	end
 
-	-- Animate Hub Center Showcase Planet when in Hub
+	-- Animate & Reliably Hydrate Hub Showcase Planets (Fix first-join lobby planets before line 7935 return!)
 	if not currentState.InSpaceArena then
 		local env = Workspace:FindFirstChild("CosmicEnvironment")
 		local hub = env and env:FindFirstChild("WalkableHubLobby")
-		local centerPl = hub and hub:FindFirstChild("HubCenterShowcasePlanet") :: Model?
-		if centerPl then
-			if centerPl:GetAttribute("_ClientHydrated") ~= true then
-				PlanetGenerator.HydrateClientPlanetModel(centerPl)
+		if hub then
+			for _, ch in ipairs(hub:GetChildren()) do
+				if ch:IsA("Model") and ch:GetAttribute("_IsGrowPlanet") == true then
+					PlanetGenerator.HydrateClientPlanetModel(ch)
+				end
 			end
-			local baseP = Vector3.new(0, 60028 + math.sin(tNow * 0.9) * 1.4, 0)
-			centerPl:PivotTo(CFrame.new(baseP) * CFrame.Angles(0, tNow * 0.25, math.rad(7)))
-			diepHUD.AnimateCelestialOrbits(centerPl, tNow)
+			local centerPl = hub:FindFirstChild("HubCenterShowcasePlanet") :: Model?
+			if centerPl then
+				local baseP = Vector3.new(0, 60028 + math.sin(tNow * 0.9) * 1.4, 0)
+				centerPl:PivotTo(CFrame.new(baseP) * CFrame.Angles(0, tNow * 0.25, math.rad(7)))
+				diepHUD.AnimateCelestialOrbits(centerPl, tNow)
+			end
 		end
 	end
 
@@ -7817,6 +8032,10 @@ RunService.RenderStepped:Connect(function(dt: number)
 			diepHUD.UpdateDynamicArenaOverlays()
 		end
 
+		if diepHUD.UpdateBorderVignette then
+			diepHUD.BorderAlpha = 0
+			diepHUD.UpdateBorderVignette(0)
+		end
 		local char = localPlayer.Character
 		local hum = char and char:FindFirstChildOfClass("Humanoid")
 		if hum and camera.CameraSubject ~= hum then
@@ -8005,11 +8224,36 @@ RunService.RenderStepped:Connect(function(dt: number)
 		localVelocity += bhVec.Unit * (pullRatio * 185 * dt)
 	end
 
+	-- Smooth Deep Space Arena Border Warning, Gentle Inward Force-Field & Subtle Blue Edge Vignette
+	local ARENA_WARN_XZ = 4750
+	local ARENA_HARD_XZ = 5400
+	local ARENA_WARN_Y = 920
+	local ARENA_HARD_Y = 1080
+
 	local nextPos = localPlanetPos + (localVelocity + recoilVel) * dt
+	local overXZ = math.max(math.abs(nextPos.X) - ARENA_WARN_XZ, math.abs(nextPos.Z) - ARENA_WARN_XZ) / (ARENA_HARD_XZ - ARENA_WARN_XZ)
+	local overY = (math.abs(nextPos.Y) - ARENA_WARN_Y) / (ARENA_HARD_Y - ARENA_WARN_Y)
+	local targetBorderAlpha = math.clamp(math.max(overXZ, overY), 0, 1)
+	diepHUD.BorderAlpha = (diepHUD.BorderAlpha or 0) + (targetBorderAlpha - (diepHUD.BorderAlpha or 0)) * (1 - math.exp(-5.5 * dt))
+	if diepHUD.UpdateBorderVignette then
+		diepHUD.UpdateBorderVignette(diepHUD.BorderAlpha)
+	end
+
+	-- Gentle inward pushback beyond hard border so players smoothly glide back in bounds
+	if math.abs(nextPos.X) > ARENA_HARD_XZ then
+		localVelocity = Vector3.new(-math.sign(nextPos.X) * math.max(95, math.abs(localVelocity.X) * 0.5), localVelocity.Y, localVelocity.Z)
+	end
+	if math.abs(nextPos.Z) > ARENA_HARD_XZ then
+		localVelocity = Vector3.new(localVelocity.X, localVelocity.Y, -math.sign(nextPos.Z) * math.max(95, math.abs(localVelocity.Z) * 0.5))
+	end
+	if math.abs(nextPos.Y) > ARENA_HARD_Y then
+		localVelocity = Vector3.new(localVelocity.X, -math.sign(nextPos.Y) * math.max(95, math.abs(localVelocity.Y) * 0.5), localVelocity.Z)
+	end
+
 	localPlanetPos = Vector3.new(
-		math.clamp(nextPos.X, -250000, 250000),
-		math.clamp(nextPos.Y, -25000, 25000),
-		math.clamp(nextPos.Z, -250000, 250000)
+		math.clamp(nextPos.X, -5550, 5550),
+		math.clamp(nextPos.Y, -1140, 1140),
+		math.clamp(nextPos.Z, -5550, 5550)
 	)
 
 	-- Update Infinite 3D Scattered Starfield around the player (throttled)

@@ -55,36 +55,46 @@ end
 
 PlanetConfig.MaxPlayerLevel = 45
 
-local EARLY_XP_CURVE: { [number]: number } = {
-	[1] = 35,
-	[2] = 65,
-	[3] = 105,
-	[4] = 155,
+-- Exact authentic Diep.io 45-level XP table (Total Lv.1 -> Lv.45 = 23,536 XP!)
+-- Milestones: Lv.5 = 50 | Lv.15 = 787 | Lv.22 = 2,325 | Lv.30 = 6,184 | Lv.45 = 23,536
+local DIEP_XP_PER_LEVEL: { [number]: number } = {
+	4, 9, 15, 22, 28, 35, 44, 54, 64, 75,
+	87, 101, 117, 132, 161, 161, 192, 215, 251, 259,
+	299, 322, 388, 398, 450, 496, 546, 600, 659, 723,
+	791, 839, 889, 942, 999, 1059, 1123, 1190, 1261, 1337,
+	1417, 1502, 1593, 1687,
 }
 
 function PlanetConfig.GetXPForLevel(level: number): number
 	local lv = math.max(1, math.floor(tonumber(level) or 1))
-	if EARLY_XP_CURVE[lv] then
-		return EARLY_XP_CURVE[lv]
-	end
-	-- Snappy early hook to Lv.5 evolution, then classic Diep.io climb to Tier 2 (Lv.15) & Tier 3 (Lv.30)
-	return math.floor(45 + (lv - 1) * 42 + math.pow(lv - 1, 2) * 13 + 0.5)
+	return DIEP_XP_PER_LEVEL[lv] or 1687
 end
 
 -- Cumulative XP earned from Level 1 up to `level`
 function PlanetConfig.GetTotalXPForLevel(level: number): number
 	local lv = math.max(1, math.floor(tonumber(level) or 1))
 	local total = 0
-	for k = 1, lv - 1 do
-		total += PlanetConfig.GetXPForLevel(k)
+	for k = 1, math.min(lv - 1, #DIEP_XP_PER_LEVEL) do
+		total += DIEP_XP_PER_LEVEL[k]
 	end
 	return total
 end
 
--- Level-scaled PvP Kill XP Bounty (Lv.1 ~= 90, Lv.5 ~= 390, Lv.15 ~= 7.8K, Lv.30 ~= 60K+)
+-- Exact Diep.io Death Respawn Level Retention:
+-- Free: floor(deathLevel / 2), clamped [1, 22] (e.g. Lv.10->5, Lv.20->10, Lv.30->15, Lv.45->22)
+-- Core Preserver Gamepass: floor(deathLevel * 0.65), clamped [1, 30]
+function PlanetConfig.GetDiepRespawnLevel(deathLevel: number, hasCorePreserver: boolean?): number
+	local lv = math.max(1, math.floor(tonumber(deathLevel) or 1))
+	if hasCorePreserver then
+		return math.clamp(math.floor(lv * 0.65), 1, 30)
+	end
+	return math.clamp(math.floor(lv / 2), 1, 22)
+end
+
+-- Level-scaled PvP Kill XP Bounty (authentic Diep.io curve, capped smoothly at 12,000 XP)
 function PlanetConfig.GetKillXPForLevel(victimLevel: number): number
 	local lv = math.max(1, math.floor(tonumber(victimLevel) or 1))
-	return math.max(90, math.floor(PlanetConfig.GetTotalXPForLevel(lv) * 0.45 + lv * 45 + 0.5))
+	return math.min(12000, math.max(40, math.floor(PlanetConfig.GetTotalXPForLevel(lv) * 0.50 + lv * 20 + 0.5)))
 end
 
 -- Exact Diep.io 33-point curve by Lv.45: 1 pt for Lv.2..28, +1 pt at Lv.30, 33, 36, 39, 42, 45
@@ -580,11 +590,45 @@ PlanetConfig.MaterialNodes = {
 		HPMult = 14.0,
 		DrillReqMult = 1.60,
 		ValueMult = 14.0,
-		BaseXP = 1200,
+		BaseXP = 2200,
 		GemChance = 1.00,
 		GemMult = 8.00,
 		Color = Color3.fromRGB(205, 98, 255),
 		RockMaterial = "Basalt",
+		VeinMaterial = "Neon",
+	},
+	RoguePlanet = {
+		Type = "RoguePlanet",
+		Label = "Rogue Planet",
+		BaseTitle = "Rogue Planet",
+		ShortTag = "ROGUE PLANET",
+		Symbol = "🪐",
+		BaseHP = 4200,
+		HPMult = 22.0,
+		DrillReqMult = 1.0,
+		ValueMult = 18.0,
+		BaseXP = 2400,
+		GemChance = 1.00,
+		GemMult = 14.00,
+		Color = Color3.fromRGB(245, 182, 78),
+		RockMaterial = "Basalt",
+		VeinMaterial = "Neon",
+	},
+	CosmicStar = {
+		Type = "CosmicStar",
+		Label = "Cosmic Star",
+		BaseTitle = "Cosmic Star",
+		ShortTag = "STAR",
+		Symbol = "☀",
+		BaseHP = 20000,
+		HPMult = 45.0,
+		DrillReqMult = 1.0,
+		ValueMult = 32.0,
+		BaseXP = 6500,
+		GemChance = 1.00,
+		GemMult = 24.00,
+		Color = Color3.fromRGB(255, 208, 78),
+		RockMaterial = "Neon",
 		VeinMaterial = "Neon",
 	},
 	Aluminum = {

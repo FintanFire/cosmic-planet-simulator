@@ -895,46 +895,68 @@ function PlanetGenerator.BuildCelestialSunModel(sunVariant: string, diameter: nu
 	local m = Instance.new("Model")
 	m.Name = "Celestial_" .. sunVariant
 
-	-- Brilliant white-hot inner photosphere core
+	-- 1) Brilliant white-hot nuclear core
 	local core = createPart({
 		Name = "SunCore",
 		Shape = Enum.PartType.Ball,
-		Size = Vector3.new(diameter * 0.72, diameter * 0.72, diameter * 0.72),
+		Size = Vector3.new(diameter * 0.58, diameter * 0.58, diameter * 0.58),
 		CFrame = CFrame.identity,
-		Color = primaryColor:Lerp(Color3.fromRGB(255, 255, 245), 0.65),
+		Color = primaryColor:Lerp(Color3.fromRGB(255, 255, 248), 0.72),
 		Material = Enum.Material.Neon,
 		Parent = m,
 	})
 	m.PrimaryPart = core
 
-	-- Rich colored outer photosphere shell
+	-- 2) Glowing convective photosphere shell
 	createPart({
 		Name = "SunPhotosphere",
 		Shape = Enum.PartType.Ball,
-		Size = Vector3.new(diameter * 0.86, diameter * 0.86, diameter * 0.86),
+		Size = Vector3.new(diameter * 0.78, diameter * 0.78, diameter * 0.78),
 		CFrame = CFrame.identity,
 		Color = primaryColor,
 		Material = Enum.Material.Neon,
-		Transparency = 0.28,
+		Transparency = 0.14,
 		Parent = m,
 	})
 
-	-- Subtle soft outer chromosphere aura
+	-- 3) 12 Smooth Radial Solar Prominence Flares (organic plasma corona silhouette!)
+	local flareTint = primaryColor:Lerp(Color3.fromRGB(255, 232, 168), 0.35)
+	for f = 1, 12 do
+		local a = (f / 12) * math.pi * 2
+		local lat = math.sin(f * 2.3) * 0.62
+		local dir = Vector3.new(math.cos(a), lat, math.sin(a)).Unit
+		local flareW = diameter * (0.26 + (f % 3) * 0.04)
+		local flarePart = createPart({
+			Name = "SolarProminence_" .. f,
+			Shape = Enum.PartType.Block,
+			Size = Vector3.new(flareW, flareW * 0.55, flareW * 1.45),
+			CFrame = CFrame.lookAt(dir * (diameter * 0.38), dir * (diameter * 0.62)) * CFrame.Angles(math.rad(15 * (f % 2 == 0 and 1 or -1)), 0, a * 0.5),
+			Color = (f % 2 == 0) and flareTint or primaryColor,
+			Material = Enum.Material.Neon,
+			Transparency = 0.32,
+			Parent = m,
+		})
+		local sm = Instance.new("SpecialMesh")
+		sm.MeshType = Enum.MeshType.Sphere
+		sm.Parent = flarePart
+	end
+
+	-- 4) Soft outer chromosphere halo
 	createPart({
 		Name = "SunChromosphere",
 		Shape = Enum.PartType.Ball,
-		Size = Vector3.new(diameter * 1.04, diameter * 1.04, diameter * 1.04),
+		Size = Vector3.new(diameter * 0.96, diameter * 0.96, diameter * 0.96),
 		CFrame = CFrame.identity,
-		Color = primaryColor:Lerp(Color3.fromRGB(255, 210, 140), 0.25),
+		Color = primaryColor:Lerp(Color3.fromRGB(255, 224, 165), 0.30),
 		Material = Enum.Material.SmoothPlastic,
-		Transparency = 0.72,
+		Transparency = 0.78,
 		Parent = m,
 	})
 
-	-- Soft multi-ring radial BillboardGui corona glow (no blocky crossed rings!)
+	-- 5) 4-layer soft radial BillboardGui corona glow
 	local coronaBB = Instance.new("BillboardGui")
 	coronaBB.Name = "StarCoronaGlow"
-	coronaBB.Size = UDim2.new(diameter * 2.4, 0, diameter * 2.4, 0)
+	coronaBB.Size = UDim2.new(diameter * 2.5, 0, diameter * 2.5, 0)
 	coronaBB.AlwaysOnTop = false
 	coronaBB.LightInfluence = 0
 	coronaBB.MaxDistance = 30000
@@ -942,9 +964,10 @@ function PlanetGenerator.BuildCelestialSunModel(sunVariant: string, diameter: nu
 	coronaBB.Parent = core
 
 	for layer, spec in ipairs({
-		{ Scale = 1.0, Transp = 0.94, Tint = 0.1 },
-		{ Scale = 0.72, Transp = 0.90, Tint = 0.28 },
-		{ Scale = 0.48, Transp = 0.86, Tint = 0.52 },
+		{ Scale = 1.0, Transp = 0.95, Tint = 0.08 },
+		{ Scale = 0.78, Transp = 0.92, Tint = 0.22 },
+		{ Scale = 0.58, Transp = 0.89, Tint = 0.38 },
+		{ Scale = 0.40, Transp = 0.86, Tint = 0.58 },
 	}) do
 		local ring = Instance.new("Frame")
 		ring.Name = "CoronaLayer_" .. layer
@@ -962,8 +985,8 @@ function PlanetGenerator.BuildCelestialSunModel(sunVariant: string, diameter: nu
 
 	local l = Instance.new("PointLight")
 	l.Color = primaryColor
-	l.Brightness = 0.95
-	l.Range = math.min(60, diameter * 0.35)
+	l.Brightness = 1.15
+	l.Range = math.min(60, diameter * 0.38)
 	l.Shadows = false
 	l.Parent = core
 
@@ -2954,15 +2977,19 @@ function PlanetGenerator.HydrateClientPlanetModel(model: Model)
 				syncMeshAvail()
 			end
 		end
-	elseif bScale then
-		local lastScale = tonumber(model:GetAttribute("_LastHydratedScale")) or (spawnBotScale or bScale)
-		if math.abs(bScale - lastScale) > 0.01 then
-			local baseMeshSize = existingMesh:GetAttribute("_BaseMeshSize")
-			local meshBaseR = tonumber(existingMesh:GetAttribute("_BaseRadius")) or baseRadius
-			if typeof(baseMeshSize) == "Vector3" and meshBaseR > 0.1 then
-				existingMesh.Size = (baseMeshSize :: Vector3) * (liveRadius / meshBaseR)
+	elseif existingMesh then
+		-- Always keep client-only EditableMesh locked to server-replicated PlanetCore CFrame (fixes invisible rival players!)
+		existingMesh.CFrame = core.CFrame
+		if bScale then
+			local lastScale = tonumber(model:GetAttribute("_LastHydratedScale")) or (spawnBotScale or bScale)
+			if math.abs(bScale - lastScale) > 0.01 then
+				local baseMeshSize = existingMesh:GetAttribute("_BaseMeshSize")
+				local meshBaseR = tonumber(existingMesh:GetAttribute("_BaseRadius")) or baseRadius
+				if typeof(baseMeshSize) == "Vector3" and meshBaseR > 0.1 then
+					existingMesh.Size = (baseMeshSize :: Vector3) * (liveRadius / meshBaseR)
+				end
+				model:SetAttribute("_LastHydratedScale", bScale)
 			end
-			model:SetAttribute("_LastHydratedScale", bScale)
 		end
 	end
 end

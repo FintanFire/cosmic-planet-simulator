@@ -73,6 +73,7 @@ local extraRemotes = {
 	KillFeed = makeRemoteEvent("KillFeed"),
 	BossTelegraphFX = makeRemoteEvent("BossTelegraphFX"),
 	DamageTickFX = makeRemoteEvent("DamageTickFX"),
+	CelestialShatterFX = makeRemoteEvent("CelestialShatterFX"),
 	ActivateOverdrive = makeRemoteEvent("ActivateOverdrive"),
 	ApplyBuildPreset = makeRemoteEvent("ApplyBuildPreset"),
 	ServerBoostSync = makeRemoteEvent("ServerBoostSync"),
@@ -2349,28 +2350,45 @@ local function applyPvPDamage(
 			return dmg, false
 		end
 
+		-- Grand celestial shatter VFX on victim planet destruction!
+		extraRemotes.CelestialShatterFX:FireAllClients({
+			Pos = vState.PlanetPosition,
+			Radius = 18 * getPlanetScaleFactor(vState),
+			Kind = "Planet",
+			PrimaryColor = Color3.fromRGB(255, 118, 68),
+			SecondaryColor = Color3.fromRGB(95, 215, 255),
+		})
+
+		-- Exact Diep.io Death Respawn Formula: floor(lv / 2) capped at Lv.22 (Core Preserver: floor(lv * 0.65) capped at Lv.30)
 		local gpVictim = extraModules.Store.GetGamepassMultipliers(vState)
-		local keepRatio = gpVictim.KeepLevel and 0.65 or 0.25
+		local keptLvl = PlanetConfig.GetDiepRespawnLevel(victimLvl, gpVictim.KeepLevel == true)
 		local dropNote = ""
 		if victimLvl > 1 then
-			local keptLvl = math.max(1, math.floor(victimLvl * keepRatio))
-			if keptLvl < victimLvl then
-				vState.Level = keptLvl
-				vState.XP = 0
-				vState.XPToNextLevel = PlanetConfig.GetXPForLevel(keptLvl)
-				for statKey in pairs(vState.PlanetUpgrades) do
-					vState.PlanetUpgrades[statKey] = 0
-				end
-				local earnedPts = 0
-				for lv = 2, keptLvl do
-					earnedPts += PlanetConfig.GetStatPointsForLevelUp(lv)
-				end
-				vState.UpgradePoints = earnedPts
-				recalculateRates(victim, vState)
-				dropNote = gpVictim.KeepLevel
-					and string.format(" (Core Preserver saved Lv.%d!)", keptLvl)
-					or string.format(" (Dropped Lv.%d -> Lv.%d)", victimLvl, keptLvl)
+			vState.Level = keptLvl
+			vState.XP = 0
+			vState.XPToNextLevel = PlanetConfig.GetXPForLevel(keptLvl)
+			for statKey in pairs(vState.PlanetUpgrades) do
+				vState.PlanetUpgrades[statKey] = 0
 			end
+			local earnedPts = 0
+			for lv = 2, keptLvl do
+				earnedPts += PlanetConfig.GetStatPointsForLevelUp(lv)
+			end
+			vState.UpgradePoints = earnedPts
+			-- Reset main path drone to BasicDrone so player can pick a brand new Class Path (keeping extra hatched companions)
+			vState.DronePathClassId = "BasicDrone"
+			if type(vState.Companions) == "table" then
+				for _, comp in ipairs(vState.Companions) do
+					if comp.Uid == "Drone_PathMain" then
+						comp.Id = "BasicDrone"
+						break
+					end
+				end
+			end
+			recalculateRates(victim, vState)
+			dropNote = gpVictim.KeepLevel
+				and string.format(" (Core Preserver saved Lv.%d & %d Free Stat Pts — re-allocate in [Q]!)", keptLvl, earnedPts)
+				or string.format(" (Retained Lv.%d & %d Free Stat Pts — re-allocate in [Q]!)", keptLvl, earnedPts)
 		end
 
 		returnPlayerToHub(
@@ -2460,15 +2478,35 @@ local function applyDamageToNode(
 		cleanupBombsOnDestroyedTarget(state, targetModel)
 		awardDestroyedNodeLoot(player, state, targetModel, targetRoot)
 
-		if targetModel:GetAttribute("IsBreakablePlanet") == true then
+		if targetModel:GetAttribute("IsDestructibleStar") == true then
+			local sTitle = tostring(targetModel:GetAttribute("NodeTitle") or "Cosmic Star")
+			local sRad = tonumber(targetModel:GetAttribute("StarRadius")) or 140
+			local sCol = typeof(targetModel:GetAttribute("StarColor")) == "Color3" and (targetModel:GetAttribute("StarColor") :: Color3) or Color3.fromRGB(255, 195, 75)
+			NotificationEvent:FireAllClients(
+				string.format("🌟 SUPERNOVA! %s DESTROYED %s for massive Ore, Gems & XP!", player.DisplayName, sTitle),
+				Color3.fromRGB(255, 224, 96)
+			)
+			extraRemotes.CelestialShatterFX:FireAllClients({
+				Pos = targetRoot.Position,
+				Radius = sRad,
+				Kind = "Star",
+				PrimaryColor = sCol,
+				SecondaryColor = Color3.fromRGB(255, 250, 225),
+			})
+		elseif targetModel:GetAttribute("IsBreakablePlanet") == true then
 			local bTitle = tostring(targetModel:GetAttribute("NodeTitle") or "Rogue Planet")
+			local pCol = typeof(targetModel:GetAttribute("PrimaryColor")) == "Color3" and (targetModel:GetAttribute("PrimaryColor") :: Color3) or Color3.fromRGB(255, 180, 68)
 			NotificationEvent:FireAllClients(
 				string.format("💥 %s shattered %s for massive Ore, Gems & XP!", player.DisplayName, bTitle),
 				Color3.fromRGB(255, 212, 92)
 			)
-			if extraRemotes and extraRemotes.SoundCue then
-				extraRemotes.SoundCue:FireAllClients("ExplosionBig", 0.9)
-			end
+			extraRemotes.CelestialShatterFX:FireAllClients({
+				Pos = targetRoot.Position,
+				Radius = math.max(24, targetRoot.Size.X * 0.5),
+				Kind = "Planet",
+				PrimaryColor = pCol,
+				SecondaryColor = Color3.fromRGB(110, 215, 255),
+			})
 		end
 
 		local savedModel = targetModel
@@ -2499,7 +2537,8 @@ local function findAvailableNodesInRadius(center: Vector3, radius: number, exclu
 					local r = collectible.PrimaryPart
 					if r and r:GetAttribute("Available") == true then
 						local d = (r.Position - center).Magnitude
-						local surfDist = math.max(0, d - r.Size.X * 0.45)
+						local bodyRad = math.max(r.Size.X * 0.5, tonumber(collectible:GetAttribute("StarRadius")) or 0)
+						local surfDist = math.max(0, d - bodyRad)
 						if surfDist <= radius then
 							table.insert(results, { Model = collectible, Root = r, Dist = surfDist })
 						end
@@ -4498,6 +4537,35 @@ task.spawn(function()
 							state.LastRamTime = now
 							extraModules.Boss.ApplyDamage(player, bodyDmg)
 							applyPvPDamage(nil, nil, player, 46, activeBoss.Name, activeBoss.Position, true, activeBoss.Model, 125)
+						end
+					end
+
+					-- Heavy Solar Corona Burn Contact Damage (flying into Destructible Cosmic Stars!)
+					if state.InSpaceArena and (now - ((state :: any).LastStarBurnTime or 0)) >= 0.45 then
+						local starsChunk = nodesFolder:FindFirstChild("SpaceChunk_CosmicStars")
+						if starsChunk then
+							for _, starModel in ipairs(starsChunk:GetChildren()) do
+								if starModel:IsA("Model") and starModel:GetAttribute("Available") == true then
+									local sRoot = starModel.PrimaryPart
+									local starRad = tonumber(starModel:GetAttribute("StarRadius")) or 100
+									if sRoot and (state.PlanetPosition - sRoot.Position).Magnitude <= (starRad * 1.15 + planetRad) then
+										local sAny = state :: any
+										sAny.LastStarBurnTime = now
+										local burnDmg = math.max(24, math.floor((state.MaxHP or 150) * 0.18))
+										local starName = tostring(starModel:GetAttribute("NodeTitle") or "Cosmic Star")
+										if (now - (sAny.LastStarWarnTime or 0)) >= 2.5 then
+											sAny.LastStarWarnTime = now
+											NotificationEvent:FireClient(
+												player,
+												"🔥 SOLAR CORONA BURN! Pull back from the star!",
+												Color3.fromRGB(255, 118, 42)
+											)
+										end
+										applyPvPDamage(nil, nil, player, burnDmg, starName .. " (Solar Burn)", sRoot.Position, true, nil, 135)
+										break
+									end
+								end
+							end
 						end
 					end
 				end
