@@ -4528,20 +4528,50 @@ do
 	compassLbl.ZIndex = 7
 	compassLbl.Parent = compassPill
 
-	-- 4) World Boss Warning / Live HP Bar (Top-Center below Compass)
+	-- 4) World Boss Warning / Live HP Bar (Top-Center below Compass — Two-Row Layout, Zero Clipping!)
 	local bossBar = Instance.new("Frame")
 	bossBar.Name = "WorldBossEventBar"
-	bossBar.Size = UDim2.new(0, 386, 0, 34)
+	bossBar.Size = UDim2.new(0, 420, 0, 46)
 	bossBar.AnchorPoint = Vector2.new(0.5, 0)
-	bossBar.Position = UDim2.new(0.5, 0, 0, 74)
+	bossBar.Position = UDim2.new(0.5, 0, 0, 70)
 	bossBar.Visible = false
 	bossBar.ZIndex = 6
 	bossBar.Parent = inGameHUD
 	UITheme.StyleSlatePanel(bossBar, 10)
 
+	local bossNameLbl = Instance.new("TextLabel")
+	bossNameLbl.Name = "BossNameLabel"
+	bossNameLbl.Size = UDim2.new(0.56, -10, 0, 17)
+	bossNameLbl.Position = UDim2.new(0, 10, 0, 3)
+	bossNameLbl.BackgroundTransparency = 1
+	bossNameLbl.Text = "☠️ COSMIC BOSS"
+	bossNameLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+	bossNameLbl.Font = Enum.Font.GothamBlack
+	bossNameLbl.TextSize = 11
+	bossNameLbl.TextXAlignment = Enum.TextXAlignment.Left
+	bossNameLbl.TextTruncate = Enum.TextTruncate.AtEnd
+	bossNameLbl.ZIndex = 9
+	bossNameLbl.Parent = bossBar
+	addTextStroke(bossNameLbl, 1.4, UITheme.Outline)
+
+	local bossStatusLbl = Instance.new("TextLabel")
+	bossStatusLbl.Name = "BossStatusLabel"
+	bossStatusLbl.Size = UDim2.new(0.44, -10, 0, 17)
+	bossStatusLbl.Position = UDim2.new(0.56, 0, 0, 3)
+	bossStatusLbl.BackgroundTransparency = 1
+	bossStatusLbl.Text = ""
+	bossStatusLbl.TextColor3 = Color3.fromRGB(115, 232, 255)
+	bossStatusLbl.Font = Enum.Font.GothamBlack
+	bossStatusLbl.TextSize = 10
+	bossStatusLbl.TextXAlignment = Enum.TextXAlignment.Right
+	bossStatusLbl.TextTruncate = Enum.TextTruncate.AtEnd
+	bossStatusLbl.ZIndex = 9
+	bossStatusLbl.Parent = bossBar
+	addTextStroke(bossStatusLbl, 1.3, UITheme.Outline)
+
 	local bossFillBg = Instance.new("Frame")
-	bossFillBg.Size = UDim2.new(1, -10, 1, -10)
-	bossFillBg.Position = UDim2.new(0, 5, 0, 5)
+	bossFillBg.Size = UDim2.new(1, -20, 0, 17)
+	bossFillBg.Position = UDim2.new(0, 10, 0, 23)
 	bossFillBg.BackgroundColor3 = UITheme.InsetBg
 	bossFillBg.ZIndex = 7
 	bossFillBg.Parent = bossBar
@@ -4555,15 +4585,77 @@ do
 	addCorner(bossFill, 7)
 
 	local bossText = Instance.new("TextLabel")
-	bossText.Size = UDim2.fromScale(1, 1)
+	bossText.Size = UDim2.new(1, -12, 1, 0)
+	bossText.Position = UDim2.new(0, 6, 0, 0)
 	bossText.BackgroundTransparency = 1
-	bossText.Text = "☠️ COSMIC BOSS"
+	bossText.Text = ""
 	bossText.TextColor3 = Color3.fromRGB(255, 255, 255)
 	bossText.Font = Enum.Font.GothamBlack
-	bossText.TextSize = 11
+	bossText.TextSize = 10
+	bossText.TextTruncate = Enum.TextTruncate.AtEnd
 	bossText.ZIndex = 9
-	bossText.Parent = bossBar
-	addTextStroke(bossText, 1.5, UITheme.Outline)
+	bossText.Parent = bossFillBg
+	addTextStroke(bossText, 1.4, UITheme.Outline)
+
+	-- 4B) Subtle Auto-Fading Ambient Cosmic Sky Event Whisper Pill (Zero Audio Spam!)
+	local whisperPill = Instance.new("Frame")
+	whisperPill.Name = "CosmicEventWhisper"
+	whisperPill.Size = UDim2.new(0, 290, 0, 24)
+	whisperPill.AnchorPoint = Vector2.new(0.5, 0)
+	whisperPill.Position = UDim2.new(0.5, 0, 0, 126)
+	whisperPill.BackgroundColor3 = Color3.fromRGB(12, 18, 34)
+	whisperPill.BackgroundTransparency = 1
+	whisperPill.BorderSizePixel = 0
+	whisperPill.Visible = false
+	whisperPill.ZIndex = 6
+	whisperPill.Parent = inGameHUD
+	addCorner(whisperPill, 12)
+	local whisperStroke = addBorderStroke(whisperPill, Color3.fromRGB(145, 215, 255), 1.1)
+	whisperStroke.Transparency = 1
+
+	local whisperLbl = Instance.new("TextLabel")
+	whisperLbl.Size = UDim2.new(1, -18, 1, 0)
+	whisperLbl.Position = UDim2.new(0, 9, 0, 0)
+	whisperLbl.BackgroundTransparency = 1
+	whisperLbl.Text = ""
+	whisperLbl.TextColor3 = Color3.fromRGB(232, 244, 255)
+	whisperLbl.TextTransparency = 1
+	whisperLbl.Font = Enum.Font.GothamBold
+	whisperLbl.TextSize = 10
+	whisperLbl.TextTruncate = Enum.TextTruncate.AtEnd
+	whisperLbl.ZIndex = 7
+	whisperLbl.Parent = whisperPill
+
+	local whisperSeq = 0
+	diepHUD.ShowCosmicWhisper = function(text: string, accent: Color3)
+		whisperSeq += 1
+		local mySeq = whisperSeq
+		whisperLbl.Text = text
+		whisperStroke.Color = accent
+		whisperLbl.TextColor3 = accent:Lerp(Color3.fromRGB(245, 250, 255), 0.55)
+		whisperPill.Visible = true
+		whisperPill.BackgroundTransparency = 1
+		whisperStroke.Transparency = 1
+		whisperLbl.TextTransparency = 1
+
+		TweenService:Create(whisperPill, TweenInfo.new(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.24 }):Play()
+		TweenService:Create(whisperStroke, TweenInfo.new(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Transparency = 0.35 }):Play()
+		TweenService:Create(whisperLbl, TweenInfo.new(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { TextTransparency = 0 }):Play()
+
+		task.delay(4.0, function()
+			if mySeq ~= whisperSeq then
+				return
+			end
+			TweenService:Create(whisperPill, TweenInfo.new(1.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { BackgroundTransparency = 1 }):Play()
+			TweenService:Create(whisperStroke, TweenInfo.new(1.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Transparency = 1 }):Play()
+			TweenService:Create(whisperLbl, TweenInfo.new(1.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { TextTransparency = 1 }):Play()
+			task.delay(1.25, function()
+				if mySeq == whisperSeq then
+					whisperPill.Visible = false
+				end
+			end)
+		end)
+	end
 
 	-- 5) Symmetrical Mining Combo Streak Badge (Right of Bottom HP Bar)
 	local comboBadge = Instance.new("Frame")
@@ -4815,7 +4907,10 @@ do
 			if bState.Phase == "Warning" then
 				bossFill.Size = UDim2.fromScale(1, 1)
 				bossFill.BackgroundColor3 = Color3.fromRGB(245, 165, 45)
-				bossText.Text = string.format("⚠️ %s ARRIVING AT CENTER NEST IN %ds!", tostring(bState.BossName or "BOSS"), tonumber(bState.Countdown) or 0)
+				bossNameLbl.Text = "⚠️ " .. string.upper(tostring(bState.BossName or "WORLD BOSS"))
+				bossStatusLbl.Text = string.format("ARRIVING IN %ds", tonumber(bState.Countdown) or 0)
+				bossStatusLbl.TextColor3 = Color3.fromRGB(255, 214, 92)
+				bossText.Text = "CENTER NEST • PREPARE FOR BATTLE"
 			else
 				local hp = tonumber(bState.HP) or 0
 				local maxHP = math.max(1, tonumber(bState.MaxHP) or 1)
@@ -4826,18 +4921,17 @@ do
 				bossFill.BackgroundColor3 = Color3.fromRGB(228, 62, 68)
 				local alivePy = tonumber(bState.AlivePylons) or 0
 				local totalPy = math.max(1, tonumber(bState.TotalPylons) or 6)
-				local pyTxt = (alivePy > 0)
-					and string.format("🛡️ %d/%d PYLONS", alivePy, totalPy)
-					or "🔥 SHIELD BROKEN (+35% DMG!)"
-				bossText.Text = string.format(
-					"☠️ %s • %s • %s/%s HP • DMG: %s (%dm)",
-					tostring(bState.BossName or "WORLD BOSS"),
-					pyTxt,
-					PlanetConfig.FormatNumber(hp),
-					PlanetConfig.FormatNumber(maxHP),
-					PlanetConfig.FormatNumber(myDmg),
-					distM
-				)
+				bossNameLbl.Text = "☠️ " .. string.upper(tostring(bState.BossName or "WORLD BOSS"))
+				if alivePy > 0 then
+					bossStatusLbl.Text = string.format("🛡️ %d/%d • %dm", alivePy, totalPy, distM)
+					bossStatusLbl.TextColor3 = Color3.fromRGB(108, 232, 255)
+				else
+					bossStatusLbl.Text = string.format("🔥 SHIELD DOWN • %dm", distM)
+					bossStatusLbl.TextColor3 = Color3.fromRGB(255, 188, 72)
+				end
+				bossText.Text = (myDmg > 0)
+					and string.format("%s / %s HP  •  YOU: %s", PlanetConfig.FormatNumber(hp), PlanetConfig.FormatNumber(maxHP), PlanetConfig.FormatNumber(myDmg))
+					or string.format("%s / %s HP", PlanetConfig.FormatNumber(hp), PlanetConfig.FormatNumber(maxHP))
 			end
 		end
 
@@ -4870,7 +4964,7 @@ do
 		end
 
 		if diepToggleBtn and diepEvoPanel then
-			local topOffset = showBoss and 114 or 76
+			local topOffset = showBoss and 122 or 76
 			diepToggleBtn.Position = UDim2.new(0.5, 0, 0, topOffset)
 			diepEvoPanel.Position = UDim2.new(0.5, 0, 0, topOffset + 4)
 		end
@@ -7957,6 +8051,582 @@ diepHUD.SpawnDistantComet = function(anchorPos: Vector3)
 	end)
 end
 
+-- Ambient Serene Cosmic Sky Phenomena (Zero audio spam, non-overstimulating, camera-biased forward upper arc!)
+local COSMIC_EVENT_KINDS = { "MeteorShower", "GrandComet", "DistantSupernova", "CosmicAurora", "StardustRiver" }
+local lastCosmicEventKind = ""
+
+local function getSkyFrameBasis(): (Vector3, Vector3)
+	local cam = Workspace.CurrentCamera
+	local fwd = (cam and cam.CFrame.LookVector) or Vector3.new(0, 0, -1)
+	local flatFwd = Vector3.new(fwd.X, 0, fwd.Z)
+	if flatFwd.Magnitude < 0.05 then
+		flatFwd = Vector3.new(0, 0, -1)
+	else
+		flatFwd = flatFwd.Unit
+	end
+	local right = flatFwd:Cross(Vector3.yAxis)
+	if right.Magnitude < 0.05 then
+		right = Vector3.xAxis
+	else
+		right = right.Unit
+	end
+	return flatFwd, right
+end
+
+local function makeSkyAnchor(name: string, pos: Vector3): Part
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Size = Vector3.new(1, 1, 1)
+	p.Transparency = 1
+	p.Anchored = true
+	p.CanCollide = false
+	p.CastShadow = false
+	p.CFrame = CFrame.new(pos)
+	p.Parent = beamFXFolder
+	return p
+end
+
+diepHUD.TriggerCosmicSkyEvent = function(anchorPos: Vector3, forcedKind: string?)
+	local kind = forcedKind
+	if not kind or kind == "" then
+		local candidates: { string } = {}
+		for _, k in ipairs(COSMIC_EVENT_KINDS) do
+			if k ~= lastCosmicEventKind then
+				table.insert(candidates, k)
+			end
+		end
+		kind = candidates[math.random(1, #candidates)]
+	end
+	lastCosmicEventKind = kind
+	local flatFwd, right = getSkyFrameBasis()
+
+	if kind == "MeteorShower" then
+		if diepHUD.ShowCosmicWhisper then
+			diepHUD.ShowCosmicWhisper("✨ Celestial Meteor Shower", Color3.fromRGB(165, 224, 255))
+		end
+		local palettes = {
+			{ Color3.fromRGB(250, 252, 255), Color3.fromRGB(145, 215, 255) },
+			{ Color3.fromRGB(255, 244, 214), Color3.fromRGB(255, 198, 128) },
+			{ Color3.fromRGB(220, 246, 255), Color3.fromRGB(110, 198, 255) },
+		}
+		local showerDir = (right * 0.86 + Vector3.new(0, -0.44, 0) + flatFwd * 0.24).Unit
+		for i = 1, 15 do
+			local delaySec = (i - 1) * (0.45 + math.random() * 0.35)
+			task.delay(delaySec, function()
+				local dist = math.random(520, 920)
+				local lateral = math.random(-560, 560)
+				local elev = math.random(170, 420)
+				local startPos = anchorPos + flatFwd * dist + right * lateral + Vector3.new(0, elev, 0)
+				local travelLen = math.random(760, 1080)
+				local dur = 1.6 + math.random() * 0.9
+				local pal = palettes[math.random(1, #palettes)]
+
+				local m = Instance.new("Part")
+				m.Name = "SkyMeteor_" .. i
+				m.Shape = Enum.PartType.Ball
+				local sz = 2.0 + math.random() * 2.0
+				m.Size = Vector3.new(sz, sz, sz)
+				m.Color = pal[1]
+				m.Material = Enum.Material.Neon
+				m.Anchored = true
+				m.CanCollide = false
+				m.CastShadow = false
+				m.CFrame = CFrame.new(startPos)
+				m.Parent = beamFXFolder
+
+				local a0 = Instance.new("Attachment", m)
+				a0.Position = Vector3.new(0, sz * 0.45, 0)
+				local a1 = Instance.new("Attachment", m)
+				a1.Position = Vector3.new(0, -sz * 0.45, 0)
+				local tr = Instance.new("Trail")
+				tr.Attachment0 = a0
+				tr.Attachment1 = a1
+				tr.Lifetime = 1.15
+				tr.LightEmission = 1
+				tr.FaceCamera = true
+				tr.Color = ColorSequence.new(pal[1], pal[2])
+				tr.Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.08),
+					NumberSequenceKeypoint.new(0.45, 0.35),
+					NumberSequenceKeypoint.new(1, 1),
+				})
+				tr.WidthScale = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 1.0),
+					NumberSequenceKeypoint.new(1, 0.05),
+				})
+				tr.Parent = m
+
+				local pe = Instance.new("ParticleEmitter")
+				pe.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+				pe.Color = ColorSequence.new(pal[1], pal[2])
+				pe.LightEmission = 1
+				pe.Size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, sz * 0.9),
+					NumberSequenceKeypoint.new(1, 0),
+				})
+				pe.Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.25),
+					NumberSequenceKeypoint.new(1, 1),
+				})
+				pe.Speed = NumberRange.new(2, 8)
+				pe.Lifetime = NumberRange.new(0.45, 0.9)
+				pe.Rate = 18
+				pe.Parent = m
+
+				TweenService:Create(m, TweenInfo.new(dur, Enum.EasingStyle.Linear), { CFrame = CFrame.new(startPos + showerDir * travelLen) }):Play()
+				task.delay(dur + 0.1, function()
+					if pe and pe.Parent then
+						pe.Enabled = false
+					end
+				end)
+				task.delay(dur + 1.4, function()
+					if m and m.Parent then
+						m:Destroy()
+					end
+				end)
+			end)
+		end
+
+	elseif kind == "GrandComet" then
+		if diepHUD.ShowCosmicWhisper then
+			diepHUD.ShowCosmicWhisper("☄️ Passing Comet", Color3.fromRGB(115, 228, 255))
+		end
+		local sideSign = (math.random(1, 2) == 1) and 1 or -1
+		local fwdDist = math.random(750, 1050)
+		local startPos = anchorPos + flatFwd * fwdDist - right * (960 * sideSign) + Vector3.new(0, math.random(210, 340), 0)
+		local endPos = anchorPos + flatFwd * (fwdDist + 160) + right * (980 * sideSign) + Vector3.new(0, math.random(60, 180), 0)
+		local dur = 18.0
+
+		local nuc = Instance.new("Part")
+		nuc.Name = "GrandCometNucleus"
+		nuc.Shape = Enum.PartType.Ball
+		nuc.Size = Vector3.new(9, 9, 9)
+		nuc.Color = Color3.fromRGB(235, 250, 255)
+		nuc.Material = Enum.Material.Neon
+		nuc.Anchored = true
+		nuc.CanCollide = false
+		nuc.CastShadow = false
+		nuc.CFrame = CFrame.new(startPos)
+		nuc.Parent = beamFXFolder
+
+		-- Feathered Coma Halo + Subtle Horizontal Glint
+		local comaBB = Instance.new("BillboardGui")
+		comaBB.Size = UDim2.new(96, 0, 96, 0)
+		comaBB.AlwaysOnTop = false
+		comaBB.LightInfluence = 0
+		comaBB.MaxDistance = 12000
+		comaBB.Adornee = nuc
+		comaBB.Parent = nuc
+
+		local comaImg = Instance.new("ImageLabel")
+		comaImg.Size = UDim2.fromScale(1, 1)
+		comaImg.BackgroundTransparency = 1
+		comaImg.Image = "rbxasset://textures/particles/sparkles_main.dds"
+		comaImg.ImageColor3 = Color3.fromRGB(145, 232, 255)
+		comaImg.ImageTransparency = 0.25
+		comaImg.Parent = comaBB
+
+		local glintBB = Instance.new("BillboardGui")
+		glintBB.Size = UDim2.new(135, 0, 7, 0)
+		glintBB.AlwaysOnTop = false
+		glintBB.LightInfluence = 0
+		glintBB.MaxDistance = 12000
+		glintBB.Adornee = nuc
+		glintBB.Parent = nuc
+
+		local glintBar = Instance.new("Frame")
+		glintBar.Size = UDim2.fromScale(1, 0.55)
+		glintBar.AnchorPoint = Vector2.new(0.5, 0.5)
+		glintBar.Position = UDim2.fromScale(0.5, 0.5)
+		glintBar.BorderSizePixel = 0
+		glintBar.BackgroundColor3 = Color3.fromRGB(220, 248, 255)
+		glintBar.Parent = glintBB
+		local gGrad = Instance.new("UIGradient")
+		gGrad.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.32, 0.72),
+			NumberSequenceKeypoint.new(0.5, 0.22),
+			NumberSequenceKeypoint.new(0.68, 0.72),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		gGrad.Parent = glintBar
+
+		-- Straight Electric-Cyan Ion Tail
+		local ia0 = Instance.new("Attachment", nuc)
+		ia0.Position = Vector3.new(0, 4.2, 0)
+		local ia1 = Instance.new("Attachment", nuc)
+		ia1.Position = Vector3.new(0, -4.2, 0)
+		local ionTrail = Instance.new("Trail")
+		ionTrail.Attachment0 = ia0
+		ionTrail.Attachment1 = ia1
+		ionTrail.Lifetime = 2.8
+		ionTrail.LightEmission = 1
+		ionTrail.FaceCamera = true
+		ionTrail.Color = ColorSequence.new(Color3.fromRGB(165, 242, 255), Color3.fromRGB(58, 165, 255))
+		ionTrail.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.14),
+			NumberSequenceKeypoint.new(0.55, 0.48),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		ionTrail.WidthScale = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1.0),
+			NumberSequenceKeypoint.new(1, 0.18),
+		})
+		ionTrail.Parent = nuc
+
+		-- Soft Silver-Gold Dust Tail
+		local dust = Instance.new("ParticleEmitter")
+		dust.Texture = "rbxasset://textures/particles/smoke_main.dds"
+		dust.Color = ColorSequence.new(Color3.fromRGB(240, 236, 224), Color3.fromRGB(185, 214, 245))
+		dust.LightEmission = 0.65
+		dust.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 10),
+			NumberSequenceKeypoint.new(0.5, 24),
+			NumberSequenceKeypoint.new(1, 36),
+		})
+		dust.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.62),
+			NumberSequenceKeypoint.new(0.6, 0.84),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		dust.Speed = NumberRange.new(2, 7)
+		dust.SpreadAngle = Vector2.new(18, 18)
+		dust.Lifetime = NumberRange.new(2.2, 3.2)
+		dust.Rate = 22
+		dust.Parent = nuc
+
+		TweenService:Create(nuc, TweenInfo.new(dur, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), { CFrame = CFrame.new(endPos) }):Play()
+		task.delay(dur - 0.5, function()
+			if dust and dust.Parent then
+				dust.Enabled = false
+			end
+			if comaImg and comaImg.Parent then
+				TweenService:Create(comaImg, TweenInfo.new(1.5), { ImageTransparency = 1 }):Play()
+			end
+			if glintBar and glintBar.Parent then
+				TweenService:Create(glintBar, TweenInfo.new(1.5), { BackgroundTransparency = 1 }):Play()
+			end
+			if nuc and nuc.Parent then
+				TweenService:Create(nuc, TweenInfo.new(1.5), { Transparency = 1 }):Play()
+			end
+		end)
+		task.delay(dur + 3.5, function()
+			if nuc and nuc.Parent then
+				nuc:Destroy()
+			end
+		end)
+
+	elseif kind == "DistantSupernova" then
+		local palettes = {
+			{ Name = "Gold-Amber", Core = Color3.fromRGB(255, 244, 198), Mid = Color3.fromRGB(255, 178, 86), Nebula = Color3.fromRGB(214, 118, 64) },
+			{ Name = "Sapphire-Cyan", Core = Color3.fromRGB(228, 248, 255), Mid = Color3.fromRGB(96, 202, 255), Nebula = Color3.fromRGB(48, 108, 224) },
+			{ Name = "Rose-Violet", Core = Color3.fromRGB(255, 228, 248), Mid = Color3.fromRGB(226, 128, 255), Nebula = Color3.fromRGB(132, 62, 198) },
+			{ Name = "Emerald-Teal", Core = Color3.fromRGB(224, 255, 244), Mid = Color3.fromRGB(92, 238, 196), Nebula = Color3.fromRGB(36, 148, 142) },
+		}
+		local pal = palettes[math.random(1, #palettes)]
+		if diepHUD.ShowCosmicWhisper then
+			diepHUD.ShowCosmicWhisper("🌟 Distant Supernova", pal.Mid)
+		end
+
+		local dist = math.random(1550, 2150)
+		local lateral = math.random(-760, 760)
+		local elev = math.random(240, 620)
+		local snPos = anchorPos + flatFwd * dist + right * lateral + Vector3.new(0, elev, 0)
+		local snAnchor = makeSkyAnchor("DistantSupernovaAnchor", snPos)
+
+		-- Central Soft Halo + Thin Horizontal Anamorphic Flare (never blinding!)
+		local haloBB = Instance.new("BillboardGui")
+		haloBB.Size = UDim2.new(36, 0, 36, 0)
+		haloBB.AlwaysOnTop = false
+		haloBB.LightInfluence = 0
+		haloBB.MaxDistance = 24000
+		haloBB.Adornee = snAnchor
+		haloBB.Parent = snAnchor
+
+		local haloImg = Instance.new("ImageLabel")
+		haloImg.Size = UDim2.fromScale(1, 1)
+		haloImg.BackgroundTransparency = 1
+		haloImg.Image = "rbxasset://textures/particles/sparkles_main.dds"
+		haloImg.ImageColor3 = pal.Core
+		haloImg.ImageTransparency = 0.85
+		haloImg.Parent = haloBB
+
+		local flareBB = Instance.new("BillboardGui")
+		flareBB.Size = UDim2.new(40, 0, 6, 0)
+		flareBB.AlwaysOnTop = false
+		flareBB.LightInfluence = 0
+		flareBB.MaxDistance = 24000
+		flareBB.Adornee = snAnchor
+		flareBB.Parent = snAnchor
+
+		local flareFrame = Instance.new("Frame")
+		flareFrame.Size = UDim2.fromScale(1, 0.55)
+		flareFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+		flareFrame.Position = UDim2.fromScale(0.5, 0.5)
+		flareFrame.BorderSizePixel = 0
+		flareFrame.BackgroundColor3 = pal.Core
+		flareFrame.BackgroundTransparency = 0.9
+		flareFrame.Parent = flareBB
+		local fGrad = Instance.new("UIGradient")
+		fGrad.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.28, 0.72),
+			NumberSequenceKeypoint.new(0.5, 0.16),
+			NumberSequenceKeypoint.new(0.72, 0.72),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		fGrad.Parent = flareFrame
+
+		-- Phase 1 (0–2.5s): Swell gently to radiant supernova peak
+		TweenService:Create(haloBB, TweenInfo.new(2.5, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), { Size = UDim2.new(340, 0, 340, 0) }):Play()
+		TweenService:Create(haloImg, TweenInfo.new(2.5, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), { ImageTransparency = 0.25 }):Play()
+		TweenService:Create(flareBB, TweenInfo.new(2.5, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), { Size = UDim2.new(760, 0, 20, 0) }):Play()
+		TweenService:Create(flareFrame, TweenInfo.new(2.5, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), { BackgroundTransparency = 0.22 }):Play()
+
+		-- Phase 2 (2.5–9s): Thin expanding shockwave ring + slow-motion stardust while core dims to twinkling pulsar
+		task.delay(2.5, function()
+			if not snAnchor.Parent then
+				return
+			end
+			TweenService:Create(haloBB, TweenInfo.new(6.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(58, 0, 58, 0) }):Play()
+			TweenService:Create(haloImg, TweenInfo.new(6.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { ImageTransparency = 0.58 }):Play()
+			TweenService:Create(flareBB, TweenInfo.new(5.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(140, 0, 5, 0) }):Play()
+			TweenService:Create(flareFrame, TweenInfo.new(5.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 0.72 }):Play()
+
+			local ringBB = Instance.new("BillboardGui")
+			ringBB.Size = UDim2.new(80, 0, 80, 0)
+			ringBB.AlwaysOnTop = false
+			ringBB.LightInfluence = 0
+			ringBB.MaxDistance = 24000
+			ringBB.Adornee = snAnchor
+			ringBB.Parent = snAnchor
+
+			local ringFrame = Instance.new("Frame")
+			ringFrame.Size = UDim2.fromScale(1, 1)
+			ringFrame.BackgroundTransparency = 1
+			ringFrame.Parent = ringBB
+			addCorner(ringFrame, 999)
+			local ringStroke = Instance.new("UIStroke")
+			ringStroke.Color = pal.Mid
+			ringStroke.Thickness = 4
+			ringStroke.Transparency = 0.35
+			ringStroke.Parent = ringFrame
+
+			TweenService:Create(ringBB, TweenInfo.new(6.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.new(980, 0, 980, 0) }):Play()
+			TweenService:Create(ringStroke, TweenInfo.new(6.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Thickness = 1.5, Transparency = 1 }):Play()
+
+			local dustPE = Instance.new("ParticleEmitter")
+			dustPE.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+			dustPE.Color = ColorSequence.new(pal.Core, pal.Mid)
+			dustPE.LightEmission = 1
+			dustPE.Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 12),
+				NumberSequenceKeypoint.new(0.6, 20),
+				NumberSequenceKeypoint.new(1, 0),
+			})
+			dustPE.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.3),
+				NumberSequenceKeypoint.new(1, 1),
+			})
+			dustPE.Speed = NumberRange.new(28, 72)
+			dustPE.SpreadAngle = Vector2.new(180, 180)
+			dustPE.Lifetime = NumberRange.new(4.5, 6.8)
+			dustPE.Rate = 0
+			dustPE.Parent = snAnchor
+			dustPE:Emit(36)
+		end)
+
+		-- Phase 3 (4–17s): 4 layered soft feathered nebula wisps gently bloom and drift away
+		task.delay(4.0, function()
+			if not snAnchor.Parent then
+				return
+			end
+			local nebBB = Instance.new("BillboardGui")
+			nebBB.Size = UDim2.new(860, 0, 860, 0)
+			nebBB.AlwaysOnTop = false
+			nebBB.LightInfluence = 0
+			nebBB.MaxDistance = 24000
+			nebBB.Adornee = snAnchor
+			nebBB.Parent = snAnchor
+
+			for w = 1, 4 do
+				local wisp = Instance.new("ImageLabel")
+				wisp.Size = UDim2.fromScale(0.42 + w * 0.14, 0.38 + w * 0.12)
+				wisp.AnchorPoint = Vector2.new(0.5, 0.5)
+				wisp.Position = UDim2.fromScale(0.5 + (w - 2.5) * 0.05, 0.5 + ((w % 2 == 0) and 0.04 or -0.04))
+				wisp.Rotation = w * 68 + math.random(0, 25)
+				wisp.BackgroundTransparency = 1
+				wisp.Image = "rbxasset://textures/particles/smoke_main.dds"
+				wisp.ImageColor3 = (w % 2 == 0) and pal.Mid or pal.Nebula
+				wisp.ImageTransparency = 0.96
+				wisp.Parent = nebBB
+
+				TweenService:Create(wisp, TweenInfo.new(5.5, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
+					ImageTransparency = 0.80,
+					Rotation = wisp.Rotation + 24,
+					Size = UDim2.fromScale(0.56 + w * 0.14, 0.52 + w * 0.12),
+				}):Play()
+				task.delay(6.0, function()
+					if wisp and wisp.Parent then
+						TweenService:Create(wisp, TweenInfo.new(6.8, Enum.EasingStyle.Sine, Enum.EasingDirection.In), {
+							ImageTransparency = 1,
+							Rotation = wisp.Rotation + 22,
+						}):Play()
+					end
+				end)
+			end
+		end)
+
+		task.delay(15.5, function()
+			if haloImg and haloImg.Parent then
+				TweenService:Create(haloImg, TweenInfo.new(2.0), { ImageTransparency = 1 }):Play()
+			end
+			if flareFrame and flareFrame.Parent then
+				TweenService:Create(flareFrame, TweenInfo.new(2.0), { BackgroundTransparency = 1 }):Play()
+			end
+		end)
+		task.delay(18.0, function()
+			if snAnchor and snAnchor.Parent then
+				snAnchor:Destroy()
+			end
+		end)
+
+	elseif kind == "CosmicAurora" then
+		if diepHUD.ShowCosmicWhisper then
+			diepHUD.ShowCosmicWhisper("🌌 Cosmic Aurora Drift", Color3.fromRGB(92, 242, 198))
+		end
+		local auroraFolder = Instance.new("Folder")
+		auroraFolder.Name = "CosmicAuroraEvent"
+		auroraFolder.Parent = beamFXFolder
+
+		local curtains: { { A0: Attachment, A1: Attachment, BaseP0: Vector3, BaseP1: Vector3, Beam: Beam, Phase: number } } = {}
+		local colorPairs = {
+			{ Color3.fromRGB(64, 245, 196), Color3.fromRGB(98, 124, 255) },
+			{ Color3.fromRGB(92, 224, 255), Color3.fromRGB(168, 92, 255) },
+			{ Color3.fromRGB(82, 242, 182), Color3.fromRGB(74, 158, 255) },
+			{ Color3.fromRGB(132, 206, 255), Color3.fromRGB(142, 82, 232) },
+		}
+
+		for c = 1, 4 do
+			local fwdDist = 920 + c * 110
+			local elev = 300 + (c - 1) * 58
+			local span = 880 + (c % 2) * 180
+			local p0 = anchorPos + flatFwd * fwdDist - right * span + Vector3.new(0, elev, 0)
+			local p1 = anchorPos + flatFwd * (fwdDist + 140) + right * span + Vector3.new(0, elev + 45, 0)
+			local part0 = makeSkyAnchor("AuroraA0_" .. c, p0)
+			local part1 = makeSkyAnchor("AuroraA1_" .. c, p1)
+			part0.Parent = auroraFolder
+			part1.Parent = auroraFolder
+
+			local a0 = Instance.new("Attachment", part0)
+			local a1 = Instance.new("Attachment", part1)
+			local b = Instance.new("Beam")
+			b.Attachment0 = a0
+			b.Attachment1 = a1
+			b.Width0 = 95
+			b.Width1 = 125
+			b.CurveSize0 = 260 * ((c % 2 == 0) and 1 or -1)
+			b.CurveSize1 = -220 * ((c % 2 == 0) and 1 or -1)
+			b.FaceCamera = true
+			b.LightEmission = 1
+			b.Segments = 20
+			local cp = colorPairs[c]
+			b.Color = ColorSequence.new(cp[1], cp[2])
+			b.Transparency = NumberSequence.new(1)
+			b.Parent = part0
+
+			table.insert(curtains, { A0 = a0, A1 = a1, BaseP0 = p0, BaseP1 = p1, Beam = b, Phase = c * 1.3 })
+		end
+
+		task.spawn(function()
+			local elapsed = 0
+			local totalDur = 19.0
+			while elapsed < totalDur and auroraFolder.Parent do
+				local stepDt = RunService.Heartbeat:Wait()
+				elapsed += stepDt
+				local alpha: number
+				if elapsed < 4.0 then
+					alpha = elapsed / 4.0
+				elseif elapsed < 14.0 then
+					alpha = 1.0
+				else
+					alpha = math.max(0, 1.0 - (elapsed - 14.0) / 5.0)
+				end
+				for _, ct in ipairs(curtains) do
+					local shimmer = 0.88 + 0.12 * math.sin(elapsed * 0.9 + ct.Phase)
+					local midTrans = 1.0 - (0.34 * alpha * shimmer)
+					local edgeTrans = 1.0 - (0.12 * alpha * shimmer)
+					ct.Beam.Transparency = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 1),
+						NumberSequenceKeypoint.new(0.22, edgeTrans),
+						NumberSequenceKeypoint.new(0.5, midTrans),
+						NumberSequenceKeypoint.new(0.78, edgeTrans),
+						NumberSequenceKeypoint.new(1, 1),
+					})
+					local sway = math.sin(elapsed * 0.35 + ct.Phase) * 32
+					ct.Beam.CurveSize0 = 260 + sway
+					ct.Beam.CurveSize1 = -220 + sway * 0.8
+				end
+			end
+			if auroraFolder and auroraFolder.Parent then
+				auroraFolder:Destroy()
+			end
+		end)
+
+	elseif kind == "StardustRiver" then
+		if diepHUD.ShowCosmicWhisper then
+			diepHUD.ShowCosmicWhisper("💫 Stardust Stream", Color3.fromRGB(255, 224, 148))
+		end
+		local sideSign = (math.random(1, 2) == 1) and 1 or -1
+		local fwdDist = math.random(580, 860)
+		local startPos = anchorPos + flatFwd * fwdDist - right * (620 * sideSign) + Vector3.new(0, math.random(150, 290), 0)
+		local endPos = anchorPos + flatFwd * (fwdDist + 100) + right * (620 * sideSign) + Vector3.new(0, math.random(190, 340), 0)
+		local ribbonAnchor = makeSkyAnchor("StardustRiverAnchor", startPos)
+
+		local goldPE = Instance.new("ParticleEmitter")
+		goldPE.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+		goldPE.Color = ColorSequence.new(Color3.fromRGB(255, 232, 168), Color3.fromRGB(255, 206, 128))
+		goldPE.LightEmission = 1
+		goldPE.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0),
+			NumberSequenceKeypoint.new(0.3, 9),
+			NumberSequenceKeypoint.new(0.7, 11),
+			NumberSequenceKeypoint.new(1, 0),
+		})
+		goldPE.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.25, 0.25),
+			NumberSequenceKeypoint.new(0.75, 0.35),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		goldPE.Speed = NumberRange.new(8, 22)
+		goldPE.SpreadAngle = Vector2.new(35, 35)
+		goldPE.Lifetime = NumberRange.new(3.5, 5.5)
+		goldPE.Rate = 24
+		goldPE.Parent = ribbonAnchor
+
+		local icePE = goldPE:Clone()
+		icePE.Color = ColorSequence.new(Color3.fromRGB(178, 234, 255), Color3.fromRGB(115, 198, 255))
+		icePE.Rate = 18
+		icePE.Parent = ribbonAnchor
+
+		TweenService:Create(ribbonAnchor, TweenInfo.new(14.0, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), { CFrame = CFrame.new(endPos) }):Play()
+		task.delay(13.5, function()
+			if goldPE and goldPE.Parent then
+				goldPE.Enabled = false
+			end
+			if icePE and icePE.Parent then
+				icePE.Enabled = false
+			end
+		end)
+		task.delay(19.5, function()
+			if ribbonAnchor and ribbonAnchor.Parent then
+				ribbonAnchor:Destroy()
+			end
+		end)
+	end
+end
+
 RunService.RenderStepped:Connect(function(dt: number)
 	camera = Workspace.CurrentCamera
 	if not camera then
@@ -7975,8 +8645,16 @@ RunService.RenderStepped:Connect(function(dt: number)
 
 	-- Periodic distant shooting star across space skybox
 	if tNow >= (camCtrl.NextCometAt or 0) then
-		camCtrl.NextCometAt = tNow + math.random(7, 13)
+		camCtrl.NextCometAt = tNow + math.random(14, 22)
 		diepHUD.SpawnDistantComet(currentState.InSpaceArena and localPlanetPos or Vector3.new(0, 60000, 0))
+	end
+
+	-- Organic serene cosmic sky phenomena (first spectacle 12s after join, then every 32–48s!)
+	if camCtrl.NextPhenomenonAt == nil then
+		camCtrl.NextPhenomenonAt = tNow + 12
+	elseif tNow >= camCtrl.NextPhenomenonAt then
+		camCtrl.NextPhenomenonAt = tNow + math.random(32, 48)
+		diepHUD.TriggerCosmicSkyEvent(currentState.InSpaceArena and localPlanetPos or Vector3.new(0, 60000, 0))
 	end
 
 	-- Animate & Reliably Hydrate Hub Showcase Planets (Fix first-join lobby planets before line 7935 return!)
@@ -8878,6 +9556,15 @@ end)
 		{ Label = "Reset 8 Stats", Palette = "Slate", Action = function() AdminCommandEvent:FireServer("ResetCombatStats") end },
 		{ Label = "+10K Ore & Gems", Palette = "Gold", Action = function() AdminCommandEvent:FireServer("GiveResources") end },
 		{ Label = "Summon World Boss", Palette = "Red", Action = function() AdminCommandEvent:FireServer("SpawnWorldBoss") end },
+		{
+			Label = "Trigger Sky Event",
+			Palette = "Teal",
+			Action = function()
+				local anchor = currentState.InSpaceArena and localPlanetPos or Vector3.new(0, 60000, 0)
+				diepHUD.TriggerCosmicSkyEvent(anchor)
+			end,
+		},
+		{ Label = "Clear Test Passes", Palette = "Slate", Action = function() AdminCommandEvent:FireServer("ClearOwnedGamepasses") end },
 	})
 
 	local function toggleAdmin()

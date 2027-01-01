@@ -3129,7 +3129,7 @@ PlanetConfig.Gamepasses = {
 		Name = "Core Preserver",
 		PriceRobux = 299,
 		Badge = "SAVE LV",
-		Desc = "Keep 65% of your Level & Stat Points when destroyed in PvP (instead of dropping to 25%)!",
+		Desc = "Keep 75% of your Level & Stat Points on death (instead of the standard 50% Diep.io drop)!",
 		Color = { 165, 130, 255 },
 	},
 	FastHatchLuck = {

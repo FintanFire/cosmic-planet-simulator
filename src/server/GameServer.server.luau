@@ -3713,6 +3713,9 @@ AdminCommandEvent.OnServerEvent:Connect(function(player: Player, cmd: string, ar
 	elseif cmd == "SpawnWorldBoss" then
 		extraModules.Boss.ForceSpawnNextBoss()
 		toastMsg = "Summoning Cosmic World Boss near Center Nest!"
+	elseif cmd == "ClearOwnedGamepasses" then
+		state.OwnedGamepasses = {}
+		toastMsg = "Cleared saved test Gamepasses! Set real PassIds in PlanetConfig.luau to test live prompts."
 	else
 		return
 	end

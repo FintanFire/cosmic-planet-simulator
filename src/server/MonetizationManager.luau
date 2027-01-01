@@ -118,16 +118,12 @@ function MonetizationManager.HandleStoreRequest(player: Player, state: { [string
 				MarketplaceService:PromptGamePassPurchase(player, spec.PassId)
 			end)
 		elseif RunService:IsStudio() or PlanetConfig.IsAdminPlayer(player) then
-			state.OwnedGamepasses[itemId] = true
-			if itemId == "VIPCommander" then
-				state.Gems = (state.Gems or 0) + 150
-			end
 			if activeHooks then
 				activeHooks.OnPurchaseGranted(
 					player,
 					state,
-					"🛠️ [DEV TEST] Unlocked " .. spec.Name .. " (Set PassId in PlanetConfig for live R$)",
-					true
+					"⚠️ PassId is 0 for " .. spec.Name .. "! Create it in Creator Dashboard & paste its ID in PlanetConfig.luau.",
+					false
 				)
 			end
 		elseif activeHooks then
@@ -143,7 +139,14 @@ function MonetizationManager.HandleStoreRequest(player: Player, state: { [string
 				MarketplaceService:PromptProductPurchase(player, spec.ProductId)
 			end)
 		elseif RunService:IsStudio() or PlanetConfig.IsAdminPlayer(player) then
-			grantDevProduct(player, state, itemId)
+			if activeHooks then
+				activeHooks.OnPurchaseGranted(
+					player,
+					state,
+					"⚠️ ProductId is 0 for " .. spec.Name .. "! Create it in Creator Dashboard & paste its ID in PlanetConfig.luau.",
+					false
+				)
+			end
 		elseif activeHooks then
 			activeHooks.OnPurchaseGranted(player, state, "🔒 " .. spec.Name .. " Store Product coming soon!", false)
 		end
