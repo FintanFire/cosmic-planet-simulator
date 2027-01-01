@@ -61,6 +61,11 @@ local diepHUD: { [string]: any } = {
 	ActivateOverdrive = Remotes:WaitForChild("ActivateOverdrive") :: RemoteEvent,
 	ApplyBuildPreset = Remotes:WaitForChild("ApplyBuildPreset") :: RemoteEvent,
 	ServerBoostSync = Remotes:WaitForChild("ServerBoostSync") :: RemoteEvent,
+	SquadAction = Remotes:WaitForChild("SquadAction") :: RemoteEvent,
+	SocialSync = Remotes:WaitForChild("SocialSync") :: RemoteEvent,
+	SocialState = nil :: any,
+	KillFovKick = 0,
+	Threats = {} :: { { WorldPos: Vector3, ExpiresAt: number } },
 	RecoilVel = Vector3.zero,
 	ServerBoostEndsAt = 0,
 	ServerBoostActivator = "",
@@ -219,6 +224,10 @@ diepHUD.SoundCue.OnClientEvent:Connect(function(cueName: string, pitch: number?)
 		diepHUD.AddScreenShake(0.65)
 	elseif cueName == "KillConfirmed" then
 		diepHUD.AddScreenShake(0.95)
+		diepHUD.KillFovKick = 4.2
+		if diepHUD.PulseKillReticle then
+			diepHUD.PulseKillReticle()
+		end
 	elseif cueName == "BossWarning" then
 		diepHUD.AddScreenShake(0.8)
 	end
@@ -1433,6 +1442,441 @@ createTopRightCurrencyPill(-14, 118, Color3.fromRGB(238, 198, 88), CUSTOM_UI_ICO
 		toggleTab("SpinWheel", "LUCKY SPIN WHEEL")
 	end
 end)
+
+-- Top-Right Compact Squad/Alliance Pill Button + Mini-Panel + Invite Banner
+local squadToggleBtn = Instance.new("TextButton")
+squadToggleBtn.Name = "SquadToggleBtn"
+squadToggleBtn.Size = UDim2.new(0, 88, 0, 32)
+squadToggleBtn.AnchorPoint = Vector2.new(1, 0)
+squadToggleBtn.Position = UDim2.new(1, -274, 0, 12)
+squadToggleBtn.Text = "🛡️ SQUAD"
+squadToggleBtn.Font = Enum.Font.GothamBlack
+squadToggleBtn.TextSize = 11
+squadToggleBtn.TextColor3 = Color3.fromRGB(215, 238, 255)
+squadToggleBtn.ZIndex = 8
+squadToggleBtn.Parent = inGameHUD
+UITheme.StyleBevelButton(squadToggleBtn, "Slate", 14)
+
+local squadPanel = Instance.new("Frame")
+squadPanel.Name = "SquadAlliancePanel"
+squadPanel.Size = UDim2.new(0, 280, 0, 290)
+squadPanel.AnchorPoint = Vector2.new(1, 0)
+squadPanel.Position = UDim2.new(1, -274, 0, 50)
+squadPanel.Visible = false
+squadPanel.ZIndex = 16
+squadPanel.Parent = inGameHUD
+UITheme.StyleSlatePanel(squadPanel, 14)
+
+UITheme.BuildBlueHeaderBar(squadPanel, "SQUAD & ALLIANCE", 32, function()
+	playSFX(sfxClick, 0.25)
+	squadPanel.Visible = false
+end)
+
+local squadStatusLbl = Instance.new("TextLabel")
+squadStatusLbl.Size = UDim2.new(1, -20, 0, 28)
+squadStatusLbl.Position = UDim2.new(0, 10, 0, 36)
+squadStatusLbl.BackgroundTransparency = 1
+squadStatusLbl.Text = "Solo — Invite friends for Friendly-Fire OFF & +15% Assist XP!"
+squadStatusLbl.TextColor3 = Color3.fromRGB(165, 215, 245)
+squadStatusLbl.Font = Enum.Font.GothamMedium
+squadStatusLbl.TextSize = 10
+squadStatusLbl.TextWrapped = true
+squadStatusLbl.TextXAlignment = Enum.TextXAlignment.Left
+squadStatusLbl.ZIndex = 17
+squadStatusLbl.Parent = squadPanel
+
+local squadScroll = Instance.new("ScrollingFrame")
+squadScroll.Size = UDim2.new(1, -20, 1, -108)
+squadScroll.Position = UDim2.new(0, 10, 0, 68)
+squadScroll.BackgroundTransparency = 1
+squadScroll.BorderSizePixel = 0
+squadScroll.ScrollBarThickness = 4
+squadScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+squadScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+squadScroll.ZIndex = 17
+squadScroll.Parent = squadPanel
+local squadListLayout = Instance.new("UIListLayout")
+squadListLayout.Padding = UDim.new(0, 5)
+squadListLayout.Parent = squadScroll
+
+local leaveSquadBtn = Instance.new("TextButton")
+leaveSquadBtn.Size = UDim2.new(1, -20, 0, 28)
+leaveSquadBtn.Position = UDim2.new(0, 10, 1, -36)
+leaveSquadBtn.Text = "LEAVE SQUAD"
+leaveSquadBtn.Font = Enum.Font.GothamBlack
+leaveSquadBtn.TextSize = 10
+leaveSquadBtn.Visible = false
+leaveSquadBtn.ZIndex = 17
+leaveSquadBtn.Parent = squadPanel
+UITheme.StyleBevelButton(leaveSquadBtn, "Red", 8)
+leaveSquadBtn.MouseButton1Click:Connect(function()
+	playSFX(sfxClick, 0.25)
+	diepHUD.SquadAction:FireServer("Leave")
+end)
+
+squadToggleBtn.MouseButton1Click:Connect(function()
+	playSFX(sfxClick, 0.25)
+	squadPanel.Visible = not squadPanel.Visible
+end)
+
+local squadInviteBanner = Instance.new("Frame")
+squadInviteBanner.Name = "SquadInviteBanner"
+squadInviteBanner.Size = UDim2.new(0, 320, 0, 44)
+squadInviteBanner.AnchorPoint = Vector2.new(0.5, 0)
+squadInviteBanner.Position = UDim2.new(0.5, 0, 0, 154)
+squadInviteBanner.Visible = false
+squadInviteBanner.ZIndex = 18
+squadInviteBanner.Parent = inGameHUD
+UITheme.StyleSlatePanel(squadInviteBanner, 12)
+
+local inviteLbl = Instance.new("TextLabel")
+inviteLbl.Size = UDim2.new(1, -148, 1, -8)
+inviteLbl.Position = UDim2.new(0, 10, 0, 4)
+inviteLbl.BackgroundTransparency = 1
+inviteLbl.Text = "🛡️ Squad Invite"
+inviteLbl.TextColor3 = Color3.fromRGB(225, 244, 255)
+inviteLbl.Font = Enum.Font.GothamBlack
+inviteLbl.TextSize = 10
+inviteLbl.TextWrapped = true
+inviteLbl.TextXAlignment = Enum.TextXAlignment.Left
+inviteLbl.ZIndex = 19
+inviteLbl.Parent = squadInviteBanner
+
+local invAcceptBtn = Instance.new("TextButton")
+invAcceptBtn.Size = UDim2.new(0, 62, 0, 26)
+invAcceptBtn.Position = UDim2.new(1, -132, 0.5, -13)
+invAcceptBtn.Text = "ACCEPT"
+invAcceptBtn.Font = Enum.Font.GothamBlack
+invAcceptBtn.TextSize = 10
+invAcceptBtn.ZIndex = 19
+invAcceptBtn.Parent = squadInviteBanner
+UITheme.StyleBevelButton(invAcceptBtn, "Teal", 7)
+invAcceptBtn.MouseButton1Click:Connect(function()
+	playSFX(sfxUpgrade, 0.3)
+	diepHUD.SquadAction:FireServer("Accept")
+end)
+
+local invDeclineBtn = Instance.new("TextButton")
+invDeclineBtn.Size = UDim2.new(0, 60, 0, 26)
+invDeclineBtn.Position = UDim2.new(1, -66, 0.5, -13)
+invDeclineBtn.Text = "DECLINE"
+invDeclineBtn.Font = Enum.Font.GothamBlack
+invDeclineBtn.TextSize = 10
+invDeclineBtn.ZIndex = 19
+invDeclineBtn.Parent = squadInviteBanner
+UITheme.StyleBevelButton(invDeclineBtn, "Slate", 7)
+invDeclineBtn.MouseButton1Click:Connect(function()
+	playSFX(sfxClick, 0.25)
+	diepHUD.SquadAction:FireServer("Decline")
+end)
+
+local function refreshSquadPanel()
+	local soc = diepHUD.SocialState
+	if type(soc) ~= "table" then
+		return
+	end
+	local members = soc.SquadMembers or {}
+	local online = soc.OnlinePlayers or {}
+	local mySqId = tostring(soc.SquadId or "")
+	local inSq = (#members > 0 and mySqId ~= "")
+	squadToggleBtn.Text = inSq and string.format("🛡️ %d/4", #members) or "🛡️ SQUAD"
+	leaveSquadBtn.Visible = inSq
+	squadStatusLbl.Text = inSq
+		and "Allied! Friendly-Fire OFF • +15% Assist XP within 500m"
+		or "Solo — Invite friends for Friendly-Fire OFF & +15% Assist XP!"
+
+	for _, ch in ipairs(squadScroll:GetChildren()) do
+		if ch:IsA("Frame") then
+			ch:Destroy()
+		end
+	end
+
+	for _, mem in ipairs(members) do
+		local row = Instance.new("Frame")
+		row.Size = UDim2.new(1, -4, 0, 28)
+		row.BackgroundColor3 = Color3.fromRGB(20, 42, 64)
+		row.ZIndex = 17
+		row.Parent = squadScroll
+		addCorner(row, 7)
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.new(1, -12, 1, 0)
+		lbl.Position = UDim2.new(0, 8, 0, 0)
+		lbl.BackgroundTransparency = 1
+		lbl.Text = string.format("✓ %s%s", tostring(mem.Name), mem.IsLeader and " [LEADER]" or "")
+		lbl.TextColor3 = Color3.fromRGB(115, 245, 200)
+		lbl.Font = Enum.Font.GothamBlack
+		lbl.TextSize = 10
+		lbl.TextXAlignment = Enum.TextXAlignment.Left
+		lbl.ZIndex = 18
+		lbl.Parent = row
+	end
+
+	for _, plr in ipairs(online) do
+		if plr.UserId ~= localPlayer.UserId and (tostring(plr.SquadId or "") == "" or tostring(plr.SquadId) ~= mySqId) then
+			local row = Instance.new("Frame")
+			row.Size = UDim2.new(1, -4, 0, 28)
+			row.BackgroundColor3 = Color3.fromRGB(18, 26, 44)
+			row.ZIndex = 17
+			row.Parent = squadScroll
+			addCorner(row, 7)
+			local lbl = Instance.new("TextLabel")
+			lbl.Size = UDim2.new(1, -78, 1, 0)
+			lbl.Position = UDim2.new(0, 8, 0, 0)
+			lbl.BackgroundTransparency = 1
+			lbl.Text = tostring(plr.Name)
+			lbl.TextColor3 = Color3.fromRGB(220, 232, 248)
+			lbl.Font = Enum.Font.GothamBold
+			lbl.TextSize = 10
+			lbl.TextXAlignment = Enum.TextXAlignment.Left
+			lbl.TextTruncate = Enum.TextTruncate.AtEnd
+			lbl.ZIndex = 18
+			lbl.Parent = row
+			local invBtn = Instance.new("TextButton")
+			invBtn.Size = UDim2.new(0, 64, 0, 20)
+			invBtn.Position = UDim2.new(1, -68, 0.5, -10)
+			invBtn.Text = "+ INVITE"
+			invBtn.Font = Enum.Font.GothamBlack
+			invBtn.TextSize = 9
+			invBtn.ZIndex = 18
+			invBtn.Parent = row
+			UITheme.StyleBevelButton(invBtn, "Teal", 6)
+			local targetUid = plr.UserId
+			invBtn.MouseButton1Click:Connect(function()
+				playSFX(sfxClick, 0.25)
+				diepHUD.SquadAction:FireServer("Invite", targetUid)
+			end)
+		end
+	end
+
+	local inv = soc.PendingInvite
+	if type(inv) == "table" and inv.FromName then
+		inviteLbl.Text = string.format("🛡️ %s invited you to a Squad!", tostring(inv.FromName))
+		squadInviteBanner.Visible = true
+	else
+		squadInviteBanner.Visible = false
+	end
+end
+
+diepHUD.SocialSync.OnClientEvent:Connect(function(payload: any)
+	diepHUD.SocialState = payload
+	refreshSquadPanel()
+end)
+
+-- First-60-Seconds Starter Onboarding Hint Pill (Visible only for Lv.1–2 in Space Arena!)
+local starterHintPill = Instance.new("Frame")
+starterHintPill.Name = "StarterQuickHint"
+starterHintPill.Size = UDim2.new(0, 440, 0, 24)
+starterHintPill.AnchorPoint = Vector2.new(0.5, 1)
+starterHintPill.Position = UDim2.new(0.5, 0, 1, -138)
+starterHintPill.Visible = false
+starterHintPill.ZIndex = 6
+starterHintPill.Parent = inGameHUD
+UITheme.StyleSlatePanel(starterHintPill, 12)
+diepHUD.StarterQuickHint = starterHintPill
+
+local starterHintLbl = Instance.new("TextLabel")
+starterHintLbl.Size = UDim2.new(1, -16, 1, 0)
+starterHintLbl.Position = UDim2.new(0, 8, 0, 0)
+starterHintLbl.BackgroundTransparency = 1
+starterHintLbl.Text = UserInputService.TouchEnabled
+	and "Left Stick Fly • Drag Right Side to Aim • Tap FIRE / AUTO • [Q] Spend Stat Points"
+	or "WASD Fly • Hold Click or [E] Auto-Fire • Shoot Shapes to Level Up • [Q] Spend Stat Points"
+starterHintLbl.TextColor3 = Color3.fromRGB(224, 242, 255)
+starterHintLbl.Font = Enum.Font.GothamBold
+starterHintLbl.TextSize = 10
+starterHintLbl.TextTruncate = Enum.TextTruncate.AtEnd
+starterHintLbl.ZIndex = 7
+starterHintLbl.Parent = starterHintPill
+
+-- Delicate Center Kill-Confirm Reticle Pulse Ring
+local killPulseRing = Instance.new("Frame")
+killPulseRing.Name = "KillReticlePulse"
+killPulseRing.Size = UDim2.new(0, 26, 0, 26)
+killPulseRing.AnchorPoint = Vector2.new(0.5, 0.5)
+killPulseRing.Position = UDim2.fromScale(0.5, 0.5)
+killPulseRing.BackgroundTransparency = 1
+killPulseRing.Visible = false
+killPulseRing.ZIndex = 5
+killPulseRing.Parent = inGameHUD
+addCorner(killPulseRing, 999)
+local killPulseStroke = Instance.new("UIStroke")
+killPulseStroke.Color = Color3.fromRGB(255, 224, 96)
+killPulseStroke.Thickness = 2.6
+killPulseStroke.Transparency = 1
+killPulseStroke.Parent = killPulseRing
+
+diepHUD.PulseKillReticle = function()
+	killPulseRing.Size = UDim2.new(0, 26, 0, 26)
+	killPulseRing.Visible = true
+	killPulseStroke.Thickness = 2.8
+	killPulseStroke.Transparency = 0.12
+	TweenService:Create(killPulseRing, TweenInfo.new(0.38, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = UDim2.new(0, 88, 0, 88),
+	}):Play()
+	TweenService:Create(killPulseStroke, TweenInfo.new(0.38, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Thickness = 1.0,
+		Transparency = 1,
+	}):Play()
+	task.delay(0.4, function()
+		if killPulseStroke.Transparency >= 0.98 then
+			killPulseRing.Visible = false
+		end
+	end)
+end
+
+-- Directional Off-Screen Threat Indicator Layer (4 pooled red chevrons on 155px ring!)
+local threatLayer = Instance.new("Frame")
+threatLayer.Name = "ThreatIndicatorLayer"
+threatLayer.Size = UDim2.fromScale(1, 1)
+threatLayer.BackgroundTransparency = 1
+threatLayer.ZIndex = 5
+threatLayer.Parent = inGameHUD
+
+local threatChevrons: { TextLabel } = {}
+for tIdx = 1, 4 do
+	local chv = Instance.new("TextLabel")
+	chv.Name = "ThreatChevron_" .. tIdx
+	chv.Size = UDim2.new(0, 26, 0, 26)
+	chv.AnchorPoint = Vector2.new(0.5, 0.5)
+	chv.Position = UDim2.fromScale(0.5, 0.5)
+	chv.BackgroundTransparency = 1
+	chv.Text = "▲"
+	chv.TextColor3 = Color3.fromRGB(255, 68, 78)
+	chv.Font = Enum.Font.GothamBlack
+	chv.TextSize = 22
+	chv.Visible = false
+	chv.ZIndex = 5
+	chv.Parent = threatLayer
+	addTextStroke(chv, 1.8, Color3.fromRGB(40, 8, 14))
+	table.insert(threatChevrons, chv)
+end
+
+diepHUD.AddThreatIndicator = function(sourcePos: Vector3)
+	table.insert(diepHUD.Threats, { WorldPos = sourcePos, ExpiresAt = os.clock() + 1.85 })
+	while #diepHUD.Threats > 4 do
+		table.remove(diepHUD.Threats, 1)
+	end
+end
+
+-- Full Mobile / Touch Controls (`UserInputService.TouchEnabled`)
+local mobileControlsState = {
+	StickX = 0,
+	StickY = 0,
+	FireHeld = false,
+	BoostHeld = false,
+	UpHeld = false,
+	DownHeld = false,
+	StickTouch = nil :: InputObject?,
+	CamTouch = nil :: InputObject?,
+}
+if UserInputService.TouchEnabled then
+	local mHud = Instance.new("Frame")
+	mHud.Name = "MobileTouchHUD"
+	mHud.Size = UDim2.fromScale(1, 1)
+	mHud.BackgroundTransparency = 1
+	mHud.Visible = false
+	mHud.ZIndex = 9
+	mHud.Parent = inGameHUD
+	diepHUD.MobileTouchHUD = mHud
+
+	local stickBase = Instance.new("Frame")
+	stickBase.Name = "VirtualFlightStick"
+	stickBase.Size = UDim2.new(0, 124, 0, 124)
+	stickBase.Position = UDim2.new(0, 26, 1, -156)
+	stickBase.BackgroundColor3 = Color3.fromRGB(12, 18, 34)
+	stickBase.BackgroundTransparency = 0.45
+	stickBase.Active = true
+	stickBase.ZIndex = 10
+	stickBase.Parent = mHud
+	addCorner(stickBase, 999)
+	addBorderStroke(stickBase, Color3.fromRGB(95, 205, 255), 1.8)
+
+	local stickNub = Instance.new("Frame")
+	stickNub.Name = "StickNub"
+	stickNub.Size = UDim2.new(0, 48, 0, 48)
+	stickNub.AnchorPoint = Vector2.new(0.5, 0.5)
+	stickNub.Position = UDim2.fromScale(0.5, 0.5)
+	stickNub.BackgroundColor3 = Color3.fromRGB(56, 212, 255)
+	stickNub.BackgroundTransparency = 0.25
+	stickNub.ZIndex = 11
+	stickNub.Parent = stickBase
+	addCorner(stickNub, 999)
+
+	local function updateStickFromPos(screenPos: Vector2)
+		local center = stickBase.AbsolutePosition + stickBase.AbsoluteSize * 0.5
+		local delta = screenPos - center
+		local maxR = 46
+		local mag = delta.Magnitude
+		local clamped = (mag > maxR) and (delta.Unit * maxR) or delta
+		stickNub.Position = UDim2.new(0.5, clamped.X, 0.5, clamped.Y)
+		mobileControlsState.StickX = math.clamp(clamped.X / maxR, -1, 1)
+		mobileControlsState.StickY = math.clamp(clamped.Y / maxR, -1, 1)
+	end
+
+	stickBase.InputBegan:Connect(function(inp: InputObject)
+		if inp.UserInputType == Enum.UserInputType.Touch and mobileControlsState.StickTouch == nil then
+			mobileControlsState.StickTouch = inp
+			updateStickFromPos(Vector2.new(inp.Position.X, inp.Position.Y))
+		end
+	end)
+	UserInputService.TouchMoved:Connect(function(inp: InputObject)
+		if inp == mobileControlsState.StickTouch then
+			updateStickFromPos(Vector2.new(inp.Position.X, inp.Position.Y))
+		end
+	end)
+	UserInputService.TouchEnded:Connect(function(inp: InputObject)
+		if inp == mobileControlsState.StickTouch then
+			mobileControlsState.StickTouch = nil
+			mobileControlsState.StickX = 0
+			mobileControlsState.StickY = 0
+			stickNub.Position = UDim2.fromScale(0.5, 0.5)
+		elseif inp == mobileControlsState.CamTouch then
+			mobileControlsState.CamTouch = nil
+		end
+	end)
+
+	local function makeHoldBtn(name: string, text: string, sizePx: number, pos: UDim2, col: Color3, onState: (boolean) -> ())
+		local b = Instance.new("TextButton")
+		b.Name = name
+		b.Size = UDim2.new(0, sizePx, 0, sizePx)
+		b.AnchorPoint = Vector2.new(1, 1)
+		b.Position = pos
+		b.BackgroundColor3 = col
+		b.BackgroundTransparency = 0.28
+		b.Text = text
+		b.TextColor3 = Color3.fromRGB(255, 255, 255)
+		b.Font = Enum.Font.GothamBlack
+		b.TextSize = (sizePx >= 64) and 11 or 10
+		b.AutoButtonColor = false
+		b.ZIndex = 10
+		b.Parent = mHud
+		addCorner(b, 999)
+		addBorderStroke(b, Color3.fromRGB(235, 245, 255), 1.6)
+		b.InputBegan:Connect(function(inp: InputObject)
+			if inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1 then
+				onState(true)
+			end
+		end)
+		b.InputEnded:Connect(function(inp: InputObject)
+			if inp.UserInputType == Enum.UserInputType.Touch or inp.UserInputType == Enum.UserInputType.MouseButton1 then
+				onState(false)
+			end
+		end)
+	end
+
+	makeHoldBtn("MobileFireBtn", "🔥 FIRE", 76, UDim2.new(1, -24, 1, -110), Color3.fromRGB(232, 86, 58), function(held)
+		mobileControlsState.FireHeld = held
+	end)
+	makeHoldBtn("MobileBoostBtn", "🚀 BOOST", 58, UDim2.new(1, -112, 1, -116), Color3.fromRGB(48, 178, 242), function(held)
+		mobileControlsState.BoostHeld = held
+	end)
+	makeHoldBtn("MobileUpBtn", "▲", 44, UDim2.new(1, -36, 1, -200), Color3.fromRGB(44, 62, 98), function(held)
+		mobileControlsState.UpHeld = held
+	end)
+	makeHoldBtn("MobileDownBtn", "▼", 44, UDim2.new(1, -90, 1, -186), Color3.fromRGB(44, 62, 98), function(held)
+		mobileControlsState.DownHeld = held
+	end)
+end
 
 -- Hidden compatibility handle (Level & XP now sit prominently at Top-Center XP Bar)
 local topLeftLevelXPLbl = Instance.new("TextLabel")
@@ -4957,6 +5401,23 @@ do
 				local sec = math.max(0, math.floor(tonumber(bState.Countdown) or 0))
 				table.insert(segs, string.format("☠️ BOSS IN %02d:%02d", math.floor(sec / 60), sec % 60))
 			end
+			local soc = diepHUD.SocialState
+			local nest = (type(soc) == "table") and soc.Nest or nil
+			if type(nest) == "table" then
+				local mySq = tostring(soc.SquadId or "")
+				if nest.Contested == true then
+					table.insert(segs, "⚔️ NEST CONTESTED")
+				elseif (tonumber(nest.Progress) or 0) >= 100 and (tonumber(nest.OwnerUserId) or 0) ~= 0 then
+					local isMine = (nest.OwnerUserId == localPlayer.UserId) or (mySq ~= "" and nest.OwnerSquadId == mySq)
+					if isMine then
+						table.insert(segs, "👑 NEST: YOU (+35% XP)")
+					else
+						table.insert(segs, string.format("👑 NEST: %s", tostring(nest.OwnerName or "RIVAL")))
+					end
+				elseif (tonumber(nest.Progress) or 0) > 0 and (tonumber(nest.CapturerUserId) or 0) ~= 0 then
+					table.insert(segs, string.format("⚡ CAPTURING NEST %d%%", math.floor(tonumber(nest.Progress) or 0)))
+				end
+			end
 			compassLbl.Text = table.concat(segs, "   |   ")
 			compassPill.Visible = true
 		else
@@ -6674,6 +7135,9 @@ do
 
 		local awayDir = Vector3.new(0, 0, 1)
 		if typeof(data.SourcePos) == "Vector3" then
+			if diepHUD.AddThreatIndicator then
+				diepHUD.AddThreatIndicator(data.SourcePos)
+			end
 			local delta = localPlanetPos - data.SourcePos
 			if delta.Magnitude > 0.1 then
 				awayDir = delta.Unit
@@ -6749,6 +7213,7 @@ DroneBeamFXEvent.OnClientEvent:Connect(function(
 		if destroyed then
 			diepHUD.PlayKenneySFX("explosionCrunch_00" .. tostring(math.random(0, 4)) .. ".ogg", 0.36, 1.1)
 			diepHUD.AddScreenShake(0.32)
+			diepHUD.KillFovKick = math.max(tonumber(diepHUD.KillFovKick) or 0, 1.8)
 		end
 	elseif shooterUserId == -999 and type(fxData) == "table" and typeof(fxData.OriginPos) == "Vector3" then
 		originPos = fxData.OriginPos
@@ -6898,6 +7363,17 @@ refreshUI = function()
 	end
 	if diepHUD.AutoFireBtn then
 		diepHUD.AutoFireBtn.Visible = inSpace
+	end
+	if diepHUD.StarterQuickHint then
+		diepHUD.StarterQuickHint.Visible = inSpace and ((currentState.Level or 1) <= 2) and (not modalFrame.Visible)
+	end
+	if diepHUD.MobileTouchHUD then
+		diepHUD.MobileTouchHUD.Visible = inSpace and (not modalFrame.Visible)
+	end
+	if not inSpace then
+		for _, chv in ipairs(threatChevrons) do
+			chv.Visible = false
+		end
 	end
 	if diepHUD.OverdriveBtn then
 		diepHUD.OverdriveBtn.Visible = inSpace
@@ -7801,7 +8277,9 @@ local function getMouseAimData(camRot: CFrame): (Model?, Vector3, Vector3)
 		return nil, localPlanetPos + camCtrl.LastSideDir * 80, camCtrl.LastSideDir
 	end
 	local maxRange = getMaxFleetRange()
-	local mPos = UserInputService:GetMouseLocation()
+	local mPos = UserInputService.TouchEnabled
+		and (camera.ViewportSize * 0.5)
+		or UserInputService:GetMouseLocation()
 	local unitRay = camera:ViewportPointToRay(mPos.X, mPos.Y)
 	local camLook = camRot.LookVector
 	local denom = unitRay.Direction:Dot(camLook)
@@ -7825,8 +8303,11 @@ local function getMouseAimData(camRot: CFrame): (Model?, Vector3, Vector3)
 		while inst and inst ~= Workspace do
 			if inst:IsA("Model") and (inst:GetAttribute("IsSpaceCollectible") == true or inst:GetAttribute("NodeType") ~= nil or inst:GetAttribute("OwnerUserId") ~= nil or inst:GetAttribute("IsWorldBoss") == true or inst:GetAttribute("IsBossPylon") == true) then
 				if inst:GetAttribute("OwnerUserId") ~= localPlayer.UserId then
+					local mySq = (type(diepHUD.SocialState) == "table" and tostring(diepHUD.SocialState.SquadId or "")) or ""
+					local tgtSq = tostring(inst:GetAttribute("SquadId") or "")
+					local isAlly = (mySq ~= "" and tgtSq ~= "" and tgtSq == mySq)
 					local hp = (inst:GetAttribute("HP") :: number?) or 1
-					if inst:GetAttribute("Available") ~= false and hp > 0 then
+					if (not isAlly) and inst:GetAttribute("Available") ~= false and hp > 0 then
 						aimedTarget = inst
 					end
 				end
@@ -7978,6 +8459,16 @@ UserInputService.InputChanged:Connect(function(input: InputObject, gameProcessed
 		elseif currentState.InSpaceArena then
 			camCtrl.TargetYaw -= input.Delta.X * 0.0042
 			camCtrl.TargetPitch = math.clamp(camCtrl.TargetPitch - input.Delta.Y * 0.0042, -1.25, 1.25)
+		end
+	elseif input.UserInputType == Enum.UserInputType.Touch and not gameProcessed and currentState.InSpaceArena and UserInputService.TouchEnabled then
+		if input ~= mobileControlsState.StickTouch then
+			local cam = Workspace.CurrentCamera
+			local halfX = cam and (cam.ViewportSize.X * 0.5) or 350
+			if input == mobileControlsState.CamTouch or input.Position.X >= halfX then
+				mobileControlsState.CamTouch = input
+				camCtrl.TargetYaw -= input.Delta.X * 0.0065
+				camCtrl.TargetPitch = math.clamp(camCtrl.TargetPitch - input.Delta.Y * 0.0065, -1.25, 1.25)
+			end
 		end
 	elseif input.UserInputType == Enum.UserInputType.MouseWheel and not gameProcessed then
 		if is2DMenuActive() then
@@ -8886,9 +9377,23 @@ RunService.RenderStepped:Connect(function(dt: number)
 	if moveKeys.Q then
 		moveDir -= Vector3.new(0, 1, 0)
 	end
+	if math.abs(mobileControlsState.StickY) > 0.08 then
+		moveDir += lookForward * (-mobileControlsState.StickY)
+		forwardInput += -mobileControlsState.StickY
+	end
+	if math.abs(mobileControlsState.StickX) > 0.08 then
+		moveDir += lookRight * mobileControlsState.StickX
+		strafeInput += mobileControlsState.StickX
+	end
+	if mobileControlsState.UpHeld then
+		moveDir += Vector3.new(0, 1, 0)
+	end
+	if mobileControlsState.DownHeld then
+		moveDir -= Vector3.new(0, 1, 0)
+	end
 
 	local baseSpeed = (currentState.Rates and currentState.Rates.FlightSpeed) or 135
-	local isBoosting = moveKeys.LeftShift and (moveDir.Magnitude > 0.01)
+	local isBoosting = (moveKeys.LeftShift or mobileControlsState.BoostHeld) and (moveDir.Magnitude > 0.01)
 	local boostMult = isBoosting and 2.1 or 1.0
 
 	if moveDir.Magnitude > 0.01 then
@@ -9165,7 +9670,7 @@ RunService.RenderStepped:Connect(function(dt: number)
 		end
 	end
 
-	local isFiring = camCtrl.LeftDown or (diepHUD.AutoFireEnabled == true)
+	local isFiring = camCtrl.LeftDown or mobileControlsState.FireHeld or (diepHUD.AutoFireEnabled == true)
 	local odRateMult = (currentState.OverdriveActive == true) and 1.45 or 1.0
 	if isFiring and (#activeDroneModels > 0) and (not is2DMenuActive()) and (not modalFrame.Visible) then
 		for _, dInfo in ipairs(activeDroneModels) do
@@ -9312,8 +9817,47 @@ RunService.RenderStepped:Connect(function(dt: number)
 		proximityPromptBtn.Visible = false
 	end
 
-	-- Smooth Camera FOV on Boost
-	local targetFOV = isBoosting and (userSettings.BaseFOV + 12) or userSettings.BaseFOV
+	-- Update Directional Off-Screen Threat Indicator Chevrons
+	local threats = diepHUD.Threats
+	if threats then
+		for i = #threats, 1, -1 do
+			if tNow >= threats[i].ExpiresAt then
+				table.remove(threats, i)
+			end
+		end
+		for cIdx, chv in ipairs(threatChevrons) do
+			local th = threats[cIdx]
+			if th then
+				local rel = camera.CFrame:PointToObjectSpace(th.WorldPos)
+				local dx = rel.X
+				local dy = -rel.Y
+				local mag = math.sqrt(dx * dx + dy * dy)
+				if mag < 0.01 then
+					dx, dy = 0, -1
+				else
+					dx /= mag
+					dy /= mag
+				end
+				local remFrac = math.clamp((th.ExpiresAt - tNow) / 1.85, 0, 1)
+				chv.Visible = true
+				chv.Position = UDim2.new(0.5, dx * 155, 0.5, dy * 155)
+				chv.Rotation = math.deg(math.atan2(dy, dx)) + 90
+				chv.TextTransparency = 1 - remFrac
+			else
+				chv.Visible = false
+			end
+		end
+	end
+
+	-- Smooth Camera FOV on Boost + Brief Kill-Impact FOV Kick
+	local fovKick = tonumber(diepHUD.KillFovKick) or 0
+	if fovKick > 0.02 then
+		fovKick = fovKick * math.max(0, 1 - dt * 9)
+	else
+		fovKick = 0
+	end
+	diepHUD.KillFovKick = fovKick
+	local targetFOV = (isBoosting and (userSettings.BaseFOV + 12) or userSettings.BaseFOV) + fovKick
 	camera.FieldOfView = camera.FieldOfView + (targetFOV - camera.FieldOfView) * math.clamp(dt * 8, 0, 1)
 
 	syncTimer += dt

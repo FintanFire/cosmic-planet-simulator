@@ -77,7 +77,46 @@ local extraRemotes = {
 	ActivateOverdrive = makeRemoteEvent("ActivateOverdrive"),
 	ApplyBuildPreset = makeRemoteEvent("ApplyBuildPreset"),
 	ServerBoostSync = makeRemoteEvent("ServerBoostSync"),
+	SquadAction = makeRemoteEvent("SquadAction"),
+	SocialSync = makeRemoteEvent("SocialSync"),
 }
+
+-- Social Loop State: Squads/Alliances (Friendly-Fire Off + 15% Assist XP) & King-of-the-Hill Center Nest
+type SquadRecord = { Id: string, LeaderId: number, Members: { number } }
+type SquadInvite = { FromUserId: number, FromName: string, SquadId: string, ExpiresAt: number }
+local squadsById: { [string]: SquadRecord } = {}
+local playerSquadId: { [number]: string } = {}
+local pendingSquadInvites: { [number]: SquadInvite } = {}
+local nextSquadSeq = 0
+local nestControl = {
+	OwnerUserId = 0,
+	OwnerName = "",
+	OwnerSquadId = "",
+	CapturerUserId = 0,
+	CapturerName = "",
+	Progress = 0,
+	Contested = false,
+}
+
+local function arePlayersAllied(p1: Player?, p2: Player?): boolean
+	if not p1 or not p2 or p1 == p2 then
+		return false
+	end
+	local s1 = playerSquadId[p1.UserId]
+	local s2 = playerSquadId[p2.UserId]
+	return (s1 ~= nil and s1 ~= "" and s1 == s2)
+end
+
+local function doesPlayerHoldNest(player: Player): boolean
+	if nestControl.Progress < 100 then
+		return false
+	end
+	if nestControl.OwnerUserId == player.UserId then
+		return true
+	end
+	local sq = playerSquadId[player.UserId]
+	return (sq ~= nil and sq ~= "" and sq == nestControl.OwnerSquadId)
+end
 local extraModules = {
 	Prog = require(script.Parent:WaitForChild("ProgressionManager")),
 	Boss = require(script.Parent:WaitForChild("WorldEventsManager")),
@@ -841,6 +880,7 @@ local function rebuildPlayerPlanet(player: Player)
 		evoSpec.Tier
 	)
 	model:SetAttribute("OwnerUserId", player.UserId)
+	model:SetAttribute("SquadId", playerSquadId[player.UserId] or "")
 	model:SetAttribute("IsCloaked", state.IsCloaked)
 	model:PivotTo(CFrame.new(state.PlanetPosition))
 	model.Parent = planetsFolder
@@ -1263,7 +1303,40 @@ local function onPlayerAdded(player: Player)
 	end
 end
 
+local function removePlayerFromSquad(uid: number)
+	local sqId = playerSquadId[uid]
+	playerSquadId[uid] = nil
+	pendingSquadInvites[uid] = nil
+	if not sqId then
+		return
+	end
+	local sq = squadsById[sqId]
+	if not sq then
+		return
+	end
+	for idx = #sq.Members, 1, -1 do
+		if sq.Members[idx] == uid then
+			table.remove(sq.Members, idx)
+		end
+	end
+	if #sq.Members == 0 then
+		squadsById[sqId] = nil
+		if nestControl.OwnerSquadId == sqId then
+			nestControl.OwnerSquadId = ""
+		end
+	elseif sq.LeaderId == uid then
+		sq.LeaderId = sq.Members[1]
+	end
+end
+
 local function onPlayerRemoving(player: Player)
+	removePlayerFromSquad(player.UserId)
+	if nestControl.OwnerUserId == player.UserId then
+		nestControl.OwnerUserId = 0
+		nestControl.OwnerName = ""
+		nestControl.OwnerSquadId = ""
+		nestControl.Progress = 0
+	end
 	local state = playerStates[player]
 	if state then
 		extraModules.GlobalLB.UpdatePlayerRecords(player, state, true)
@@ -1947,11 +2020,34 @@ local function respawnNodeAtRandomPos(savedModel: Model, savedRoot: BasePart, sa
 	setModelVisibility(savedModel, true)
 end
 
+local function getSquadAssistMult(player: Player, state: PlayerState): number
+	local sqId = playerSquadId[player.UserId]
+	if not sqId or not state.InSpaceArena then
+		return 1.0
+	end
+	local sq = squadsById[sqId]
+	if not sq then
+		return 1.0
+	end
+	for _, memUid in ipairs(sq.Members) do
+		if memUid ~= player.UserId then
+			local mate = Players:GetPlayerByUserId(memUid)
+			local mState = mate and playerStates[mate]
+			if mState and mState.InSpaceArena and (mState.PlanetPosition - state.PlanetPosition).Magnitude <= 500 then
+				return 1.15
+			end
+		end
+	end
+	return 1.0
+end
+
 local function grantPlayerXP(player: Player, state: PlayerState, xpGain: number): boolean
 	local mMult = extraModules.Prog.GetMasteryMultipliers(state)
 	local gpMult = extraModules.Store.GetGamepassMultipliers(state)
 	local sbMult = extraModules.GetServerBoostMult and extraModules.GetServerBoostMult() or 1.0
-	local cleanXP = math.max(0, math.floor(xpGain * mMult.XP * gpMult.XP * sbMult + 0.5))
+	local nestMult = doesPlayerHoldNest(player) and 1.35 or 1.0
+	local squadMult = getSquadAssistMult(player, state)
+	local cleanXP = math.max(0, math.floor(xpGain * mMult.XP * gpMult.XP * sbMult * nestMult * squadMult + 0.5))
 	state.XP += cleanXP
 	state.TotalScore += cleanXP
 
@@ -2054,7 +2150,8 @@ local function awardDestroyedNodeLoot(player: Player, state: PlayerState, collec
 	local combo = extraModules.Prog.RegisterComboHit(state, os.clock())
 	local comboMult = state.ComboMult or 1.0
 
-	local yieldMult = math.max(1.0, state.Rates.GlobalYieldMult) * comboMult
+	local nestLootMult = doesPlayerHoldNest(player) and 1.25 or 1.0
+	local yieldMult = math.max(1.0, state.Rates.GlobalYieldMult) * comboMult * nestLootMult
 	local resGain = math.max(4, math.floor(baseYield * yieldMult * (0.9 + math.random() * 0.25)))
 	local xpGain = math.max(8, math.floor(rawXP * comboMult + 0.5))
 
@@ -2065,7 +2162,7 @@ local function awardDestroyedNodeLoot(player: Player, state: PlayerState, collec
 		local gMax = (root:GetAttribute("GemMax") :: number) or 3
 		local gemMult = math.max(1.0, state.Rates.GemMultiplier or 1.0)
 		local luckyRareMult = (isGreen and gpMult.LuckyRoll) and 1.5 or 1.0
-		gemGain = math.max(1, math.floor(math.random(gMin, gMax) * gemMult * luckyRareMult + 0.5))
+		gemGain = math.max(1, math.floor(math.random(gMin, gMax) * gemMult * luckyRareMult * nestLootMult + 0.5))
 		state.Gems += gemGain
 	end
 
@@ -2285,6 +2382,9 @@ local function applyPvPDamage(
 ): (number, boolean)
 	local vState = playerStates[victim]
 	if not vState or not vState.InSpaceArena or victim == attacker then
+		return 0, false
+	end
+	if attacker and arePlayersAllied(attacker, victim) then
 		return 0, false
 	end
 	local now = os.clock()
@@ -5110,6 +5210,262 @@ task.spawn(function()
 			state.BestScore = math.max(state.BestScore or 0, math.floor(math.max(state.TotalScore or 0, state.PlanetValueScore or 0)))
 			extraModules.GlobalLB.UpdatePlayerRecords(player, state)
 			syncStateToClient(player)
+		end
+	end
+end)
+
+-- 8. Social Loop: Squads/Alliances (Friendly-Fire Off + 15% Assist XP) & King-of-the-Hill Center Nest Control
+local function updatePlayerSquadAttributes()
+	for plr, st in pairs(playerStates) do
+		if st.PlanetModel and st.PlanetModel.Parent then
+			st.PlanetModel:SetAttribute("SquadId", playerSquadId[plr.UserId] or "")
+		end
+	end
+end
+
+local function broadcastSocialSync()
+	local now = os.clock()
+	local onlineList: { { UserId: number, Name: string, SquadId: string } } = {}
+	for _, p in ipairs(Players:GetPlayers()) do
+		table.insert(onlineList, {
+			UserId = p.UserId,
+			Name = p.DisplayName,
+			SquadId = playerSquadId[p.UserId] or "",
+		})
+	end
+	for _, p in ipairs(Players:GetPlayers()) do
+		local sqId = playerSquadId[p.UserId] or ""
+		local membersList: { { UserId: number, Name: string, IsLeader: boolean } } = {}
+		local sq = (sqId ~= "") and squadsById[sqId] or nil
+		if sq then
+			for _, mUid in ipairs(sq.Members) do
+				local mPlr = Players:GetPlayerByUserId(mUid)
+				table.insert(membersList, {
+					UserId = mUid,
+					Name = mPlr and mPlr.DisplayName or ("Player " .. tostring(mUid)),
+					IsLeader = (sq.LeaderId == mUid),
+				})
+			end
+		end
+		local inv = pendingSquadInvites[p.UserId]
+		if inv and now > inv.ExpiresAt then
+			pendingSquadInvites[p.UserId] = nil
+			inv = nil
+		end
+		extraRemotes.SocialSync:FireClient(p, {
+			SquadId = sqId,
+			SquadMembers = membersList,
+			PendingInvite = inv and { FromUserId = inv.FromUserId, FromName = inv.FromName, SquadId = inv.SquadId } or nil,
+			OnlinePlayers = onlineList,
+			Nest = {
+				OwnerUserId = nestControl.OwnerUserId,
+				OwnerName = nestControl.OwnerName,
+				OwnerSquadId = nestControl.OwnerSquadId,
+				CapturerUserId = nestControl.CapturerUserId,
+				CapturerName = nestControl.CapturerName,
+				Progress = math.floor(nestControl.Progress + 0.5),
+				Contested = nestControl.Contested,
+			},
+		})
+	end
+end
+
+extraRemotes.SquadAction.OnServerEvent:Connect(function(player: Player, action: string, targetUserId: number?)
+	if type(action) ~= "string" then
+		return
+	end
+	local uid = player.UserId
+	if action == "Invite" and type(targetUserId) == "number" then
+		local tgt = Players:GetPlayerByUserId(math.floor(targetUserId))
+		if not tgt or tgt == player then
+			return
+		end
+		local sqId = playerSquadId[uid]
+		local sq = sqId and squadsById[sqId] or nil
+		if not sq then
+			nextSquadSeq += 1
+			sqId = "SQ_" .. tostring(nextSquadSeq)
+			sq = { Id = sqId, LeaderId = uid, Members = { uid } }
+			squadsById[sqId] = sq
+			playerSquadId[uid] = sqId
+			updatePlayerSquadAttributes()
+		end
+		if #sq.Members >= 4 then
+			NotificationEvent:FireClient(player, "🛡️ Your squad is full (max 4 commanders)!", Color3.fromRGB(255, 195, 75))
+			return
+		end
+		if playerSquadId[tgt.UserId] == sqId then
+			return
+		end
+		pendingSquadInvites[tgt.UserId] = {
+			FromUserId = uid,
+			FromName = player.DisplayName,
+			SquadId = sqId :: string,
+			ExpiresAt = os.clock() + 30,
+		}
+		NotificationEvent:FireClient(player, "🛡️ Invited " .. tgt.DisplayName .. " to your squad!", Color3.fromRGB(115, 225, 255))
+		NotificationEvent:FireClient(tgt, "🛡️ " .. player.DisplayName .. " invited you to their Squad!", Color3.fromRGB(115, 225, 255))
+		broadcastSocialSync()
+	elseif action == "Accept" then
+		local inv = pendingSquadInvites[uid]
+		pendingSquadInvites[uid] = nil
+		if not inv or os.clock() > inv.ExpiresAt then
+			NotificationEvent:FireClient(player, "Squad invite expired.", Color3.fromRGB(255, 165, 85))
+			broadcastSocialSync()
+			return
+		end
+		local sq = squadsById[inv.SquadId]
+		if not sq or #sq.Members >= 4 then
+			NotificationEvent:FireClient(player, "That squad is unavailable or full.", Color3.fromRGB(255, 115, 115))
+			broadcastSocialSync()
+			return
+		end
+		removePlayerFromSquad(uid)
+		table.insert(sq.Members, uid)
+		playerSquadId[uid] = sq.Id
+		updatePlayerSquadAttributes()
+		for _, mUid in ipairs(sq.Members) do
+			local mp = Players:GetPlayerByUserId(mUid)
+			if mp then
+				NotificationEvent:FireClient(mp, "🛡️ " .. player.DisplayName .. " joined the Squad! (Friendly-Fire OFF • +15% Assist XP)", Color3.fromRGB(92, 245, 196))
+			end
+		end
+		broadcastSocialSync()
+	elseif action == "Decline" then
+		local inv = pendingSquadInvites[uid]
+		pendingSquadInvites[uid] = nil
+		if inv then
+			local fromPlr = Players:GetPlayerByUserId(inv.FromUserId)
+			if fromPlr then
+				NotificationEvent:FireClient(fromPlr, player.DisplayName .. " declined your squad invite.", Color3.fromRGB(185, 200, 225))
+			end
+		end
+		broadcastSocialSync()
+	elseif action == "Leave" then
+		local oldSqId = playerSquadId[uid]
+		removePlayerFromSquad(uid)
+		updatePlayerSquadAttributes()
+		NotificationEvent:FireClient(player, "You left your squad.", Color3.fromRGB(185, 200, 225))
+		if oldSqId and squadsById[oldSqId] then
+			for _, mUid in ipairs(squadsById[oldSqId].Members) do
+				local mp = Players:GetPlayerByUserId(mUid)
+				if mp then
+					NotificationEvent:FireClient(mp, player.DisplayName .. " left the squad.", Color3.fromRGB(205, 215, 232))
+				end
+			end
+		end
+		broadcastSocialSync()
+	end
+end)
+
+task.spawn(function()
+	local nestCenter = SpaceWorldBuilder.CENTER_NEST_POS
+	local tickCount = 0
+	while true do
+		task.wait(0.5)
+		tickCount += 1
+
+		-- Release nest if owner left Space Arena
+		if nestControl.OwnerUserId ~= 0 then
+			local ownerPlr = Players:GetPlayerByUserId(nestControl.OwnerUserId)
+			local ownerSt = ownerPlr and playerStates[ownerPlr]
+			if (not ownerPlr) or (not ownerSt) or (not ownerSt.InSpaceArena) then
+				local sqAlive = false
+				if nestControl.OwnerSquadId ~= "" and squadsById[nestControl.OwnerSquadId] then
+					for _, mUid in ipairs(squadsById[nestControl.OwnerSquadId].Members) do
+						local mp = Players:GetPlayerByUserId(mUid)
+						local ms = mp and playerStates[mp]
+						if mp and ms and ms.InSpaceArena then
+							nestControl.OwnerUserId = mp.UserId
+							nestControl.OwnerName = mp.DisplayName
+							sqAlive = true
+							break
+						end
+					end
+				end
+				if not sqAlive then
+					nestControl.OwnerUserId = 0
+					nestControl.OwnerName = ""
+					nestControl.OwnerSquadId = ""
+					nestControl.Progress = 0
+				end
+			end
+		end
+
+		local groups: { [string]: { Plr: Player, SqId: string } } = {}
+		local groupCount = 0
+		for plr, st in pairs(playerStates) do
+			if st.InSpaceArena and (st.PlanetPosition - nestCenter).Magnitude <= 360 then
+				local sqId = playerSquadId[plr.UserId] or ""
+				local gKey = (sqId ~= "") and sqId or ("U_" .. tostring(plr.UserId))
+				if not groups[gKey] then
+					groups[gKey] = { Plr = plr, SqId = sqId }
+					groupCount += 1
+				end
+			end
+		end
+
+		local changed = false
+		if groupCount == 0 then
+			if nestControl.Contested then
+				nestControl.Contested = false
+				changed = true
+			end
+			if nestControl.OwnerUserId == 0 and nestControl.Progress > 0 then
+				nestControl.Progress = math.max(0, nestControl.Progress - 3)
+				if nestControl.Progress == 0 then
+					nestControl.CapturerUserId = 0
+					nestControl.CapturerName = ""
+				end
+				changed = true
+			end
+		elseif groupCount >= 2 then
+			if not nestControl.Contested then
+				nestControl.Contested = true
+				changed = true
+			end
+		else
+			if nestControl.Contested then
+				nestControl.Contested = false
+				changed = true
+			end
+			local _, solo = next(groups)
+			if solo then
+				local isOwnerGroup = (nestControl.OwnerUserId == solo.Plr.UserId)
+					or (solo.SqId ~= "" and solo.SqId == nestControl.OwnerSquadId)
+				if isOwnerGroup then
+					if nestControl.Progress < 100 then
+						nestControl.Progress = 100
+						changed = true
+					end
+					nestControl.CapturerUserId = 0
+					nestControl.CapturerName = ""
+				else
+					if nestControl.CapturerUserId ~= solo.Plr.UserId then
+						nestControl.CapturerUserId = solo.Plr.UserId
+						nestControl.CapturerName = solo.Plr.DisplayName
+						nestControl.Progress = 0
+					end
+					nestControl.Progress = math.min(100, nestControl.Progress + 6.25)
+					changed = true
+					if nestControl.Progress >= 100 then
+						nestControl.OwnerUserId = solo.Plr.UserId
+						nestControl.OwnerName = solo.Plr.DisplayName
+						nestControl.OwnerSquadId = solo.SqId
+						nestControl.CapturerUserId = 0
+						nestControl.CapturerName = ""
+						NotificationEvent:FireAllClients(
+							string.format("👑 %s CAPTURED THE CENTER NEST! (+35%% XP & +25%% Ore/Gems!)", string.upper(solo.Plr.DisplayName)),
+							Color3.fromRGB(255, 224, 92)
+						)
+						broadcastSocialSync()
+					end
+				end
+			end
+		end
+
+		if changed or (tickCount % 2 == 0) then
+			broadcastSocialSync()
 		end
 	end
 end)

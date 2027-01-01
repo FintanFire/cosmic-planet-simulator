@@ -58,7 +58,7 @@ AssetManifest.NPCFaceIds = {
 }
 
 AssetManifest.Animations = {
-	R15Idle = "rbxassetid://507766666",
+	R15Idle = "rbxassetid://507766388",
 	R15Wave = "rbxassetid://507770239",
 }
 
